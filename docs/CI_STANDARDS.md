@@ -162,13 +162,55 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
 | OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
-| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **两条都可能断**：action 仓库从 `github.com` 拉，镜像从 `docker.io` 拉 | 镜像侧非 GitHub 平台默认把 `docker.io` 指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖） |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **两条都可能断**：action 仓库从 `github.com` 拉，镜像从 `docker.io` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认把 `docker.io` 指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
 > 完全一样，却与端口冲突无关——排查时先确认 `[ -f /.dockerenv ]`，再怀疑端口。
 
 **判定用表达式**：`github.server_url == 'https://github.com'` 是区分平台的唯一可靠条件（`github.actor`、`GITHUB_TOKEN` 语义在两边不同）。
+
+### 3.4.2 action 拉取：只能配 runner 的 `github_mirror`
+
+Gitea 1.27.3 的 `[actions] DEFAULT_ACTIONS_URL` **只接受 `github` 和 `self` 两个值**，
+填任意 `https://…` 会被 `loadActionsFrom` 静默回退成 `github` 并只打一行 error 日志
+（源码：`modules/setting/actions.go`，`defaultActionsURL.URL()` 的 `default` 分支返回 `https://github.com`）。
+所以「改 Gitea 服务端一行配置做反代」**不成立**，这也是 2026-11-27 之前的错误建议。
+
+官方为此提供的是 **runner 侧** `github_mirror`（`gitea-runner` v3.5.0 支持）：
+
+```yaml
+# config.yaml（runner 配置文件，不是 Gitea 的 app.ini）
+runner:
+  github_mirror: https://ghfast.top/https://github.com
+```
+
+语义：当 `DEFAULT_ACTIONS_URL=github`（默认值）且 `github_mirror` 非空时，
+runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀替换为镜像地址。
+**不用建任何组织、不用改 workflow、不影响 GitHub 上的运行**，改完重启 runner 生效。
+可复制的完整样例见 `deploy/ci/gitea-runner.config.sample.yaml`。
+
+**实测依据（2026-11-27，本机到 ghfast.top）**：
+
+| 项 | 结果 |
+|---|---|
+| 15 个 action 的 `info/refs`（git 协议） | 15/15 `200` |
+| 15 个 action 的 `archive/refs/heads/main.tar.gz`（runner 实际下载路径，校验 gzip magic） | 15/15 `200` + 有效 gzip |
+| `git ls-remote --tags` 解析 `v4` → SHA | 与直连 github.com 一致（`11d5960a…`） |
+| `checkout` archive 字节数（反代 vs 直连） | 均为 `424587`，完全一致（原样透传） |
+| 连续 3 次探测稳定性 | 3/3 `200`，1.3s～1.7s |
+
+> 备选镜像地址（同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
+> `https://ghproxy.net/…` 实测返回 `000`（完全不通），**不要用**。
+> `gitea.com` 缺 `aquasecurity/trivy-action`、`sigstore/cosign-installer`、`azure/setup-helm`，覆盖不全。
+
+**为什么不推荐 `DEFAULT_ACTIONS_URL = self`**：它要求把每个 action 镜像到本实例，
+且 owner 必须逐字匹配（`docker/setup-buildx-action` 需要一个叫 `docker` 的组织）。
+本项目 15 个 action 分属 7 个 owner，实测当前 `abyss` 账号无建组织权限（`403 not allowed to create org`），
+所以该方案在权限到位前不可用。权限具备后可作为长期方案，届时把 `github_mirror` 清空、`DEFAULT_ACTIONS_URL` 改 `self` 即可。
+
+**风险提示**：公共反代能看到全部 action 拉取流量，且其故障会直接导致 CI 全停。
+生产环境长期应收敛为内网自建镜像（`DEFAULT_ACTIONS_URL=self` + 7 个组织）。
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 

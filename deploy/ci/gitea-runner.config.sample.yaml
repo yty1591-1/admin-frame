@@ -1,0 +1,35 @@
+# gitea-runner 配置样例（仅列与本仓库 CI 相关的项，其余沿用 `gitea-runner config init` 的默认值）
+#
+# 用途：让自建 runner 在拉取 action 时走反代，绕开 `github.com` 不可达导致的
+#       `Prepare all required actions` 阶段成片失败（详见 docs/CI_STANDARDS.md §3.4.2）。
+#
+# 生效方式：改完 **重启 runner 进程**（配置只在启动时读取一次）。
+# 注意：这是 runner 的配置文件，**不是** Gitea 的 app.ini。
+#       Gitea 1.27.3 的 `[actions] DEFAULT_ACTIONS_URL` 只接受 `github` / `self`，
+#       填 URL 会被静默回退成 `github`，因此反代只能在 runner 侧配。
+
+runner:
+  # 把 `uses: actions/<x>@<ref>` 解析出的 https://github.com 前缀替换为镜像地址。
+  # 生效前提：Gitea 的 DEFAULT_ACTIONS_URL 保持默认值 github（不要设成 self）。
+  #
+  # 2026-11-27 实测（本机 → ghfast.top）：
+  #   - 15/15 个 action 的 git 协议 info/refs 返回 200
+  #   - 15/15 个 archive 下载返回有效 gzip，字节数与直连 github.com 完全一致
+  #   - v4 等浮动 tag 解析出的 SHA 与直连一致
+  # 备选：https://gh-proxy.com/https://github.com、https://gitclone.com/github.com
+  # 不可用：https://ghproxy.net/https://github.com（实测 000）
+  github_mirror: https://ghfast.top/https://github.com
+
+  # 只取所需 ref（默认 true）。保持开启可显著减少反代流量与失败概率。
+  action_shallow_clone: true
+
+  # 并发数决定同时有几个 job 抢 github 出口。当前宿主机同时只跑 2 个 job 容器，
+  # 提高并发会让反代更容易触发限流；如遇 429/超时，先降回 1。
+  capacity: 2
+
+container:
+  # 基础镜像已在 image.yml 里通过 DOCKERHUB_MIRROR 交给 buildx 处理；
+  # 这里控制的是 job 容器本体，可指向内网镜像仓库以进一步减少 docker.io 依赖。
+  # force_pull 默认 false（omit 时），已缓存的镜像不会每次重拉。
+  #network: ""
+  #force_pull: false
