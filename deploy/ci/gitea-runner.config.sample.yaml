@@ -23,8 +23,16 @@ runner:
   # 只取所需 ref（默认 true）。保持开启可显著减少反代流量与失败概率。
   action_shallow_clone: true
 
-  # 并发数决定同时有几个 job 抢 github 出口。当前宿主机同时只跑 2 个 job 容器，
-  # 提高并发会让反代更容易触发限流；如遇 429/超时，先降回 1。
+  # 并发数决定同时有几个 job 抢同一条外网出口。
+  #
+  # 2026-11-27 run #3882 实测（Go 工具链已改走 golang.google.cn 镜像，63.9MB）：
+  #   capacity 2 → 排最前的 fmt / mod 同时下载，3 次 aborted 后超时失败
+  #   capacity 2 → 后段 test 单独下载，137s 成功
+  #   capacity 1 → secrets / build 单独下载，21s 成功
+  # 同一镜像、同一文件，差异只在并发。带宽共享，镜像换链路但不增加带宽。
+  #
+  # 取 1 可让 Set up Go 不再超时，代价是并行度下降、总时长变长。
+  # 若能接受失败 job 手动重跑，保持 2 也可（成功率已大幅提升）。
   capacity: 2
 
 container:

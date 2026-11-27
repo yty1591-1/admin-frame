@@ -245,14 +245,26 @@ action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node �
 
 **工具链镜像（2026-11-27 实测后已启用）**：两个 action 都提供了镜像参数，此前未用：
 
-| action | 参数 | 本项目取值（仅非 GitHub 平台） | 实测 |
-|---|---|---|---|
-| `setup-go` | `go-download-base-url`（或 env `GO_DOWNLOAD_BASE_URL`） | `https://golang.google.cn/dl` | 63.9MB 完整下载 **12s**，SHA256 校验通过 |
-| `setup-node` | `mirror` | `https://npmmirror.com/mirrors/node` | `HTTP 206`，400ms 取到 64KB（总 47MB） |
+| action | 参数 | 本项目取值（仅非 GitHub 平台） |
+|---|---|---|
+| `setup-go` | `go-download-base-url`（或 env `GO_DOWNLOAD_BASE_URL`） | `https://golang.google.cn/dl` |
+| `setup-node` | `mirror` | `https://npmmirror.com/mirrors/node` |
 
-对照：同一 Go 压缩包从 `github.com/actions/go-versions` 或 `go.dev/dl` 拉，
-在 runner 上 3 次 `aborted` 后 `context deadline exceeded`，单 job 耗掉 9~10 分钟。
-两者的差别不是配置，是链路。
+**runner 侧实测（run #3882，同一镜像、不同并发）**：
+
+| job | 启动时间 | 下载耗时 | 结果 |
+|---|---|---|---|
+| `fmt` | 17:30（与 `mod` 并发） | 3 次 `aborted` | ❌ 超时 |
+| `mod` | 17:30（与 `fmt` 并发） | 2.4m / 2.9m / 1.9m 后失败 | ❌ 超时 |
+| `test` | 17:40（仍有 2 并发） | 137s | ✅ |
+| `secrets` | 17:52（并发降到 1） | **21s** | ✅ |
+| `build` | 17:59（并发降到 1） | **21s** | ✅ |
+
+结论：**镜像有效，但不是充分条件**。同一个 63.9MB 压缩包，并发 1 时 21s 完成，
+并发 2 时需要 137s，并发更多时直接超时。带宽是共享的，镜像只换了链路、没增加带宽。
+
+对照修复前（run #3874 / #3879）：从 `github.com/actions/go-versions` 或 `go.dev/dl` 拉，
+单 job 耗掉 9~10 分钟仍然失败，`fmt`/`mod`/`secrets`/`integration`/`test` 全线阻塞。
 
 > 注意 `GO_DOWNLOAD_BASE_URL` 与 `GOPROXY` **互不影响**。前者是工具链压缩包基址，
 > 后者只管路 module。只设 `GOPROXY` 不会让工具链下载变快 —— 这是本轮排查中
@@ -262,6 +274,16 @@ action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node �
 > 均返回 `403`（目录已下线或限制 UA）；`goproxy.cn/dl` 返回 `404`（该路径不存在）。
 > `gh-proxy.com` 能代理 `github.com` 的 releases（`HTTP 206`），但不代理 `go.dev`
 > （`404`），因此不适合作为 `go-download-base-url`。
+
+**并发是最后一个约束（runner 侧，非 workflow 可解决）**：`job` 容器共用 runner 宿主出口，
+`ci.yml` 的 13 个 job 里前几个几乎同时启动。要彻底消除 `Set up Go` 超时，需二选一：
+
+1. **降 `capacity` 到 1**（`runner.capacity`）：牺牲并行度换取每个 job 独占带宽。
+   实测 `capacity: 2` 时最前的 `fmt`/`mod` 必然抢输，`capacity: 1` 时 21s 即可完成。
+2. **预置工具链**：在 runner 宿主装好 Go 1.26.11，把 `/usr/local/go` 挂进 job 容器，
+   或让镜像自带该版本，则 `setup-go` 命中缓存、完全不下外网。
+
+本条属于 runner 运维配置，仓库内改不动，已在 `deploy/ci/gitea-runner.config.sample.yaml` 标注。
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 
