@@ -45,6 +45,12 @@ env:
   PLATFORMS: linux/amd64,linux/arm64
   # 供应链工具版本钉扎（SB-07）：禁止 latest / master，否则校验逻辑随上游漂移。
   COSIGN_VERSION: v2.4.1
+  # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。自建 runner 到 docker.io
+  # 的链路可能极慢甚至中断（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后 EOF），
+  # 非 GitHub 平台统一走 Harbor 的 pull-through cache（对 docker.io 匿名可读）。
+  # GitHub hosted runner 到 docker.io 通畅，保持直连，避免多一跳内网依赖。
+  # 覆盖方式：设 Repository variable DOCKERHUB_MIRROR（设为空字符串可强制直连）。
+  DOCKERHUB_MIRROR: ${{ vars.DOCKERHUB_MIRROR || (github.server_url != 'https://github.com' && 'harbor.xiaosu.org.cn/admin_frame' || '') }}
 
 jobs:
   image:
@@ -119,8 +125,33 @@ jobs:
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
+      # 镜像拉取代理：buildkit 用自己容器的配置，改宿主 daemon.json 对 docker-container
+      # driver 无效，必须在建 builder 时注入 buildkitd 配置。DOCKERHUB_MIRROR 为空时
+      # 不产出配置文件，setup-buildx 拿不到 config，行为与改动前完全一致（直连 docker.io）。
+      - name: Prepare buildx mirror config
+        id: buildxcfg
+        shell: bash
+        env:
+          MIRROR: ${{ env.DOCKERHUB_MIRROR }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MIRROR}" ]]; then
+            echo "未配置 DOCKERHUB_MIRROR，buildkit 将直连 docker.io"
+            exit 0
+          fi
+          cfg="${RUNNER_TEMP:-/tmp}/buildkitd.toml"
+          {
+            echo '[registry."docker.io"]'
+            printf '  mirrors = ["%s"]\n' "${MIRROR}"
+          } > "${cfg}"
+          echo "buildkitd 配置已生成（mirror=${MIRROR}）："
+          cat "${cfg}"
+          echo "config=${cfg}" >> "$GITHUB_OUTPUT"
+
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          config: ${{ steps.buildxcfg.outputs.config }}
 
       # 凭据选择：GitHub 用 GITHUB_TOKEN 登录 GHCR；其它平台（Gitea）必须显式提供
       # IMAGE_REGISTRY_* ——Gitea 的 GITHUB_TOKEN 对 ghcr.io 无效（denied: denied）。
