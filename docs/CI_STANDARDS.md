@@ -231,7 +231,7 @@ action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node �
 `fmt` 三次 `aborted` 后失败。差异只有链路带宽竞争，不是配置错误。
 所以这类失败**重跑常能过**，但把「重跑能过」当解决方案会让 CI 长期不可信。
 
-**已做的两项加固**：
+**已做的三项加固**：
 
 1. **workflow 级 `GOPROXY` / `GOSUMDB`**（`ci.yml` 顶层 `env`）。此前只有
    `scripts/ci/gitee-job.sh` 内部 `export`，而 `integration`（跑 `run-integration-tests.sh`）、
@@ -241,11 +241,27 @@ action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node �
    可能仍报 success（日志停在 `Attempting to download 1.26.11...`，没有
    `Successfully set up Go`），后续就变成莫名其妙的 `go not found in PATH`。
    显式断言让环境问题立刻暴露，不伪装成门禁失败。
+3. **工具链本体改走国内镜像**（`GO_DOWNLOAD_BASE_URL` / `NODE_MIRROR`）。见下节。
 
-**尚未解决**：工具链本体（Go / Node 压缩包）没有官方镜像参数可用，
-`setup-go` / `setup-node` 只能连 `github.com/.../releases` 与 `go.dev` / `nodejs.org`。
-缓解方向是让 runner 机器具备稳定出口，或预置工具链缓存
-（`setup-go` 的 `cache: true` 只缓存 module 与 build，不含工具链本身）。
+**工具链镜像（2026-11-27 实测后已启用）**：两个 action 都提供了镜像参数，此前未用：
+
+| action | 参数 | 本项目取值（仅非 GitHub 平台） | 实测 |
+|---|---|---|---|
+| `setup-go` | `go-download-base-url`（或 env `GO_DOWNLOAD_BASE_URL`） | `https://golang.google.cn/dl` | 63.9MB 完整下载 **12s**，SHA256 校验通过 |
+| `setup-node` | `mirror` | `https://npmmirror.com/mirrors/node` | `HTTP 206`，400ms 取到 64KB（总 47MB） |
+
+对照：同一 Go 压缩包从 `github.com/actions/go-versions` 或 `go.dev/dl` 拉，
+在 runner 上 3 次 `aborted` 后 `context deadline exceeded`，单 job 耗掉 9~10 分钟。
+两者的差别不是配置，是链路。
+
+> 注意 `GO_DOWNLOAD_BASE_URL` 与 `GOPROXY` **互不影响**。前者是工具链压缩包基址，
+> 后者只管路 module。只设 `GOPROXY` 不会让工具链下载变快 —— 这是本轮排查中
+> 一度误判的点。
+>
+> 镜像候选实测结果：`mirrors.aliyun.com` / `mirrors.ustc.edu.cn` 的 golang 目录
+> 均返回 `403`（目录已下线或限制 UA）；`goproxy.cn/dl` 返回 `404`（该路径不存在）。
+> `gh-proxy.com` 能代理 `github.com` 的 releases（`HTTP 206`），但不代理 `go.dev`
+> （`404`），因此不适合作为 `go-download-base-url`。
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 
