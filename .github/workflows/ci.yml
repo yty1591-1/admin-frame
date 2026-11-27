@@ -18,6 +18,14 @@ permissions:
 
 env:
   GOLANGCI_LINT_VERSION: v2.14.0
+  # Go module 代理与校验库：自建 runner 到 proxy.golang.org / sum.golang.org 可能
+  # 极慢并中途断开（2026-11-27 Gitea 实测：klauspost/compress、smithy-go 均
+  # `unexpected EOF`，vuln 因此报 undefined: smithy.InvalidParamsError）。
+  # 放在 workflow 级 env，覆盖所有 job（含 go install 与 services 外的裸 go 命令）；
+  # 此前只有 scripts/ci/gitee-job.sh 内部 export，integration / vuln 等未走该脚本的
+  # job 仍用官方源，是本次 7 个失败中的 3 个。GitHub 上该镜像同样可用，行为不变。
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
 
 jobs:
   fmt:
@@ -268,6 +276,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+
+      # act runner 的 setup-go 在下载慢/中断时可能被标记为 success，但 PATH 里没有 go
+      # （2026-11-27 Gitea 实测：openapi job 的 Set up Go 报 success，紧接着
+      #  `error: go not found in PATH`，日志停在 "Attempting to download 1.26.11..."）。
+      # 显式断言，避免把环境问题伪装成 openapi 门禁失败。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::setup-go 未生效：go 不在 PATH。检查上一步日志中是否出现 'Successfully set up Go'。" >&2
+            exit 1
+          fi
+          go version
 
       - name: Fetch PR base for breaking check
         if: github.event_name == 'pull_request'

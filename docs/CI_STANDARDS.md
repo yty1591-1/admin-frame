@@ -162,7 +162,7 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
 | OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
-| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **两条都可能断**：action 仓库从 `github.com` 拉，镜像从 `docker.io` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认把 `docker.io` 指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖） |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **三个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
@@ -211,6 +211,41 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 
 **风险提示**：公共反代能看到全部 action 拉取流量，且其故障会直接导致 CI 全停。
 生产环境长期应收敛为内网自建镜像（`DEFAULT_ACTIONS_URL=self` + 7 个组织）。
+
+### 3.4.3 工具链与模块代理：外网出口的第三个面
+
+action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node 工具链**与 **Go module**。
+2026-11-27 PR #2 的 run #3874 实测：13 个 job 里 7 个失败，**全部卡在下载，没有一个走到业务逻辑**。
+
+| job | 失败步骤 | 直接原因 |
+|---|---|---|
+| `fmt` | `Set up Go` | 下载 `go-1.26.11-linux-x64.tar.gz` 连续 `aborted`，最终 `context deadline exceeded` |
+| `secrets` | `Set up Go` | 同上 |
+| `openapi` | `OpenAPI validate` | `setup-go` 被标记 success 但 `go` 不在 PATH，报 `error: go not found in PATH` |
+| `openapi-docs` | `Build OpenAPI artifacts` | Node 20 从 `nodejs.org` 下载 3 次 `aborted` 后 `context deadline exceeded` |
+| `integration` | 集成测试 | `proxy.golang.org` 拉 `klauspost/compress@v1.20.1` → `unexpected EOF` |
+| `vuln` | `govulncheck` | `proxy.golang.org` 拉 `smithy-go@v1.28.5` → `unexpected EOF`，进而 `undefined: smithy.InvalidParamsError` |
+
+**同一个 URL、同一时间，结果可以相反**：`fmt` 与 `mod` 同时从
+`github.com/actions/go-versions/releases/...` 下载同一个 Go 1.26.11，`mod` 用 178s 成功，
+`fmt` 三次 `aborted` 后失败。差异只有链路带宽竞争，不是配置错误。
+所以这类失败**重跑常能过**，但把「重跑能过」当解决方案会让 CI 长期不可信。
+
+**已做的两项加固**：
+
+1. **workflow 级 `GOPROXY` / `GOSUMDB`**（`ci.yml` 顶层 `env`）。此前只有
+   `scripts/ci/gitee-job.sh` 内部 `export`，而 `integration`（跑 `run-integration-tests.sh`）、
+   `vuln`（跑 `go install govulncheck` 与 `check-vuln.sh`）都**不经过该脚本**，因此仍走官方源。
+   提升到 workflow 级后 13 个 job 全覆盖。
+2. **`openapi` 增加 `Verify Go toolchain` 断言**。act runner 在 `setup-go` 下载中断时
+   可能仍报 success（日志停在 `Attempting to download 1.26.11...`，没有
+   `Successfully set up Go`），后续就变成莫名其妙的 `go not found in PATH`。
+   显式断言让环境问题立刻暴露，不伪装成门禁失败。
+
+**尚未解决**：工具链本体（Go / Node 压缩包）没有官方镜像参数可用，
+`setup-go` / `setup-node` 只能连 `github.com/.../releases` 与 `go.dev` / `nodejs.org`。
+缓解方向是让 runner 机器具备稳定出口，或预置工具链缓存
+（`setup-go` 的 `cache: true` 只缓存 module 与 build，不含工具链本身）。
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 
