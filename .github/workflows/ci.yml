@@ -36,6 +36,10 @@ env:
   GO_DOWNLOAD_BASE_URL: ${{ github.server_url != 'https://github.com' && 'https://golang.google.cn/dl' || '' }}
   # Node 工具链镜像，setup-node 的 mirror 输入读取此变量（见各 Setup Node 步骤）。
   NODE_MIRROR: ${{ github.server_url != 'https://github.com' && 'https://npmmirror.com/mirrors/node' || '' }}
+  # 非 GitHub 平台（自建 runner）下，setup-go 失败时改由本地脚本多源下载并校验。
+  # 见「Set up Go (multi-source fallback)」步骤与 scripts/ci/install-go-toolchain.sh。
+  # 用数字而非布尔：GitHub Actions 的 if 表达式里字符串比较比布尔转换更可预期。
+  GO_FALLBACK: ${{ github.server_url != 'https://github.com' && '1' || '0' }}
 
 jobs:
   fmt:
@@ -47,10 +51,26 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        # 自建 runner 上该步骤会因单一镜像断流随机失败（见 workflow 级 env 注释）。
+        # 标记为可继续，交给下一步多源兜底；GitHub 上行为不变（下一步会跳过）。
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
+
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
 
       - name: Install goimports
         run: go install golang.org/x/tools/cmd/goimports@v0.30.0
@@ -82,11 +102,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: go mod tidy check
         run: |
           go mod tidy
@@ -101,11 +134,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -146,15 +192,28 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
+
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # 探测 127.0.0.1:3306：可连则注入与 service 一致的 DSN；不可连（Gitea 等
       # 不提供 services 的平台）则不注入，让用例按既有约定 t.Skip 并打印原因。
       # GitHub 必然提供 services.mysql，探不到就是真问题（如 service 没起来），
       # 置 MYSQL_REQUIRED=1 使其硬失败，防止 SQL 覆盖被静默跳过。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Resolve MySQL test DSN
         env:
           MYSQL_REQUIRED: ${{ github.server_url == 'https://github.com' && '1' || '0' }}
@@ -186,10 +245,16 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
+
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # 端口冲突（2026-11-26 Gitea 实测）：
       #   Bind for 127.0.0.1:3306 failed: port is already allocated
@@ -197,6 +262,13 @@ jobs:
       # （同一提交的 lint/test/vuln 等在并行跑），本 job 再用 3306 必然绑定失败。
       # run-integration-tests.sh 在 CI 环境（$CI 非空）下自动用唯一 project name +
       # 随机空闲端口，因此这里不钉死端口（钉死会让并发 workflow 互相再次撞车）。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Integration tests (MySQL + Redis + MinIO)
         run: bash scripts/ci/run-integration-tests.sh
 
@@ -209,11 +281,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
 
@@ -235,10 +320,16 @@ jobs:
       # GitHub 的 ubuntu-latest 自带 Go，Gitea 的 runner-images:ubuntu-latest 没有，
       # 2026-11-27 实测报 `ERROR: go not found; cannot run audit package tests`。
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
+
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # check-oncall.sh 的 OC-03 通过 paging_probe.py 解析 Alertmanager 路由，
       # 该脚本依赖 PyYAML；runner 系统 Python 未预装，需在此钉扎安装。
@@ -246,6 +337,13 @@ jobs:
       # 镜像）按 PEP 668 标记系统 Python 为 externally-managed，裸 pip 会被拒绝，
       # 2026-11-26 Gitea 上本 job 即因 externally-managed-environment 秒失败。
       # ci-deps.sh 会创建仓库内 .venv，check-oncall.sh 优先使用该解释器。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Install PyYAML
         run: bash scripts/ci/ci-deps.sh
 
@@ -263,11 +361,24 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Debug endpoints, gitleaks, config examples
         run: bash scripts/ci/gitee-job.sh secrets
 
@@ -282,15 +393,23 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
+
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # act runner 的 setup-go 在下载慢/中断时可能被标记为 success，但 PATH 里没有 go
       # （2026-11-27 Gitea 实测：openapi job 的 Set up Go 报 success，紧接着
       #  `error: go not found in PATH`，日志停在 "Attempting to download 1.26.11..."）。
       # 显式断言，避免把环境问题伪装成 openapi 门禁失败。
+      # 多源兜底步骤只覆盖「setup-go 报 failure」的情况；报 success 但没装成时
+      # 需要这里拦下来，所以断言必须保留。
       - name: Verify Go toolchain
         run: |
           if ! command -v go >/dev/null 2>&1; then
@@ -332,11 +451,24 @@ jobs:
       # docker.gitea.com/runner-images:ubuntu-latest 没有，2026-11-26 实测本 job
       # 直接 `error: go not found in PATH`。显式声明后两个平台行为一致。
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Fetch PR base for changelog
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -363,11 +495,24 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Go
+        id: setup-go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+        continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
+      - name: Set up Go (multi-source fallback)
+        if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Build all commands
         run: |
           mkdir -p bin
