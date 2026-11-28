@@ -22,6 +22,32 @@ function createDeferred<T>() {
   return { promise, resolve: resolvePromise };
 }
 
+/**
+ * 校验链路（vee-validate onBlurAsync → 规则 async → zod safeParseAsync → 渲染）
+ * 深度不固定，取决于实现细节与运行时调度。单次 `flushPromises()` 只清空当前
+ * 微任务队列，不保证链路走完 —— 2026-11-27 Gitea CI 上两个用例因此间歇失败
+ * （本地通过、CI 失败），实测 blur 后需 2 轮才渲染出错误。
+ *
+ * 这里改为「轮询等待条件成立」，不依赖固定轮数，也不会掩盖真实的功能缺失：
+ * 条件始终不成立时仍会在超时后断言失败，并带出最后一次的快照。
+ */
+async function waitFor(
+  predicate: () => boolean,
+  message: string,
+  maxRounds = 30,
+): Promise<void> {
+  for (let round = 0; round < maxRounds; round++) {
+    if (predicate()) {
+      return;
+    }
+    await flushPromises();
+    await nextTick();
+  }
+  if (!predicate()) {
+    throw new Error(`waitFor 超时（${maxRounds} 轮）：${message}`);
+  }
+}
+
 const TestInput = defineComponent({
   inheritAttrs: false,
   props: {
@@ -964,7 +990,10 @@ describe('useVbenForm integration', () => {
     expect(wrapper.text()).not.toContain('Name is required');
 
     await input.trigger('blur');
-    await flushPromises();
+    await waitFor(
+      () => wrapper.text().includes('Name is required'),
+      'blur 后应渲染出必填错误',
+    );
     expect(wrapper.text()).toContain('Name is required');
 
     await input.setValue('Ada');
@@ -1070,7 +1099,10 @@ describe('useVbenForm integration', () => {
 
     await formApi.setFieldValue('name', ' raw ');
     await wrapper.get('form').trigger('submit');
-    await flushPromises();
+    await waitFor(
+      () => onSubmit.mock.calls.length > 0,
+      'native submit 应触发 onSubmit 回调（vee-validate handleSubmit 校验通过后才会调用）',
+    );
 
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit).toHaveBeenCalledWith(undefined);
