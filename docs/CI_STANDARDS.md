@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-28（新增 CI-20 Node 工具链多源兜底；补记 `setup-node` 无 `mirror` 输入导致下载走 github.com 的实测结论；明确前端异步校验断言的 `vi.waitFor` 口径与变异测试判定标准）
+> **最后更新**：2026-11-28（CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -40,8 +40,8 @@
 | CI-16 | 每个 workflow job 必须有本地可执行入口；新增/改名 job 须同 MR 在 `check-ci-parity.sh` 登记，指向的 make 目标必须存在（防「本地没有这个 job 的入口」导致长期绿红不一） | `make check-ci-parity` |
 | CI-17 | 本地对齐必须可「判定等价」：门禁因缺依赖而跳过时不得静默视为通过；`make ci-strict` / `make ci-full` 下未登记理由的跳过即失败 | `make ci-strict` / `make ci-full` |
 | CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像双 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / `make frontend-check` |
-| CI-19 | 非 GitHub 平台上 `setup-go` 必须可被多源兜底替代：`setup-go` 标 `continue-on-error`，失败后执行 `scripts/ci/install-go-toolchain.sh`（多镜像 + 官方 sha256 校验 + 原子安装），随后用 `Verify Go toolchain` 断言 go 可用。新增用 Go 的 job 须照抄这三步；GitHub 平台 `GO_FALLBACK=0`，行为不变 | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
-| CI-20 | 非 GitHub 平台上 `setup-node` 同样必须可被多源兜底替代：**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com），改为 `continue-on-error` + `scripts/ci/install-node-toolchain.sh` + `Verify Node toolchain`。脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；GitHub 平台 `NODE_FALLBACK=0`，行为不变 | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
+| CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
+| CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -304,41 +304,52 @@ nju / ustc / aliyun / golang.google.cn 四个镜像，逐源用官方 sha256 校
 
 这两项属于 runner 运维配置，仓库内改不动，已在 `deploy/ci/gitea-runner.config.sample.yaml` 标注。
 
-#### 3.4.4 工具链多源兜底（CI-19）
+#### 3.4.4 工具链多源兜底（CI-19 / CI-20）
 
-`setup-go` 单一的下载源在自建 runner 上会随机断流（详见 §3.4.3 的跨 run 失败分布），
-workflow 层面的对策是：**`setup-go` 失败后由脚本多源重试并校验后再安装**。
+两个工具链在自建 runner 上有共同故障：官方下载地址随机 `aborted`，而 action 自带的
+重试顺序会把整个 job 的 `timeout-minutes` 消耗掉。**关键结论是「不能靠
+`continue-on-error` + 失败后兜底」**：2026-11-28 run #29 里 `fmt`（预算 10 分钟）
+在 `Set up Go` 上耗掉 9 分 45 秒后整体超时，日志止于：
 
-`ci.yml` 的 11 个用 Go 的 job 统一写成三步：
+```text
+15:17:07 Acquiring go1.26.11 from https://golang.google.cn/dl/go1.26.11.linux-amd64.tar.gz
+15:24:05 aborted
+15:24:05 Waiting 17 seconds before trying again
+15:26:47 ##[error]context deadline exceeded
+```
+
+兜底步骤根本没有被执行的机会。因此 §1 表格里 CI-19/CI-20 的口径是
+**两个平台 `if` 二选一**，自建 runner 直接走本地脚本，不给 `setup-go` /
+`setup-node` 任何尝试时间。
 
 ```yaml
-- name: Set up Go
-  id: setup-go
+# ci.yml，11 个用 Go 的 job 与 2 个用 Node 的 job 统一照此写
+- name: Set up Go (GitHub)
+  if: env.GO_LOCAL_TOOLCHAIN != '1'
   uses: actions/setup-go@v7
   with:
     go-version-file: go.mod
     cache: true
-  continue-on-error: ${{ env.GO_FALLBACK == '1' }}
 
-- name: Set up Go (multi-source fallback)
-  if: env.GO_FALLBACK == '1' && steps.setup-go.outcome == 'failure'
+- name: Set up Go (multi-source)
+  if: env.GO_LOCAL_TOOLCHAIN == '1'
   run: bash scripts/ci/install-go-toolchain.sh
 
 - name: Verify Go toolchain
   run: |
     if ! command -v go >/dev/null 2>&1; then
-      echo "::error::go 不在 PATH：setup-go 与多源兜底都未生效。" >&2
+      echo "::error::setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
       exit 1
     fi
     go version
 ```
 
-`GO_FALLBACK` 由 `github.server_url` 决定，**GitHub hosted runner 恒为 `0`**，
-`continue-on-error` 与兜底步骤都不生效，行为与改动前完全一致。
-`Verify Go toolchain` 在两个平台都执行：act runner 曾把未装成的 `setup-go` 报成
-success（§3.4.3），只有命令级断言才能拦住这种假成功。
+`GO_LOCAL_TOOLCHAIN` / `NODE_LOCAL_TOOLCHAIN` 由 `github.server_url` 决定，
+**GitHub hosted runner 恒为 `0`**，走原来的 action、行为完全不变。
+`Verify` 步骤在两边都执行：act runner 曾把未装成的 `setup-go` 报成 success，
+只有命令级断言才能拦住这种假成功。
 
-脚本 `scripts/ci/install-go-toolchain.sh` 的关键设计：
+`scripts/ci/install-go-toolchain.sh` 的关键设计：
 
 | 环节 | 做法 | 原因 |
 |---|---|---|
@@ -360,9 +371,9 @@ success（§3.4.3），只有命令级断言才能拦住这种假成功。
 GO_INSTALL_ROOT=/tmp/gotest bash scripts/ci/install-go-toolchain.sh
 ```
 
-#### 3.4.5 Node 工具链多源兜底（CI-20）
+#### 3.4.5 Node 工具链（CI-20）
 
-2026-11-28 Gitea run #27 暴露了与 Go 同构的问题，但根因更具误导性：
+Node 侧的问题更隐蔽。2026-11-28 run #27 的日志：
 
 ```text
 Run Set up Node
@@ -371,56 +382,33 @@ with:
   node-version: 20
 Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/...
 aborted
-Waiting 17 seconds before trying again
-aborted
 ...
 ::error::Unable to find Node version '20' for platform linux and architecture x64.
 ```
 
-`actions/setup-node` **没有 `mirror` 输入**。YAML 里的表达式对不存在的输入不会报错，
-act runner 只是把它当普通字符串打印出来，下载始终走 `github.com/actions/node-versions`。
-因此「配了镜像」是假象：`openapi-docs` 三次 `aborted` 后直接失败，`frontend`
+`actions/setup-node` **没有 `mirror` 输入**。YAML 对不存在的输入不会报错，
+act runner 只是把它当普通字符串打印，下载始终走 `github.com/actions/node-versions`。
+所以「配了镜像」是假象：`openapi-docs` 三次 `aborted` 后失败，`frontend`
 靠第 3 次侥幸成功、单这一步耗掉约 3 分钟。
 
-对策与 CI-19 完全同构（`NODE_FALLBACK` 取 `0/1`，GitHub 上三步都不生效）：
-
-```yaml
-- name: Set up Node
-  id: setup-node
-  uses: actions/setup-node@v4
-  with:
-    node-version: "20"
-  continue-on-error: ${{ env.NODE_FALLBACK == '1' }}
-
-- name: Set up Node (multi-source fallback)
-  if: env.NODE_FALLBACK == '1' && steps.setup-node.outcome == 'failure'
-  run: bash scripts/ci/install-node-toolchain.sh "20"
-
-- name: Verify Node toolchain
-  run: |
-    if ! command -v node >/dev/null 2>&1; then
-      echo "::error::node 不在 PATH：setup-node 与多源兜底都未生效。" >&2
-      exit 1
-    fi
-    node --version
-```
-
-脚本 `scripts/ci/install-node-toolchain.sh` 的关键设计：
+`scripts/ci/install-node-toolchain.sh` 的关键设计：
 
 | 环节 | 做法 | 原因 |
 |---|---|---|
 | 版本解析 | 非 `x.y.z` 时先取 `index.json`，按主版本取最新 | 镜像上没有 `v20/` 目录，直接拼 URL 必 404（首版实测四源全 404） |
 | 取校验和 | `SHASUMS256.txt` 逐源尝试，匹配 `node-v<ver>-linux-<arch>.tar.xz` | 与压缩包同源同名，避免版本串号 |
-| 下载 | npmmirror → tuna → ustc → nodejs.org，`--retry 3` + `-C -` | 与 Go 侧同理，断流是随机的 |
+| 下载 | npmmirror → tuna → ustc → nodejs.org，`--retry 3` + `-C -` | 与 Go 侧同理 |
 | 校验 | `sha256sum` 比对，不符即丢弃换源 | 镜像可能返回错误页 |
-| 安装 | 解到临时目录，成功后再 `cp -R` 覆盖 `NODE_ROOT` | 避免半个安装污染 PATH |
-| 失败 | 逐源打印原因并 `exit 1` | 便于区分「全不可达」与「内容不对」 |
+| 安装位置 | 默认 `/opt/node-toolchain`，通过 `GITHUB_PATH` 前置 | act runner 用 PATH 里的 node 执行每个 action（`docker exec cmd=[node ... dist/index.js]`），覆盖 `/usr/local/bin/node` 会伤及 harness |
+| 安装方式 | 解到 staging 再 `mv` 替换整目录 | 同上，避免半个安装 |
+| 失败 | 逐源打印原因并 `exit 1` | 便于区分故障类型 |
 
-本地实测（2026-11-28 WSL，`NODE_INSTALL_ROOT=/tmp/nodetest`）：
+本地实测（2026-11-28 WSL）：
 
 - `20` → 解析为 `20.20.2`，sha256 通过，安装成功；
 - `frontend/.node-version` 的 `24.16.0` 走完整版本路径，同样一次成功；
-- 二次执行命中「已存在，跳过安装」，幂等成立。
+- 二次执行命中「已存在，跳过安装」，幂等成立；
+- `/usr/local/bin/node` 未被创建或覆盖。
 
 **前端 flaky 单测的判定口径**：`packages/@core/ui-kit/form-ui` 下多个用例的断言跟在
 异步校验链路（`validateField` → 规则 async → `zod safeParseAsync` → 渲染）之后，

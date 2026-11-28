@@ -85,7 +85,10 @@ esac
 
 STEM="node-v${VERSION}-linux-${ARCH}"
 TARBALL="${STEM}.tar.xz"
-NODE_ROOT="${NODE_INSTALL_ROOT:-/usr/local}"
+# 装到独立目录而不是 /usr/local：act runner 执行每个 action 都用 PATH 里的 node
+# （日志里是 `docker exec cmd=[node ... /var/run/act/actions/.../dist/index.js]`），
+# 覆盖 /usr/local/bin/node 会影响 harness 自身。这里只通过 GITHUB_PATH 前置。
+NODE_ROOT="${NODE_INSTALL_ROOT:-/opt/node-toolchain}"
 NODE_BIN="${NODE_ROOT}/bin"
 
 if [ -x "${NODE_BIN}/node" ]; then
@@ -157,7 +160,7 @@ for mirror in "${MIRRORS[@]}"; do
     continue
   fi
 
-  echo "==> 解压到 ${NODE_ROOT}"
+  echo "==> 安装到 ${NODE_ROOT}"
   EXTRACT_DIR="${WORK_DIR}/extract"
   rm -rf "${EXTRACT_DIR}"
   mkdir -p "${EXTRACT_DIR}"
@@ -168,10 +171,14 @@ for mirror in "${MIRRORS[@]}"; do
     continue
   fi
 
-  mkdir -p "${NODE_ROOT}"
-  rm -rf "${NODE_ROOT}/bin/node" "${NODE_ROOT}/bin/npm" "${NODE_ROOT}/bin/npx"
-  rm -rf "${NODE_ROOT}/include/node" "${NODE_ROOT}/lib/node_modules" "${NODE_ROOT}/share/doc/node"
-  cp -R "${EXTRACT_DIR}/${STEM}/." "${NODE_ROOT}/"
+  # 先解到临时目录、成功后再替换目标目录，避免解压中断留下半个工具链
+  # （半个安装会让后续 step 报出与真实原因无关的错误）。
+  STAGE_DIR="${WORK_DIR}/stage"
+  rm -rf "${STAGE_DIR}"
+  mv "${EXTRACT_DIR}/${STEM}" "${STAGE_DIR}"
+  rm -rf "${NODE_ROOT}"
+  mkdir -p "$(dirname "${NODE_ROOT}")"
+  mv "${STAGE_DIR}" "${NODE_ROOT}"
 
   if [ -n "${GITHUB_PATH:-}" ]; then
     echo "${NODE_BIN}" >>"${GITHUB_PATH}"
