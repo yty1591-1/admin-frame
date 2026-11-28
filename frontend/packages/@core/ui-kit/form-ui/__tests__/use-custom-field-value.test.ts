@@ -186,7 +186,15 @@ describe('useCustomFieldValue', () => {
     await flushPromises();
 
     expect(await formApi.getValues()).toEqual({ tags: ['tag-0', 'tag-1'] });
-    expect(formApi.form.getFieldError('tags')).toBe('Too many tags');
+    // 校验链路含微任务（validateField → 规则 async → zod safeParseAsync），单次
+    // flushPromises 不保证走完；2026-11-28 Gitea run #27 因此拿到 undefined。
+    // 用真实定时器轮询，断言内容不变。
+    await vi.waitFor(
+      () => {
+        expect(formApi.form.getFieldError('tags')).toBe('Too many tags');
+      },
+      { interval: 10, timeout: 3000 },
+    );
   });
 
   it('validates every in-place mutation when deep is enabled', async () => {
@@ -203,7 +211,13 @@ describe('useCustomFieldValue', () => {
     await flushPromises();
 
     expect(await formApi.getValues()).toEqual({ tags: ['tag-0', 'tag-1'] });
-    expect(formApi.form.getFieldError('tags')).toBe('Too many tags');
+    // 同上一用例：deep 模式的原地变更同样走异步校验，需轮询等待错误落地。
+    await vi.waitFor(
+      () => {
+        expect(formApi.form.getFieldError('tags')).toBe('Too many tags');
+      },
+      { interval: 10, timeout: 3000 },
+    );
   });
 
   it('exposes the field state to the custom component', async () => {
