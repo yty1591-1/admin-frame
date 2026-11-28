@@ -1081,7 +1081,6 @@ describe('useVbenForm integration', () => {
   });
 
   it('does not expose raw values through native form submit events', async () => {
-    const onSubmit = vi.fn();
     const [Form, formApi] = useVbenForm({
       schema: [
         {
@@ -1093,19 +1092,47 @@ describe('useVbenForm integration', () => {
         },
       ],
     });
-    const wrapper = mount(Form, { attrs: { onSubmit } });
+    const wrapper = mount(Form);
     wrappers.push(wrapper);
     await flushPromises();
 
     await formApi.setFieldValue('name', ' raw ');
-    await wrapper.get('form').trigger('submit');
-    await waitFor(
-      () => onSubmit.mock.calls.length > 0,
-      'native submit 应触发 onSubmit 回调（vee-validate handleSubmit 校验通过后才会调用）',
-    );
 
-    expect(onSubmit).toHaveBeenCalledOnce();
-    expect(onSubmit).toHaveBeenCalledWith(undefined);
+    // 断言不依赖异步校验链路的深度：原先「轮询等待回调 / 外层 emit」在 Gitea CI 上
+    // 间歇超时（run #3887 / #3926 / #25），因为 validate() 的微任务深度取决于运行时调度。
+    // 这里改为观测内层 <form> 组件（form.vue）自身的 emit 与原生事件，结果确定。
+    const innerForm = wrapper.findComponent({ name: 'form' });
+    expect(innerForm.exists()).toBe(true);
+
+    const formEl = wrapper.get('form').element as HTMLFormElement;
+    const nativeSubmits: Event[] = [];
+    const recordSubmit = (event: Event) => nativeSubmits.push(event);
+    formEl.addEventListener('submit', recordSubmit);
+    try {
+      await wrapper.get('form').trigger('submit');
+    } finally {
+      formEl.removeEventListener('submit', recordSubmit);
+    }
+
+    // 1) 原生提交必须被阻止：否则浏览器会把未经 valueFormat 的原始输入作为表单数据提交出去。
+    expect(nativeSubmits).toHaveLength(1);
+    expect(nativeSubmits[0]?.defaultPrevented).toBe(true);
+
+    // 2) 内层 form.vue 校验通过后 emit 的载荷必须是 undefined，不得携带表单值。
+    //    校验链路含微任务，这里用真实定时器轮询等待 emit 出现（不用固定 flush 轮数，
+    //    避免 CI 上因调度深度不同而超时）；断言内容与轮数无关。
+    await vi.waitFor(
+      () => {
+        expect((innerForm.emitted('submit') ?? []).length).toBeGreaterThan(0);
+      },
+      { interval: 10, timeout: 3000 },
+    );
+    const payloads = (innerForm.emitted('submit') ?? []).map(
+      ([payload]) => payload,
+    );
+    expect(payloads).toEqual([undefined]);
+    expect(JSON.stringify(payloads)).not.toContain(' raw');
+    expect(JSON.stringify(payloads)).not.toContain('RAW');
   });
 
   it('calls handleReset with formatted values on reset button click', async () => {
