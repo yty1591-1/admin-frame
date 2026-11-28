@@ -81,7 +81,16 @@ jobs:
           go version
 
       - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.30.0
+        run: |
+          go install golang.org/x/tools/cmd/goimports@v0.30.0
+          # go install 的产物落在 GOPATH/bin；安装步骤把该目录写进了 GITHUB_PATH，
+          # 但那是下一步才生效。这里显式补进当前 shell 的 PATH 并断言，
+          # 避免失败被推迟到 Check goimports 步骤、报成 command not found（exit 127）。
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          if ! command -v goimports >/dev/null 2>&1; then
+            echo "::error::goimports 安装后仍不在 PATH（GOPATH=$(go env GOPATH)）" >&2
+            exit 1
+          fi
 
       - name: Check gofmt
         run: |
@@ -313,7 +322,14 @@ jobs:
           fi
           go version
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          # 同 Install goimports：GOPATH/bin 在下一步才进 PATH，这里显式补上并断言。
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          if ! command -v govulncheck >/dev/null 2>&1; then
+            echo "::error::govulncheck 安装后仍不在 PATH（GOPATH=$(go env GOPATH)）" >&2
+            exit 1
+          fi
 
       - name: govulncheck
         run: bash scripts/ci/check-vuln.sh

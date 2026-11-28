@@ -59,6 +59,8 @@ if [ -x "${GO_BIN}/go" ]; then
     "${GO_BIN}/go" version
     if [ -n "${GITHUB_PATH:-}" ]; then
       echo "${GO_BIN}" >>"${GITHUB_PATH}"
+      # 与首次安装分支保持一致：go install 的产物在 GOPATH/bin，需显式加入 PATH。
+      echo "$("${GO_BIN}/go" env GOPATH)/bin" >>"${GITHUB_PATH}"
     fi
     exit 0
   fi
@@ -183,14 +185,20 @@ for mirror in "${MIRRORS[@]}"; do
     continue
   fi
 
-  mkdir -p "${GO_ROOT}"
-  rm -rf "${GO_ROOT}/go"
-  mv "${EXTRACT_DIR}/go" "${GO_ROOT}/go"
+         mkdir -p "${GO_ROOT}"
+         rm -rf "${GO_ROOT}/go"
+         mv "${EXTRACT_DIR}/go" "${GO_ROOT}/go"
 
-  if [ -n "${GITHUB_PATH:-}" ]; then
-    echo "${GO_BIN}" >>"${GITHUB_PATH}"
-  fi
-  export PATH="${GO_BIN}:${PATH}"
+         if [ -n "${GITHUB_PATH:-}" ]; then
+           echo "${GO_BIN}" >>"${GITHUB_PATH}"
+           # go install 的产物落在 GOPATH/bin，该目录不在默认 PATH 里。
+           # setup-go 的 cache 步骤会顺带处理，本地脚本必须自己补——
+           # 否则 `go install ... goimports` 之后 `goimports` 报 command not found
+           # （2026-11-28 run #31 的 fmt job 即如此，exit 127）。
+           GOBIN_DEFAULT="$("${GO_BIN}/go" env GOPATH)/bin"
+           echo "${GOBIN_DEFAULT}" >>"${GITHUB_PATH}"
+         fi
+         export PATH="${GO_BIN}:${PATH}"
 
   echo "==> 安装完成: $("${GO_BIN}/go" version)"
   exit 0
