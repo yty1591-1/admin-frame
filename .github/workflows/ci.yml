@@ -34,8 +34,14 @@ env:
   # golang.google.cn 是 Google 官方中国镜像，同一压缩包实测 63.9MB / 12s。
   # 只在非 GitHub 平台生效，GitHub hosted runner 保持官方源。
   GO_DOWNLOAD_BASE_URL: ${{ github.server_url != 'https://github.com' && 'https://golang.google.cn/dl' || '' }}
-  # Node 工具链镜像，setup-node 的 mirror 输入读取此变量（见各 Setup Node 步骤）。
+  # Node 工具链镜像。注意：actions/setup-node 没有 `mirror` 输入 —— 2026-11-28
+  # Gitea run #27 的日志里 `mirror: ${{ env.NODE_MIRROR || '' }}` 被原样回显且未求值，
+  # 下载实际仍走 github.com/actions/node-versions/releases，自建 runner 上反复
+  # `aborted`（openapi-docs 3 次后直接失败，frontend 第 3 次才侥幸成功）。
+  # 因此改为由 scripts/ci/install-node-toolchain.sh 多源兜底，本变量仅留给该脚本。
   NODE_MIRROR: ${{ github.server_url != 'https://github.com' && 'https://npmmirror.com/mirrors/node' || '' }}
+  # 非 GitHub 平台（自建 runner）下，setup-node 失败时改由本地脚本多源下载并校验。
+  NODE_FALLBACK: ${{ github.server_url != 'https://github.com' && '1' || '0' }}
   # 非 GitHub 平台（自建 runner）下，setup-go 失败时改由本地脚本多源下载并校验。
   # 见「Set up Go (multi-source fallback)」步骤与 scripts/ci/install-go-toolchain.sh。
   # 用数字而非布尔：GitHub Actions 的 if 表达式里字符串比较比布尔转换更可预期。
@@ -439,12 +445,26 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node
+        id: setup-node
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          # 默认从 nodejs.org 拉工具链；自建 runner 上 3 次 aborted 后超时
-          # （2026-11-27 实测 openapi-docs 失败于此）。mirror 为空时行为不变。
-          mirror: ${{ env.NODE_MIRROR || '' }}
+        # 自建 runner 到 github.com/actions/node-versions 会反复 aborted
+        # （2026-11-28 run #27 实测 3 次后 `Unable to find Node version '20'`）。
+        # 标记可继续，交给下一步多源兜底；GitHub 上行为不变（下一步会跳过）。
+        continue-on-error: ${{ env.NODE_FALLBACK == '1' }}
+
+      - name: Set up Node (multi-source fallback)
+        if: env.NODE_FALLBACK == '1' && steps.setup-node.outcome == 'failure'
+        run: bash scripts/ci/install-node-toolchain.sh "20"
+
+      - name: Verify Node toolchain
+        run: |
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::node 不在 PATH：setup-node 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          node --version
 
       # make openapi-artifacts 依赖 Go（openapi-bundle 由 go 生成规范），
       # 不能靠 runner 预装：GitHub 的 ubuntu-latest 自带 Go，Gitea Act Runner 的
@@ -564,13 +584,27 @@ jobs:
           package_json_file: frontend/package.json
 
       - name: Set up Node
+        id: setup-node
         uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.node-version
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-          # 同 openapi-docs：自建 runner 到 nodejs.org 不可靠，走镜像；为空时行为不变。
-          mirror: ${{ env.NODE_MIRROR || '' }}
+        # 同 openapi-docs：自建 runner 到 github.com/actions/node-versions 会反复
+        # aborted（run #27 实测 2 次 aborted，第 3 次才成功，单步耗时约 3 分钟）。
+        continue-on-error: ${{ env.NODE_FALLBACK == '1' }}
+
+      - name: Set up Node (multi-source fallback)
+        if: env.NODE_FALLBACK == '1' && steps.setup-node.outcome == 'failure'
+        run: bash scripts/ci/install-node-toolchain.sh
+
+      - name: Verify Node toolchain
+        run: |
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::node 不在 PATH：setup-node 与多源兜底都未生效。" >&2
+            exit 1
+          fi
+          node --version
 
       # FE-B-04：check-frontend-dockerfile.sh 需要 helm 做 chart 渲染断言（缺 helm 时该段 SKIP）。
       - name: Set up Helm
