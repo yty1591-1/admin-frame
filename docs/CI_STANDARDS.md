@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-28（CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
+> **最后更新**：2026-11-29（CI-21：`trivy-action` 自带安装会 clone `github.com/aquasecurity/trivy` 源码，自建 runner 上凭据无效必 401 —— 改为本地脚本装二进制 + `skip-setup-trivy`，并补记外网出口的「第四个面」与 trivy-db 的独立拉取链路；CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -42,6 +42,7 @@
 | CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像双 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / `make frontend-check` |
 | CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
 | CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
+| CI-21 | **禁止让 `trivy-action` 自带安装 trivy**：其 `Install Trivy` 步骤在二进制缓存未命中时会 clone `github.com/aquasecurity/trivy` 源码，而 Gitea 的 `GITHUB_TOKEN` 对 github.com 无权限，必然 `could not read Username` → exit 128。必须先用 `scripts/ci/install-trivy.sh` 装好二进制，再对 `trivy-action` 传 `skip-setup-trivy: "true"`；版本由 workflow 级 `TRIVY_VERSION` 单点定义并三处对账（env / action `version` 输入 / 脚本 `DEFAULT_VERSION`）。二进制安装必须先验官方 `checksums.txt` 的 sha256，取不到即失败——扫描器二进制不得靠体量判断完整性 | `scripts/ci/install-trivy.sh`；门禁为 `Verify Trivy`（PATH + 版本对账） |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -164,7 +165,7 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
 | OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
-| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **三个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3） |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **四个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉、**action 内部还会再 clone 第三方仓库或拉 release 资产**（Trivy / cosign 这类工具型 action） | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3）；工具型 action 一律 `skip-*-setup` + 本地脚本装（见 §3.4.6） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
@@ -417,6 +418,86 @@ act runner 只是把它当普通字符串打印，下载始终走 `github.com/ac
 `vi.waitFor` 轮询真实定时器（`{ interval: 10, timeout: 3000 }`），不得加
 `retry` 掩盖，也不得退化为弱断言 —— 判定标准是「变异测试能抓到回归」：
 把被测行为改坏（如泄漏原始值、不 emit）后用例必须失败。
+
+#### 3.4.6 工具型 action 的内部拉取（CI-21）
+
+前三个面（action 本体、镜像、工具链）之外还有**第四个面**：某些 action 在运行时
+还会自己去 clone 仓库或下载 release 资产。这类失败最容易被误判成网络抖动，因为它
+出现在 action 内部，日志里全是 `git` 的原生命令。
+
+2026-11-29 Gitea run #36（`image (admin-api)`，job 7298）实测：
+
+```text
+Run Restore Trivy binary from cache
+Cache not found for input keys: trivy-binary-v0.70.0-Linux-X64
+Run Checkout install script
+  repository: aquasecurity/trivy            # ← 缓存未命中就 clone 源码
+  ref: 75c4dc0f45c5d7ffd05ae26df1e0c666787bdf2a
+[command]/usr/bin/git remote add origin https://github.com/aquasecurity/trivy
+[command]/usr/bin/git config --file /tmp/git-credentials-*.config \
+  http.https://github.com/.extraheader AUTHORIZATION: basic ***
+[command]/usr/bin/git -c protocol.version=2 fetch --depth=1 origin 75c4dc0...
+fatal: could not read Username for 'https://github.com': terminal prompts disabled
+The process '/usr/bin/git' failed with exit code 128
+Waiting 11 seconds before trying again      # 再等 20s，第 3 次后判失败
+::error::The process '/usr/bin/git' failed with exit code 128
+```
+
+三个要点：
+
+1. **是确定性失败，不是抖动**。`could not read Username` 说明 TCP 已连通、服务端
+   回了 401，git 转而索要凭据；而 runner 禁用了交互输入。注入的 `token` 是 Gitea
+   签发的 `GITHUB_TOKEN`，在 github.com 上等同匿名 → 每次必 401。**重跑必然复现**。
+2. **缓存 key 带版本号**，所以每次升级 trivy、或每个新 runner 首跑都必 miss，
+   「等缓存命中就好了」不成立。
+3. **为何现在才暴露**：此前 `image` 流程都在更早的 `docker.io` 拉基础镜像阶段就失败，
+   根本没走到 Trivy；Harbor pull-through cache 生效后第一次推进到这里。
+
+对策（`scripts/ci/install-trivy.sh` + `skip-setup-trivy`）：
+
+| 环节 | 做法 | 原因 |
+|---|---|---|
+| 绕开自带安装 | workflow 传 `skip-setup-trivy: "true"` | action 的 `Install Trivy` 步骤带 `if: inputs.skip-setup-trivy == 'false'`，置真即整步跳过，不再 clone 源码 |
+| 谁来装 | `scripts/ci/install-trivy.sh` | 执行扫描的 `entrypoint.sh` 只按 PATH 找二进制（`TRIVY_CMD="${TRIVY_CMD:-trivy}"`），装进 PATH 即可 |
+| 下载源 | gh-proxy → ghfast → github.com 直连 | release 资产与源码 clone 是两条链路：前者只要 HTTP GET，可被反代；后者要 git 协议 + 凭据 |
+| 校验 | 官方 `trivy_<ver>_checksums.txt` 的 sha256，取不到即 `exit 1` | 扫描器二进制是供应链信任根，**不得**用「体量像不像」兜底 |
+| 漏洞库源 | `public.ecr.aws/aquasecurity/trivy-db:2`（`TRIVY_DB_REPOSITORY`） | 见下 |
+| 安装位置 | 默认 `/opt/trivy-toolchain`，`GITHUB_PATH` 前置 | 与 Node 同理，不污染 runner harness |
+| 版本 | workflow 级 `TRIVY_VERSION` 单点定义 | 三处对账：`env.TRIVY_VERSION` / action `version: v${{ env.TRIVY_VERSION }}` / 脚本 `DEFAULT_VERSION`；不一致会让「扫的版本」与「装好的版本」错位 |
+| 断言 | `Verify Trivy` 检查 PATH + 版本 | 把「没装上」提前暴露，不伪装成后续扫描失败 |
+
+本地实测（2026-11-29）：47,748,408 字节下载完成，sha256
+`8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9` 与官方
+checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命中「已存在，
+跳过安装」，幂等成立。
+
+**漏洞库（trivy-db）是独立的一环**，不要与二进制混淆：trivy 仍需拉漏洞库，
+默认指向 `ghcr.io/aquasecurity/trivy-db`。Harbor 的 `admin_frame` 项目
+**只代理 docker.io，不代理 ghcr.io**（2026-11-29 实测：`/api/v2.0/projects` 只有
+`library` 一个公开项目；registry 协议拉 `admin_frame/aquasecurity/trivy-db`
+返回 `401 UNAUTHORIZED`，而同一令牌拉 docker.io 代理路径正常）。
+
+因此 db 统一改用 **`public.ecr.aws/aquasecurity/trivy-db:2`**（`TRIVY_DB_REPOSITORY`
++ `TRIVY_JAVA_DB_REPOSITORY`）：
+
+| 项 | 结果 |
+|---|---|
+| 匿名 token 端点 | `200`（`public.ecr.aws/token`，需跟随 301 到带斜杠的路径，否则 `400`） |
+| `trivy-db:2` manifest | `200`（匿名 bearer 即可拉） |
+| 与本地一致 | `scripts/ci/check-image-scan.sh` 早已用同一地址 —— **两边同源，扫描结论才可比** |
+
+两个易踩点：
+
+1. `TRIVY_DB_REPOSITORY` 必须在 workflow 里**显式下发到 trivy 步骤的 `env:`**，
+   不要依赖 workflow 级 `env` 的隐式继承：composite action 的步骤环境在 act runner
+   上继承行为不稳定，漏传会静默退回 `ghcr.io`，又变成「本地绿、远端红」。
+2. 仍拉不动时才用重手段：把 db 同步到自建 registry，或预置 db 文件并用
+   `--skip-db-update`。**不要**为此关闭扫描。
+
+**推广口径**：凡 `uses:` 的 action 若在其 `action.yaml` 里有 `skip-*-setup` /
+`skip-*-install` 类输入，或运行时会 clone 第三方仓库，一律按本节处理 ——
+自建 runner 上**不依赖 action 自带的安装逻辑**。
+
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 

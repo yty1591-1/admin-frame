@@ -45,6 +45,16 @@ env:
   PLATFORMS: linux/amd64,linux/arm64
   # 供应链工具版本钉扎（SB-07）：禁止 latest / master，否则校验逻辑随上游漂移。
   COSIGN_VERSION: v2.4.1
+  # Trivy 版本。必须与下面两处 trivy-action 的 version 输入、以及
+  # scripts/ci/install-trivy.sh 的 DEFAULT_VERSION 一致，三处不同会让
+  # 「扫的版本」与「装好的版本」错位。
+  TRIVY_VERSION: 0.70.0
+  # 漏洞库来源。默认 ghcr.io，但 Harbor 的 pull-through cache 只代理 docker.io
+  # （2026-11-29 实测：admin_frame 项目拉 ghcr 镜像返回 401），自建 runner 上
+  # ghcr 大文件易中断。public.ecr.aws 是 AWS 官方公开镜像库，匿名可拉，且本地
+  # scripts/ci/check-image-scan.sh 已统一用它 —— 两边同源，扫出的结论才可比。
+  TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
   # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。自建 runner 到 docker.io
   # 的链路可能极慢甚至中断（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后 EOF），
   # 非 GitHub 平台统一走 Harbor 的 pull-through cache（对 docker.io 匿名可读）。
@@ -225,10 +235,43 @@ jobs:
           cache-from: type=gha,scope=image-${{ matrix.cmd }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.cmd }}
 
+      # Trivy 二进制自带安装会 clone github.com/aquasecurity/trivy 源码，自建 runner
+      # 上必然 401 失败（CI-21，详见 scripts/ci/install-trivy.sh 文件头）。
+      # 这里统一用本地脚本装，再对 trivy-action 传 skip-setup-trivy 绕开它。
+      - name: Restore Trivy binary from cache
+        id: trivy-bin
+        uses: actions/cache@v5
+        with:
+          path: /opt/trivy-toolchain/bin
+          # key 带版本：升级 trivy 必须重新下载，否则扫的是旧版。
+          key: trivy-bin-${{ env.TRIVY_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Trivy (multi-source)
+        run: bash scripts/ci/install-trivy.sh "${TRIVY_VERSION}"
+
+      - name: Verify Trivy
+        # 断言前置：把「没装上」的失败提前到这里，不再伪装成后续步骤的扫描失败。
+        run: |
+          if ! command -v trivy >/dev/null 2>&1; then
+            echo "::error::trivy 未在 PATH 中，install-trivy.sh 未生效" >&2
+            exit 1
+          fi
+          trivy --version
+          # 与 workflow 期望版本对账，避免缓存里躺着别的版本。
+          if ! trivy --version | grep -q "Version: ${TRIVY_VERSION}"; then
+            echo "::error::trivy 版本与 TRIVY_VERSION=${TRIVY_VERSION} 不符" >&2
+            exit 1
+          fi
+
       - name: Trivy scan (HIGH/CRITICAL)
         # 推后扫描：命中高危则 job 失败，禁止该 digest 进入生产（RELS-06 / §6）。
         # 按 digest 扫而不是按 tag：tag 可以被重新指向，扫 tag 等于扫了一个「当时的样子」。
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          # 显式下发而不是依赖 workflow env 的隐式继承：composite action 的
+          # 步骤环境在 act runner 上继承行为不稳定，漏传会静默退回 ghcr.io。
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORY }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
           image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
@@ -236,16 +279,26 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
+          # version 在 skip-setup-trivy 为真时不再用于安装，保留是为了让
+          # 「期望版本」在 YAML 里可见，并与 Verify Trivy 的断言同源。
+          version: v${{ env.TRIVY_VERSION }}
+          # 跳过 action 内建的 setup-trivy（它会 clone github.com 源码）。
+          skip-setup-trivy: "true"
 
       - name: SBOM (CycloneDX, by digest)
         # RELS-13：SBOM 与镜像同源（同一个 digest），不做「先造 SBOM 再补镜像」的事。
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORY }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
           image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
           format: cyclonedx
           output: sbom-${{ matrix.cmd }}.cdx.json
           exit-code: "0"
+          version: v${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: "true"
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v7
