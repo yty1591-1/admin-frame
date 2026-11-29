@@ -151,6 +151,7 @@ jobs:
       biz: ${{ steps.digest.outputs.biz }}
       c: ${{ steps.digest.outputs.c }}
       worker: ${{ steps.digest.outputs.worker }}
+      tunnel: ${{ steps.digest.outputs.tunnel }}
       migrate: ${{ steps.digest.outputs.migrate }}
     steps:
       - name: Checkout
@@ -176,7 +177,7 @@ jobs:
           owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
           # tag 触发的 image 流水线与本流水线并行启动：镜像可能尚未推送完成，
           # 因此按「有限重试 + 明确报错」处理，而不是一次失败就判定发布失败。
-          for pair in "admin:admin-api" "biz:biz-api" "c:c-api" "worker:worker" "migrate:migrate"; do
+          for pair in "admin:admin-api" "biz:biz-api" "c:c-api" "worker:worker" "tunnel:robot-tunnel" "migrate:migrate"; do
             key="${pair%%:*}"
             cmd="${pair##*:}"
             image="${REGISTRY}/${owner}/${cmd}:${VERSION}"
@@ -230,12 +231,13 @@ jobs:
           D_BIZ: ${{ needs.digests.outputs.biz }}
           D_C: ${{ needs.digests.outputs.c }}
           D_WORKER: ${{ needs.digests.outputs.worker }}
+          D_TUNNEL: ${{ needs.digests.outputs.tunnel }}
           D_MIGRATE: ${{ needs.digests.outputs.migrate }}
         run: |
           set -euo pipefail
           refs=()
           for pair in "admin-api:${D_ADMIN}" "biz-api:${D_BIZ}" "c-api:${D_C}" \
-            "worker:${D_WORKER}" "migrate:${D_MIGRATE}"; do
+            "worker:${D_WORKER}" "robot-tunnel:${D_TUNNEL}" "migrate:${D_MIGRATE}"; do
             cmd="${pair%%:*}"
             digest="${pair##*:}"
             if ! printf '%s' "${digest}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
@@ -281,18 +283,19 @@ jobs:
         # promote-image.sh 会核对目标仓库的 .sig/.att 是否存在，防止这个坑。
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          # 生产项目名与候选分开（RELS-16 环境隔离：不同 repository，不是同仓库不同 tag 前缀）。
-          PROD_NAMESPACE: ${{ vars.PROD_IMAGE_NAMESPACE || 'prod' }}
+          # 生产项目与候选分开（RELS-16）：Harbor 上是独立 project。
+          # 默认 admin_frame_prod（已创建并配 retention，见 docs/release/retention.md）。
+          PROD_NAMESPACE: ${{ vars.PROD_IMAGE_NAMESPACE || 'admin_frame_prod' }}
           D_ADMIN: ${{ needs.digests.outputs.admin }}
           D_BIZ: ${{ needs.digests.outputs.biz }}
           D_C: ${{ needs.digests.outputs.c }}
           D_WORKER: ${{ needs.digests.outputs.worker }}
+          D_TUNNEL: ${{ needs.digests.outputs.tunnel }}
           D_MIGRATE: ${{ needs.digests.outputs.migrate }}
         run: |
           set -euo pipefail
-          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           for pair in "admin-api:${D_ADMIN}" "biz-api:${D_BIZ}" "c-api:${D_C}" \
-            "worker:${D_WORKER}" "migrate:${D_MIGRATE}"; do
+            "worker:${D_WORKER}" "robot-tunnel:${D_TUNNEL}" "migrate:${D_MIGRATE}"; do
             cmd="${pair%%:*}"
             digest="${pair##*:}"
             if ! printf '%s' "${digest}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
@@ -300,7 +303,7 @@ jobs:
               exit 1
             fi
             src="${REGISTRY}/${IMAGE_NAMESPACE}/${cmd}@${digest}"
-            dst="${REGISTRY}/${owner}/${PROD_NAMESPACE}/${cmd}:${VERSION}"
+            dst="${REGISTRY}/${PROD_NAMESPACE}/${cmd}:${VERSION}"
             bash scripts/ci/promote-image.sh "${src}" "${dst}"
           done
 
@@ -340,6 +343,7 @@ jobs:
           D_BIZ: ${{ needs.digests.outputs.biz }}
           D_C: ${{ needs.digests.outputs.c }}
           D_WORKER: ${{ needs.digests.outputs.worker }}
+          D_TUNNEL: ${{ needs.digests.outputs.tunnel }}
           D_MIGRATE: ${{ needs.digests.outputs.migrate }}
         run: |
           set -euo pipefail
@@ -354,6 +358,7 @@ jobs:
             --set workloads.biz.image.digest="${D_BIZ}" \
             --set workloads.c.image.digest="${D_C}" \
             --set workloads.worker.image.digest="${D_WORKER}" \
+            --set workloads.tunnel.image.digest="${D_TUNNEL}" \
             --set migrate.image.digest="${D_MIGRATE}" \
             --atomic --wait --timeout 15m --history-max 10
 
@@ -510,6 +515,7 @@ jobs:
           D_BIZ: ${{ needs.digests.outputs.biz }}
           D_C: ${{ needs.digests.outputs.c }}
           D_WORKER: ${{ needs.digests.outputs.worker }}
+          D_TUNNEL: ${{ needs.digests.outputs.tunnel }}
           D_MIGRATE: ${{ needs.digests.outputs.migrate }}
         run: |
           set -euo pipefail
@@ -523,6 +529,7 @@ jobs:
             --set workloads.biz.image.digest="${D_BIZ}" \
             --set workloads.c.image.digest="${D_C}" \
             --set workloads.worker.image.digest="${D_WORKER}" \
+            --set workloads.tunnel.image.digest="${D_TUNNEL}" \
             --set migrate.image.digest="${D_MIGRATE}" \
             --atomic --wait --timeout 20m --history-max 10
 

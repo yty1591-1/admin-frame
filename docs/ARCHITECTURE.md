@@ -101,8 +101,9 @@
                            |
                        platform           配置 / 日志 / 指标 / 追踪
 
-  cmd/worker  --> app（异步消费，不经 HTTP transport）
-  cmd/migrate --> migrations（与业务进程解耦）
+  cmd/worker        --> app（异步消费，不经 HTTP transport）
+  cmd/robot-tunnel  --> app（mTLS 设备通道，不挂 HTTP transport）
+  cmd/migrate       --> migrations（与业务进程解耦）
 ```
 
 **依赖方向**：外层依赖内层；`domain` 不依赖外层；`infrastructure` 实现 `domain` 定义的接口（依赖倒置）。  
@@ -295,6 +296,7 @@ internal/
 | `cmd/biz-api` | 仅注册 `transport/*/biz`；强制商户上下文 |
 | `cmd/c-api` | 仅注册 `transport/*/c`；强制用户归属与字段裁剪 |
 | `cmd/worker` | 消费领域事件 / 定时任务；直接调用 app；不暴露业务 HTTP |
+| `cmd/robot-tunnel` | 宿主设备 mTLS 隧道（:9443）与探针（:8091）；不签发 token、不挂业务 HTTP |
 | `cmd/migrate` | 执行 `migrations/`；不与 API 进程同启自动跑 |
 
 各 `*-api` **不得**编译或注册他端 Handler，避免误暴露与依赖膨胀。

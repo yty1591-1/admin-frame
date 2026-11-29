@@ -88,6 +88,9 @@ jobs:
           - cmd: worker
             context: .
             dockerfile: ./Dockerfile
+          - cmd: robot-tunnel
+            context: .
+            dockerfile: ./Dockerfile
           - cmd: migrate
             context: .
             dockerfile: ./Dockerfile
@@ -512,7 +515,7 @@ jobs:
             bundle="admin-frame-${VERSION}-linux-${arch}"
             work="dist/${bundle}"
             mkdir -p "${work}"
-            for cmd in admin-api biz-api c-api worker migrate; do
+            for cmd in admin-api biz-api c-api worker robot-tunnel migrate; do
               CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build \
                 -ldflags "${LD}" -o "${work}/${cmd}" "./cmd/${cmd}"
             done
@@ -552,7 +555,7 @@ jobs:
           set -euo pipefail
           owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
           : > dist/digests.txt
-          for cmd in admin-api biz-api c-api worker migrate web-admin web-biz; do
+          for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz; do
             image="${REGISTRY}/${owner}/${cmd}:${VERSION}"
             digest=""
             for attempt in 1 2 3 4 5; do

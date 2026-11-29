@@ -97,7 +97,7 @@ grep -qF 'GIT_SHA=${GITHUB_SHA}' "${IY}" || fail "image.yml 未把 GIT_SHA 传�
 grep -qE '^            latest=false$' "${IY}" || fail "image.yml metadata 必须禁 latest（RELS-01）"
 grep -qE '^            type=sha,format=short,prefix=sha-$' "${IY}" || fail "image.yml 缺少 sha- 标签"
 grep -qE '^            type=semver,pattern=\{\{version\}\}' "${IY}" || fail "image.yml 缺少 semver 标签"
-grep -qF 'for cmd in admin-api biz-api c-api worker migrate web-admin web-biz; do' "${IY}" ||
+grep -qF 'for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz; do' "${IY}" ||
   fail "release 清单未收集前端镜像 digest（images.json 必须含 web-admin/web-biz）"
 grep -qE 'format: cyclonedx' "${IY}" || fail "image.yml 缺少 CycloneDX SBOM"
 
