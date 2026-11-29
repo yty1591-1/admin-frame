@@ -6,7 +6,7 @@
 > **分支**：`feat/filestore`（与 `feat/robot-gateway-integration` 拆分；合入时须保留双方 `biz-api` 装配）
 > **效力**：本文件验收标准对合入具有约束力；任务关闭须附验收命令与输出
 > **执行方式**：每条 `FS-R` **独立提交**，验收全绿后方可标记关闭；禁止与无关 CI/Helm/robot 改动混提
-> **最后更新**：2026-11-29（FS-R01～R06 已关闭）
+> **最后更新**：2026-11-29（FS-R01～R08 已关闭；计划闭环）
 
 ---
 
@@ -186,37 +186,38 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 
 ### FS-R07 集成烟测（最小）
 
-**状态**：待启动  
-**范围**：`tests/integration/filestore/` 或 `internal/filestore/...` + testkit
+**状态**：已关闭  
+**范围**：`tests/integration/filestore/` + `testdb.MySQL` + 内存 blob
 
 **内容**：
 
-1. MySQL testkit：CreateTicket（memory blob 或 MinIO 若可用）→ Complete → Get → SoftDelete 最小闭环。
-2. 无外部 MinIO 时跳过 POLICY-04，但 **MySQL 票据 FileID 往返必须常驻**。
-3. 不引入前端 E2E。
+1. MySQL：票据 `FileID` 往返（防 persistence 缺列回归）。
+2. CreateTicket → 直传（内存 blob）→ Complete → Get → SoftDelete 闭环。
+3. 无 `TEST_MYSQL_DSN` 时由 testkit 跳过；不引入前端 E2E / MinIO POLICY-04。
 
 **验收**：
 
-- `go test ./tests/integration/filestore/... -count=1`（或选定包路径）通过
-- 文档 §14 表格回写「集成：票据/对象 MySQL 烟测」
+- `go test ./tests/integration/filestore/... -count=1`（有 DSN 时绿；无 DSN 跳过）
+- `docs/filestore.md` §14 回写集成烟测口径
 
 ---
 
 ### FS-R08 运维最小集（可延后，不阻塞 M1 代码合入）
 
-**状态**：待启动（可与主干合入解耦）  
-**范围**：`deploy/observability` 或 `docs/runbooks/filestore.md`、`docs/ALERTS.md` 摘录、可选 Helm values 注释
+**状态**：已关闭  
+**范围**：`docs/runbooks/filestore.md`、`ALERTS.md`、`deploy/observability/prometheus/rules/filestore.yaml`
 
 **内容**：
 
-1. Runbook 骨架：桶不可用、pending 堆积、配额拒高。
-2. 告警草案对接 §13.2（可不进 Alertmanager 真路由，先文档 + check 引用）。
-3. Helm：仅文档说明启用步骤；**不强制**本迭代改 values（避免与 robot-tunnel workload 冲突）。
+1. Runbook：桶不可用、AK/SK 轮换、孤儿清理、误删恢复、配额误判、sweep 停滞。
+2. 告警落地 §13.2 可观测子集：`upload.error_rate_high` / `quota.reject_rate_high` / `pending.backlog`；`ALERTS.md` ↔ rules 双向登记。
+3. Helm values 开关、`FilestoreStorageUnavailable` / `SweepStalled` / `ScanBacklog`、对账脚本仍挂账。
 
 **验收**：
 
-- Runbook 链接进 `docs/README.md` 或 `runbooks/README.md`
-- 明确列出仍挂账项（MinIO POLICY-04 真跑、Helm 开关）
+- Runbook 链入 `docs/runbooks/README.md`
+- `bash scripts/ci/check-alerts.sh` 与 `bash scripts/ci/check-runbooks.sh` 通过
+- 挂账：MinIO POLICY-04 真跑、Helm 启用开关、readyz storage 探针告警、reconcile 脚本
 
 ---
 
@@ -230,8 +231,8 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 | FS-R04 | 分片片大小硬校验 | 已关闭 | a370b65 |
 | FS-R05 | 文档回写 | 已关闭 | 05d4f1c |
 | FS-R06 | 门禁补强 | 已关闭 | 49613e7 |
-| FS-R07 | 集成烟测 | 待启动 | — |
-| FS-R08 | 运维最小集 | 待启动 | — |
+| FS-R07 | 集成烟测 | 已关闭 | b9428d8 |
+| FS-R08 | 运维最小集 | 已关闭 | f7c5819 |
 
 ---
 

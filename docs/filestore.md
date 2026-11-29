@@ -786,7 +786,7 @@ func (b *Boundary) Purge(ctx context.Context, tenantID string, batchSize int) (i
 | **M1a 契约扩展** | `pkg/storage` 增 `PostPolicySigner` / `PartPresigner` / `PartLister` / `Copier` / `ListOptions.Delimiter`；s3·minio·obs 用 SDK、oss·cos 自建签名；`storagetest` 增 POLICY-01～06 契约用例 | `go build ./...`；`storagetest` 全驱动通过；四家驱动签名单测独立重算 HMAC 比对一致；MinIO 真实签名表单可直传 20 MiB |
 | **M1b 私有直传闭环** | 三表迁移、domain + app + infrastructure + transport、六端点（含 `abort`）、审计、指标、`check-filestore.sh` | `make openapi`、`make ci`、domain ≥70%、越权用例点名通过、MinIO 往返 |
 | **M1c 分片直传** | 分片票据 `mode=multipart` 全链路：`CreateMultipart` → 逐片签名 → `complete` 合并 → `Stat` 复核；`abort` 与 sweep 清理 | 1 GiB 文件经 MinIO 直传成功；超 1 GiB 在传输前被 Policy 拒绝；中断分片 24h 后被清理 |
-| **M1 偿还（FS-R）** | 见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)：R01～R06 **已关闭**；R07 集成烟测、R08 运维最小集 | 以 remediation 进度表与对应提交为准 |
+| **M1 偿还（FS-R）** | 见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)：FS-R01～R08 **已关闭**（file_id / 配额 / 指标 / 分片校验 / 文档 / 门禁 / 集成烟测 / runbook+告警） | 以 remediation 进度表与对应提交为准 |
 | **M2 多桶与临时桶** | `Copier` 落地临时桶转正、多桶策略、`ListOptions.Delimiter` 目录浏览 | 跨桶复制用例；`make vuln` / `check-license` 无新增风险 |
 | **M3 治理** | 配额三步全链路、回收站、sweep 四任务、租户 Boundary、`usage` 端点 | 配额超限 42900 用例；租户处置后桶内归零（集成断言）；`check-tenant` 通过 |
 | **M4 内容安全** | 魔数校验、ClamAV / 云审核接入、`quarantined` 全链路 | EICAR 样本被拒且**对外 40400**；`file.scan_result` 审计 |
