@@ -50,6 +50,7 @@ IAM / identity 的商户数据在租户行删除后按各自域的边界清理�
 | 审计 | `tenant.*` 事件流 | **不删**（180d/365d 归档期独立于租户生命周期，处置本身必须有据可查） | — |
 | IAM | 角色 / 绑定中 `merchant_id` 的行 | 删（成员关系消灭后绑定无意义） | ENT-15 级联任务 |
 | identity | 商户账号 / 会话 | 删（会话已在停用时撤销） | ENT-15 级联任务 |
+| 文件存储 | `file_object` / `file_upload_ticket` / `file_tenant_usage` + 桶内对象 | 先删对象、后删元数据（边界名 `file_object`） | ENT-15 级联任务（`filestore.enabled=true` 时挂载） |
 | 业务域（订单等） | `merchant_id` 关联数据 | 按各域保留策略（合同约定的更长期限优先） | 各域自治，不在本文范围 |
 
 **审计是唯一不删的**：`tenant.data_purge` 事件本身必须落在删除之后、永久可查，

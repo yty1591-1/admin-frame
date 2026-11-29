@@ -1,0 +1,301 @@
+# 文件中心 B 端路径（docs/filestore.md §7.1）。
+#
+# 隔离约束：租户恒取令牌的 `current_tenant`，请求体与查询参数都**不接受** `tenant_id`。
+# 权限点与 A 端同名（`storage:object:*`），但数据范围由 authz 快照收紧到本商户；
+# 同商户内不同用户之间仍按 owner 隔离（merchant 范围 ≠ 全可见）。
+
+biz-v1-files:
+  get:
+    tags: [file]
+    summary: 查询本商户文件列表
+    description: |
+      需要 `storage:object:read`。租户强制取自 `current_tenant`；只返回本人上传的文件
+      （A 端运营上传的平台级文件除外）。默认只返回 `active`；`status=deleted` 查回收站。
+    operationId: bizListFiles
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: category
+        schema:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum: [pending, active, quarantined, rejected, deleted, purged, expired]
+        description: 空值等价于 `active`。
+      - in: query
+        name: keyword
+        schema:
+          type: string
+        description: 对 filename 做包含匹配。
+      - $ref: "../../components.yaml#/components/parameters/Page"
+      - $ref: "../../components.yaml#/components/parameters/PageSize"
+    responses:
+      "200":
+        description: 文件列表
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/biz/files.yaml#/components/schemas/FileObjectListData"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-tickets:
+  post:
+    tags: [file]
+    summary: 申请直传票据
+    description: |
+      需要 `storage:object:write`。归属由令牌决定；请求体出现 `tenant_id` / `owner_id` /
+      `bucket` / `object_key` 会被拒绝（未知字段）。
+      配额超限返回 `42900` 且不签票据。
+    operationId: bizCreateFileTicket
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../schemas/biz/files.yaml#/components/schemas/FileTicketRequest"
+    responses:
+      "201":
+        description: 票据已签发
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/biz/files.yaml#/components/schemas/FileTicket"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "429":
+        $ref: "../../components.yaml#/components/responses/TooManyRequests"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-ticket-complete:
+  post:
+    tags: [file]
+    summary: 确认上传（幂等）
+    description: |
+      需要 `storage:object:write`。票据已完成时返回已登记对象（`200`），重试安全。
+      跨租户访问他人票据返回 `40400`。
+    operationId: bizCompleteFileUpload
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        description: 票据标识（ticket_id）
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "../../schemas/biz/files.yaml#/components/schemas/FileCompleteRequest"
+    responses:
+      "200":
+        description: 已登记（含幂等重放）
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/biz/files.yaml#/components/schemas/FileObject"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-ticket:
+  delete:
+    tags: [file]
+    summary: 放弃上传
+    description: 需要 `storage:object:write`。幂等；已完成的票据不会因此被撤销。
+    operationId: bizAbortFileUpload
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "204":
+        description: 已放弃
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-by-id:
+  get:
+    tags: [file]
+    summary: 查询文件元数据
+    description: 需要 `storage:object:read`。跨商户与同商户他人文件一律 `40400`。
+    operationId: bizGetFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 文件元数据
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/biz/files.yaml#/components/schemas/FileObject"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+  delete:
+    tags: [file]
+    summary: 软删文件（进回收站）
+    description: |
+      需要 `storage:object:delete`。不删对象、不释放配额；`trash_retention_days=0` 时
+      删除即物理清除（走两次合法状态迁移 `active → deleted → purged` 以保留审计语义）。
+    operationId: bizDeleteFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "204":
+        description: 已进回收站
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-by-id-url:
+  get:
+    tags: [file]
+    summary: 签发下载地址
+    description: |
+      需要 `storage:object:read`。只有 `active` 可签发；越权统一 `40400`。
+      先审计后签 URL；返回的 URL 含签名，不得进日志与审计。
+    operationId: bizCreateFileDownloadURL
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 下载地址
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/biz/files.yaml#/components/schemas/FileDownloadURL"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+biz-v1-files-by-id-restore:
+  post:
+    tags: [file]
+    summary: 从回收站恢复
+    description: 需要 `storage:object:delete`。只允许 `deleted → active`，否则 `40900`。
+    operationId: bizRestoreFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "204":
+        description: 已恢复
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"

@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/admin-frame/admin-frame/cmd/internal/filestoreruntime"
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
+	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
+	filestorec "github.com/admin-frame/admin-frame/internal/filestore/transport/c"
 	identityc "github.com/admin-frame/admin-frame/internal/identity/transport/c"
 	identityrest "github.com/admin-frame/admin-frame/internal/identity/transport/rest"
 	notificationcallback "github.com/admin-frame/admin-frame/internal/notification/transport/callback"
@@ -20,7 +23,7 @@ import (
 // 它是供应商服务器到服务器的公网入口，验签独立于登录鉴权（三件套见
 // transport/callback 包注释）。新增业务资源时需同时补权限点、OpenAPI 契约
 // 与 TEST-03 用户归属用例。
-func registerRoutes(deps *platform.Deps, mux *http.ServeMux, identityRT *identityruntime.Runtime) error {
+func registerRoutes(deps *platform.Deps, mux *http.ServeMux, identityRT *identityruntime.Runtime, filestoreCfg filestoreconfig.Config) error {
 	if identityRT != nil && identityRT.CHandler != nil {
 		identityc.Register(mux, identityRT.CHandler, deps.AuthMW)
 	}
@@ -47,6 +50,25 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, identityRT *identit
 		}
 		mux.Handle("POST /v1/notification-callbacks/receipt", http.HandlerFunc(callbackHandler.Receipt))
 	}
+	// 文件中心：未启用时 Handler 为 nil，路由不注册。
+	if err := registerFilestore(deps, mux, filestoreCfg); err != nil {
+		deps.Logger.Warn("filestore c runtime unavailable, file routes disabled", "error", err)
+	}
+	return nil
+}
+
+// registerFilestore 装配 C 端文件中心路由。
+func registerFilestore(deps *platform.Deps, mux *http.ServeMux, cfg filestoreconfig.Config) error {
+	rt, err := filestoreruntime.New(deps, cfg, filestoreruntime.Options{
+		Channel: "c", Service: "c-api", BuildHandler: true,
+	})
+	if err != nil {
+		return err
+	}
+	if rt == nil || rt.Handler == nil {
+		return nil
+	}
+	filestorec.Register(mux, rt.Handler, deps.AuthMW, deps.RequirePermission)
 	return nil
 }
 

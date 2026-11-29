@@ -1,10 +1,14 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 9.6.0
+  version: 9.7.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/API_STANDARDS.md` 走弃用与发布说明。
+    9.7.0：新增文件中心端点（docs/filestore.md，纯增量）——`/admin/v1/files*` 列表 /
+    元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复，以及
+    `/admin/v1/files/storage/usage` 租户用量报表；权限点 `storage:object:read|write|delete`、
+    `storage:quota:read`。
     9.5.0：安装向导进入 repair 形态（ADR-0018，纯增量）——`POST /admin/v1/install/begin`
     接受 `reason: first_install|repair`，repair 只允许在 `ready` 之后发起并把阻塞键冻结成
     `repair_keys` 白名单；`apply` 新增按 namespace 分组的 `values`，响应新增
@@ -110,6 +114,13 @@ tags:
       （`config:read` / `config:write` / `config:approve` / `config:publish`），
       提交人不得自审（40300）；敏感项（`sensitive=true`）不返回明文，只返回
       `value_hash`。指针与版本冲突返回 40900。
+  - name: file
+    description: |
+      文件中心（docs/filestore.md）。客户端直传对象存储：本服务只签票据与预签名地址，
+      字节不经过 API 进程。读 `storage:object:read`、写 `storage:object:write`、
+      删除恢复 `storage:object:delete`、容量报表 `storage:quota:read`。
+      越权与不存在同为 40400；配额超限 42900 且不签票据。
+      审计只记 `file_id`，不记文件名与预签名 URL（SEC-05）。
 paths:
   /healthz:
     $ref: './paths/admin/probe.yaml#/healthz'
@@ -417,6 +428,22 @@ paths:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
   /admin/v1/robots/devices/{robot_id}/keys:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
+  /admin/v1/files:
+    $ref: './paths/admin/files.yaml#/admin-v1-files'
+  /admin/v1/files/tickets:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-tickets'
+  /admin/v1/files/tickets/{id}/complete:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-ticket-complete'
+  /admin/v1/files/tickets/{id}:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-ticket'
+  /admin/v1/files/storage/usage:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-storage-usage'
+  /admin/v1/files/{id}:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-by-id'
+  /admin/v1/files/{id}/url:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-by-id-url'
+  /admin/v1/files/{id}/restore:
+    $ref: './paths/admin/files.yaml#/admin-v1-files-by-id-restore'
 components:
   securitySchemes:
     bearerAuth:

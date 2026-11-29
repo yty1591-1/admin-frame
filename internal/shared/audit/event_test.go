@@ -156,6 +156,16 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionRobotKeysStage:           true,
 		audit.ActionRobotKeysRevoke:          true,
 		audit.ActionRobotTokenIssue:          true,
+		audit.ActionFileUpload:               true,
+		audit.ActionFileDownload:             true,
+		audit.ActionFileDelete:               true,
+		audit.ActionFileRestore:              true,
+		audit.ActionFilePurge:                true,
+		audit.ActionFileUploadRejected:       true,
+		audit.ActionFileUploadAborted:        true,
+		audit.ActionFileQuotaRejected:        true,
+		audit.ActionFileScanResult:           true,
+		audit.ActionFileUsageReconciled:      true,
 	}
 	for _, a := range actions {
 		if !want[a] {

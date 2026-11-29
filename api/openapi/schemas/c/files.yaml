@@ -1,0 +1,149 @@
+# 文件中心 C 端 Schema（docs/filestore.md §7.2）。
+#
+# C 端是字段最小化视图（API-10）：不返回 `tenant_id` / `owner_id` / `bucket` /
+# `object_key` / `sha256`，只保留「我能看到并下载自己的文件」所需的最小集合。
+# 少一个字段就少一处可被用于推断他人数据的面。
+components:
+  schemas:
+    FileObject:
+      type: object
+      description: |
+        C 端文件视图：不含任何归属标识与内部键。`file_id` 是唯一的对外标识。
+      required: [file_id, category, filename, content_type, size_bytes, status, created_at]
+      additionalProperties: false
+      properties:
+        file_id:
+          type: string
+          description: 对外文件标识（26 字符 ULID，不可枚举）
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        filename:
+          type: string
+          maxLength: 255
+          description: 消毒后的展示名
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum: [active, deleted]
+          description: |
+            C 端只暴露两种状态：`active` 可下载，`deleted` 在回收站（可恢复）。
+            其余状态（pending / quarantined / rejected / purged / expired）对外一律按不存在处理。
+        created_at:
+          type: string
+          format: date-time
+
+    FileObjectListData:
+      type: object
+      required: [items, total, limit, offset]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileObject"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    FileTicketRequest:
+      type: object
+      required: [category, filename, size_bytes]
+      additionalProperties: false
+      description: |
+        申请直传票据。C 端写操作须带 `Idempotency-Key`（API-11）；
+        归属恒为令牌主体，请求体不得含任何归属字段。
+      properties:
+        category:
+          type: string
+          enum: [avatar, attachment]
+          description: C 端只开放 `avatar` 与 `attachment` 两类（不含合同 / 票据 / 导出）
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 33554432
+          description: 声明字节数；C 端上限收紧到 32 MiB（attachment 类别上限）
+        content_type:
+          type: string
+          maxLength: 128
+
+    FileTicket:
+      type: object
+      required: [ticket_id, file_id, mode, category, expires_at]
+      additionalProperties: false
+      properties:
+        ticket_id:
+          type: string
+        file_id:
+          type: string
+        mode:
+          type: string
+          enum: [single, multipart]
+        category:
+          type: string
+          enum: [avatar, attachment]
+        expires_at:
+          type: string
+          format: date-time
+        form:
+          type: object
+          description: 仅 `mode=single`；原样塞进 FormData。
+          required: [url, fields]
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+              format: uri
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+
+    FileCompletePart:
+      type: object
+      required: [part_number, etag]
+      additionalProperties: false
+      properties:
+        part_number:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        etag:
+          type: string
+
+    FileCompleteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileCompletePart"
+
+    FileDownloadURL:
+      type: object
+      required: [url, expires_at, filename]
+      additionalProperties: false
+      description: 短 TTL 下载地址；URL 含签名，不得进日志与审计。
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+        filename:
+          type: string

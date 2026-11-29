@@ -133,6 +133,9 @@ func (p *PrefixStore) List(ctx context.Context, opts ListOptions) (ListResult, e
 	for i := range res.Items {
 		res.Items[i].Key = p.strip(res.Items[i].Key)
 	}
+	for i := range res.CommonPrefixes {
+		res.CommonPrefixes[i] = p.strip(res.CommonPrefixes[i])
+	}
 	if res.NextToken != "" {
 		res.NextToken = p.strip(res.NextToken)
 	}
@@ -254,4 +257,78 @@ func (p *PrefixStore) GetLifecycle(ctx context.Context) ([]LifecycleRule, error)
 		return nil, ErrUnsupported
 	}
 	return lm.GetLifecycle(ctx)
+}
+
+// SignPostPolicy 转发并改写键前缀。
+//
+// 注意：本方法的存在会让 *PrefixStore 满足 PostPolicySigner。
+// 因此 AsPostPolicy 对包装层必须先探测内层（见 AsPostPolicy 实现），
+// 内层不支持时整体返回 false，避免「包装后假装支持」。
+func (p *PrefixStore) SignPostPolicy(ctx context.Context, key string, opts PostPolicyOptions) (PostPolicy, error) {
+	ps, ok := AsPostPolicy(p.inner)
+	if !ok {
+		return PostPolicy{}, ErrUnsupported
+	}
+	fk, err := p.fullKey(key)
+	if err != nil {
+		return PostPolicy{}, err
+	}
+	policy, err := ps.SignPostPolicy(ctx, fk, opts)
+	if err != nil {
+		return PostPolicy{}, err
+	}
+	// 表单里的 key 字段是签名的一部分，已是完整键，不能改写；
+	// 这里只做存在性校验，避免内层返回的 key 与前缀不一致。
+	if got := policy.Fields["key"]; got != "" && got != fk {
+		return PostPolicy{}, ErrInvalidConfig
+	}
+	return policy, nil
+}
+
+// PresignUploadPart 转发并改写键前缀。
+func (p *PrefixStore) PresignUploadPart(ctx context.Context, key, uploadID string, partNumber int32, expiry time.Duration) (string, error) {
+	pp, ok := AsPartPresigner(p.inner)
+	if !ok {
+		return "", ErrUnsupported
+	}
+	fk, err := p.fullKey(key)
+	if err != nil {
+		return "", err
+	}
+	return pp.PresignUploadPart(ctx, fk, uploadID, partNumber, expiry)
+}
+
+// ListParts 转发并改写键前缀。
+func (p *PrefixStore) ListParts(ctx context.Context, key, uploadID string) ([]UploadedPart, error) {
+	pl, ok := AsPartLister(p.inner)
+	if !ok {
+		return nil, ErrUnsupported
+	}
+	fk, err := p.fullKey(key)
+	if err != nil {
+		return nil, err
+	}
+	return pl.ListParts(ctx, fk, uploadID)
+}
+
+// Copy 转发并改写源、目标键前缀。
+func (p *PrefixStore) Copy(ctx context.Context, srcKey, dstKey string, opts CopyOptions) (ObjectInfo, error) {
+	c, ok := AsCopier(p.inner)
+	if !ok {
+		return ObjectInfo{}, ErrUnsupported
+	}
+	src, err := p.fullKey(srcKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	dst, err := p.fullKey(dstKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	info, err := c.Copy(ctx, src, dst, opts)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	info.Key = dstKey
+	return info, nil
 }

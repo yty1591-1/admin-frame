@@ -160,6 +160,9 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 	if opts.Prefix != "" {
 		in.Prefix = aws.String(opts.Prefix)
 	}
+	if opts.Delimiter != "" {
+		in.Delimiter = aws.String(opts.Delimiter)
+	}
 	if opts.ContinuationToken != "" {
 		in.ContinuationToken = aws.String(opts.ContinuationToken)
 	}
@@ -176,9 +179,16 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 			LastModified: aws.ToTime(obj.LastModified),
 		})
 	}
+	prefixes := make([]string, 0, len(out.CommonPrefixes))
+	for _, cp := range out.CommonPrefixes {
+		if p := aws.ToString(cp.Prefix); p != "" {
+			prefixes = append(prefixes, p)
+		}
+	}
 	res := storage.ListResult{
-		Items:       items,
-		IsTruncated: aws.ToBool(out.IsTruncated),
+		Items:          items,
+		CommonPrefixes: prefixes,
+		IsTruncated:    aws.ToBool(out.IsTruncated),
 	}
 	if res.IsTruncated {
 		res.NextToken = aws.ToString(out.NextContinuationToken)
@@ -280,4 +290,9 @@ func cloneMap(in map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// trimETag 去掉 S3 返回 ETag 两侧的引号（部分兼容实现会带双引号）。
+func trimETag(etag string) string {
+	return strings.Trim(etag, `"`)
 }

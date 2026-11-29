@@ -6,6 +6,8 @@ import (
 	"hash"
 	"io"
 	"maps"
+	"sort"
+	"strings"
 )
 
 const (
@@ -49,6 +51,33 @@ func listLimit(limit int) int {
 		return defaultListLimit
 	}
 	return limit
+}
+
+// splitByDelimiter 按 Delimiter 把键列表折叠为「同层对象 + 子目录前缀」。
+//
+// 语义对齐 S3 ListObjectsV2：去掉已消费的 Prefix 后，若剩余部分仍含分隔符，
+// 则该键归入其首次出现的目录前缀（含分隔符），不再作为对象返回。
+// 返回的 prefixes 已去重且有序。
+func splitByDelimiter(keys []string, prefix, delim string) (objects, prefixes []string) {
+	if delim == "" {
+		return keys, nil
+	}
+	objects = make([]string, 0, len(keys))
+	seen := make(map[string]struct{}, 8)
+	for _, k := range keys {
+		rest := strings.TrimPrefix(k, prefix)
+		if idx := strings.Index(rest, delim); idx >= 0 {
+			p := prefix + rest[:idx+len(delim)]
+			if _, ok := seen[p]; !ok {
+				seen[p] = struct{}{}
+				prefixes = append(prefixes, p)
+			}
+			continue
+		}
+		objects = append(objects, k)
+	}
+	sort.Strings(prefixes)
+	return objects, prefixes
 }
 
 // limitedReader 读取超过 max 时返回 ErrTooLarge；由 newLimitedReader 构造。

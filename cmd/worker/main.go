@@ -16,6 +16,7 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/auditruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
 	configcenterruntime "github.com/admin-frame/admin-frame/cmd/internal/configcenterruntime"
+	"github.com/admin-frame/admin-frame/cmd/internal/filestoreruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
@@ -229,6 +230,12 @@ func run(replayDLQ string, sweepCertifications bool) error {
 	auditExports, err := auditruntime.StartExportRunner(ctx, deps, appCfg.Audit)
 	if err != nil {
 		return fmt.Errorf("audit export runner: %w", err)
+	}
+	// 文件中心 sweep：与审计保留同宿主，避免多副本 API 重复清理。
+	if _, ferr := filestoreruntime.New(deps, appCfg.Filestore, filestoreruntime.Options{
+		Service: "worker", EnableSweep: true, BuildHandler: false,
+	}); ferr != nil {
+		logger.Warn("filestore sweep unavailable", "err", ferr)
 	}
 
 	// worker 不承载业务流量，但需要暴露清理指标与探针，供 OPS-02 观测与 ServiceMonitor 抓取。

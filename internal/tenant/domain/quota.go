@@ -19,7 +19,9 @@ const MaxResourceLength = 64
 type Quota struct {
 	// TenantID 所属租户。
 	TenantID string
-	// Resource 资源键，如 user / api.rps / storage.mb。
+	// Resource 资源键，如 user / api.rps / storage.bytes。
+	// 存储类配额统一用 storage.bytes（字节），不使用 storage.mb——
+	// 与 file_object.size_bytes 同单位可避免套餐物化后的换算与对账误差。
 	Resource string
 	// Limit 上限；QuotaUnlimited(-1) 表示不限。
 	Limit int64

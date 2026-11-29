@@ -270,7 +270,7 @@ components:
           type: string
         resource:
           type: string
-          description: 资源键，仅允许小写字母、数字与 `.` `_` `-`，如 `user` / `api.rps` / `storage.mb`。
+          description: 资源键，仅允许小写字母、数字与 `.` `_` `-`，如 `user` / `api.rps` / `storage.bytes`。
         limit:
           type: integer
           format: int64

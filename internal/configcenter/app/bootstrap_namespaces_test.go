@@ -37,6 +37,9 @@ func TestBootstrapSeedsAllDeclaredNamespaces(t *testing.T) {
 		spec.NamespaceNotification: 4,
 		// 隧道默认不开启：启用需要显式声明 + 设备 CA，避免所有进程抢 :9443。
 		spec.NamespaceRobotGateway: 5,
+		// 文件中心默认关闭（filestore.enabled=false）；filestore.bucket 默认为空
+		// （表示用 default 桶），不参与播种，故 13 键中播种 12 项。
+		spec.NamespaceFilestore: 12,
 	}
 	for _, namespace := range registry.Namespaces() {
 		result, ensureErr := service.EnsureBaseline(ctx, app.BootstrapInput{

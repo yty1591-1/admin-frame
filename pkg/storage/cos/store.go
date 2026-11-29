@@ -115,9 +115,10 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 		limit = 1000
 	}
 	in := &tencentcos.BucketGetOptions{
-		MaxKeys: limit,
-		Prefix:  opts.Prefix,
-		Marker:  opts.ContinuationToken,
+		MaxKeys:   limit,
+		Prefix:    opts.Prefix,
+		Delimiter: opts.Delimiter,
+		Marker:    opts.ContinuationToken,
 	}
 	out, _, err := s.client.Bucket.Get(ctx, in)
 	if err != nil {
@@ -132,8 +133,9 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 		})
 	}
 	res := storage.ListResult{
-		Items:       items,
-		IsTruncated: out.IsTruncated,
+		Items:          items,
+		CommonPrefixes: out.CommonPrefixes,
+		IsTruncated:    out.IsTruncated,
 	}
 	if res.IsTruncated {
 		res.NextToken = out.NextMarker

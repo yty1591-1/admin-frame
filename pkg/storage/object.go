@@ -31,13 +31,18 @@ type ListOptions struct {
 	Limit int
 	// ContinuationToken 上一页 NextToken。
 	ContinuationToken string
+	// Delimiter 分组分隔符（通常 "/"）；非空时同层「目录」折叠为 CommonPrefixes，
+	// 不再返回其下的对象。用于前端目录式浏览。
+	Delimiter string
 }
 
 // ListResult 列举结果。
 type ListResult struct {
-	Items       []ObjectInfo
-	NextToken   string
-	IsTruncated bool
+	Items     []ObjectInfo
+	NextToken string
+	// CommonPrefixes 被 Delimiter 折叠的「目录」前缀（以 Delimiter 结尾）。
+	CommonPrefixes []string
+	IsTruncated    bool
 }
 
 // Store 对象存储核心接口。

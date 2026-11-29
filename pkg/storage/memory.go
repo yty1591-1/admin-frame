@@ -142,6 +142,13 @@ func (m *Memory) List(ctx context.Context, opts ListOptions) (ListResult, error)
 	m.mu.RUnlock()
 	sort.Strings(keys)
 
+	// 带 Delimiter 时，把同层「目录」折叠为 CommonPrefixes：
+	// 前缀之后第一次出现分隔符的位置即目录边界，该边界之下的对象不再逐条返回。
+	var prefixes []string
+	if opts.Delimiter != "" {
+		keys, prefixes = splitByDelimiter(keys, opts.Prefix, opts.Delimiter)
+	}
+
 	start := 0
 	if opts.ContinuationToken != "" {
 		for i, k := range keys {
@@ -170,7 +177,7 @@ func (m *Memory) List(ctx context.Context, opts ListOptions) (ListResult, error)
 		items = append(items, info)
 	}
 	m.mu.RUnlock()
-	return ListResult{Items: items, NextToken: next, IsTruncated: truncated}, nil
+	return ListResult{Items: items, CommonPrefixes: prefixes, NextToken: next, IsTruncated: truncated}, nil
 }
 
 // Close 实现 Store。
@@ -193,6 +200,55 @@ func (m *Memory) PresignPut(context.Context, string, time.Duration, PutOptions) 
 // PresignGet 内存后端不支持。
 func (m *Memory) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", ErrUnsupported
+}
+
+// SignPostPolicy / PresignUploadPart / ListParts 均不实现（缺方法即「不支持」）。
+//
+// 这里刻意不给 Memory / Local 定义这些方法：接口方法存在即会被类型断言
+// 命中，AsPostPolicy 会返回 true，调用方据此走直传分支后才在调用时报错。
+// 保持方法缺失，让 AsPostPolicy 在探测阶段就返回 false，分支更早、更干净。
+// 若将来确实需要「支持但当前不可用」的语义，应新增独立的可用性探测，
+// 而不是用返回 ErrUnsupported 的方法污染能力探测。
+
+// Copy 内存后端实现服务端复制（同为进程内拷贝，语义一致）。
+func (m *Memory) Copy(ctx context.Context, srcKey, dstKey string, opts CopyOptions) (ObjectInfo, error) {
+	if err := m.ready(ctx); err != nil {
+		return ObjectInfo{}, err
+	}
+	src, data, err := m.load(ctx, srcKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	if err := ValidateKey(dstKey); err != nil {
+		return ObjectInfo{}, err
+	}
+	info := ObjectInfo{
+		Key:          dstKey,
+		Size:         int64(len(data)),
+		ContentType:  src.ContentType,
+		ETag:         src.ETag,
+		Metadata:     cloneMetadata(src.Metadata),
+		LastModified: m.now().UTC(),
+	}
+	if opts.ContentType != "" {
+		info.ContentType = opts.ContentType
+	}
+	if opts.Replace {
+		info.Metadata = cloneMetadata(opts.Metadata)
+	} else if len(opts.Metadata) > 0 {
+		merged := cloneMetadata(src.Metadata)
+		if merged == nil {
+			merged = make(map[string]string, len(opts.Metadata))
+		}
+		for k, v := range opts.Metadata {
+			merged[k] = v
+		}
+		info.Metadata = merged
+	}
+	m.mu.Lock()
+	m.objects[dstKey] = memObject{info: info, data: append([]byte(nil), data...)}
+	m.mu.Unlock()
+	return info, nil
 }
 
 func (m *Memory) load(ctx context.Context, key string) (ObjectInfo, []byte, error) {

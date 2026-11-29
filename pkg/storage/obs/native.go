@@ -14,6 +14,8 @@ import (
 type Store struct {
 	client   *hwobs.ObsClient
 	bucket   string
+	region   string
+	endpoint string
 	maxBytes int64
 	putTTL   time.Duration
 	getTTL   time.Duration
@@ -45,6 +47,8 @@ func openNative(_ context.Context, cfg storage.Config) (storage.Store, error) {
 	return &Store{
 		client:   client,
 		bucket:   p.Bucket,
+		region:   p.Region,
+		endpoint: ensureHTTPEndpoint(p.Endpoint),
 		maxBytes: maxBytes,
 		putTTL:   putTTL,
 		getTTL:   getTTL,

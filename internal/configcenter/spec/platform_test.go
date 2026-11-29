@@ -14,7 +14,7 @@ func TestPlatformCatalog(t *testing.T) {
 		t.Fatalf("platform registry: %v", err)
 	}
 	wantNamespaces := []string{
-		spec.NamespaceAudit, spec.NamespaceIAM, spec.NamespaceIdentity,
+		spec.NamespaceAudit, spec.NamespaceFilestore, spec.NamespaceIAM, spec.NamespaceIdentity,
 		spec.NamespaceNotification, spec.NamespacePlatform, spec.NamespaceRobotGateway, spec.NamespaceTenant,
 	}
 	gotNamespaces := registry.Namespaces()
@@ -52,6 +52,7 @@ func TestPlatformCatalog(t *testing.T) {
 		spec.NamespaceAudit:        10,
 		spec.NamespaceTenant:       4,
 		spec.NamespaceNotification: 5,
+		spec.NamespaceFilestore:    13,
 	}
 	for namespace, want := range minimum {
 		keys := registry.List(namespace)

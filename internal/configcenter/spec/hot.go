@@ -25,6 +25,17 @@ var HotKeys = []string{
 	"async.outbox.max_attempts",
 	"async.consumer.visibility_timeout",
 	"async.consumer.retry_backoff",
+	// 文件中心（ADR-0020）：运行期阈值，改后下一次请求即生效。
+	"filestore.max_file_bytes",
+	"filestore.single_put_max_bytes",
+	"filestore.part_size_bytes",
+	"filestore.multipart_ttl",
+	"filestore.ticket_ttl",
+	"filestore.download_ttl",
+	"filestore.trash_retention_days",
+	"filestore.quota_enforced",
+	"filestore.sweep.batch_size",
+	"filestore.sweep.interval",
 }
 
 // HotSpecs 返回白名单键的热更声明（键 / 类型 / 枚举）。

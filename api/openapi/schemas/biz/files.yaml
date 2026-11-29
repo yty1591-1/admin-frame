@@ -1,0 +1,185 @@
+# 文件中心 B 端 Schema（docs/filestore.md §7.2）。
+#
+# 与 A 端的差异（API-10 分端裁剪）：
+#   - 不返回 `bucket`（桶是基础设施细节，B 端无运维诉求）；
+#   - `tenant_id` / `owner_id` 字段存在但恒等于令牌的生效租户与主体
+#     （契约里保留是为了前端能断言「拿到的是自己的」，不用于跨租户查询）；
+#   - 无 `usage` 端点（容量报表只在 A 端）。
+components:
+  schemas:
+    FileObject:
+      type: object
+      description: |
+        文件对象元数据（B 端视图）。不含桶名与对象键；`filename` 仅供展示。
+      required: [file_id, category, filename, content_type, size_bytes, status, created_at]
+      additionalProperties: false
+      properties:
+        file_id:
+          type: string
+          description: 对外文件标识（26 字符 ULID，不可枚举）
+        owner_id:
+          type: string
+          description: 上传主体标识（恒等于令牌主体；用于前端断言归属）
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        filename:
+          type: string
+          maxLength: 255
+          description: 消毒后的展示名；不参与对象键
+        content_type:
+          type: string
+          description: 服务端按扩展名判定的 MIME
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: 内容摘要（可用于客户端完整性核对）
+        status:
+          type: string
+          enum: [pending, active, quarantined, rejected, deleted, purged, expired]
+          description: 只有 `active` 可下载；`deleted` 在回收站
+        expires_at:
+          type: string
+          format: date-time
+          description: 回收站到期时间；`active` 状态省略
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    FileObjectListData:
+      type: object
+      required: [items, total, limit, offset]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileObject"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    FileTicketRequest:
+      type: object
+      required: [category, filename, size_bytes]
+      additionalProperties: false
+      description: |
+        申请直传票据。租户与归属由令牌的 `current_tenant` 决定，请求体**不得**含
+        `tenant_id` / `owner_id` / `bucket` / `object_key`（服务端拒绝未知字段）。
+      properties:
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1073741824
+          description: 声明字节数；配额预占与 `content-length-range` 依据
+        content_type:
+          type: string
+          maxLength: 128
+          description: 仅用于锁定 POST Policy 的 Content-Type 条件；最终 MIME 由服务端判定
+
+    FileTicket:
+      type: object
+      required: [ticket_id, file_id, mode, category, expires_at]
+      additionalProperties: false
+      description: 票据响应；按 `mode` 分支返回 `form` 或分片物料。
+      properties:
+        ticket_id:
+          type: string
+        file_id:
+          type: string
+        mode:
+          type: string
+          enum: [single, multipart]
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        expires_at:
+          type: string
+          format: date-time
+        form:
+          type: object
+          description: 仅 `mode=single`；原样塞进 FormData。
+          required: [url, fields]
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+              format: uri
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+              description: 键名大小写敏感，值不得再 URL 编码。
+        upload_id:
+          type: string
+          description: 仅 `mode=multipart`。
+        part_size:
+          type: integer
+          format: int64
+        part_count:
+          type: integer
+        part_urls:
+          type: array
+          items:
+            type: string
+            format: uri
+          description: 索引从 1 开始；数量等于 `part_count`。
+
+    FileCompletePart:
+      type: object
+      required: [part_number, etag]
+      additionalProperties: false
+      properties:
+        part_number:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        etag:
+          type: string
+
+    FileCompleteRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileCompletePart"
+
+    FileDownloadURL:
+      type: object
+      required: [url, expires_at, filename, content_type, size_bytes]
+      additionalProperties: false
+      description: 短 TTL 下载地址；URL 含签名，不得进日志与审计。
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+        filename:
+          type: string
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64

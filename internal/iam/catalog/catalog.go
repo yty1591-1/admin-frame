@@ -693,6 +693,55 @@ var entries = []Entry{
 		Sort:        625,
 		Description: "预置、轮换与全量吊销机器人验签公钥集合；吊销会影响该设备后续全部 WS 鉴权。",
 	},
+
+	// ---- 文件中心（ADR-0020）----
+	//
+	// 三条对象码 channel=both + data_bearing=1：A/B/C 三端都要读写自己的文件，
+	// 且必须受 tenant 与数据范围双收缩；两条配额码 channel=admin，
+	// 容量报表与提额属于平台运营职责，商户不得自行提额。
+	{
+		Code:        iam.PermStorageObjectRead,
+		Name:        "查看文件与签发下载地址",
+		Channel:     ChannelBoth,
+		DataBearing: true,
+		Status:      StatusActive,
+		Sort:        635,
+		Description: "读取文件元数据并签发票据内的短 TTL 下载地址；越权与不存在统一 40400。",
+	},
+	{
+		Code:        iam.PermStorageObjectWrite,
+		Name:        "上传文件",
+		Channel:     ChannelBoth,
+		DataBearing: true,
+		Status:      StatusActive,
+		Sort:        645,
+		Description: "创建直传票据、确认上传与放弃上传；配额预占与审计发射在用例层完成。",
+	},
+	{
+		Code:        iam.PermStorageObjectDelete,
+		Name:        "删除与恢复文件",
+		Channel:     ChannelBoth,
+		DataBearing: true,
+		Status:      StatusActive,
+		Sort:        655,
+		Description: "软删文件进入回收站并从回收站恢复；软删不释放配额，物理清除由 sweep 执行。",
+	},
+	{
+		Code:        iam.PermStorageQuotaRead,
+		Name:        "查看存储容量报表",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        665,
+		Description: "按租户查看已用字节与配额上限；直接读用量表，不实时列举桶。",
+	},
+	{
+		Code:        iam.PermStorageQuotaWrite,
+		Name:        "调整存储配额",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        675,
+		Description: "调整租户存储配额上限；复用租户配额端点，变更写 tenant.quota_change 审计。",
+	},
 }
 
 // All 返回目录副本，调用方可自由排序 / 过滤而不影响包内状态。

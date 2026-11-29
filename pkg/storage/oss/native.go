@@ -15,6 +15,11 @@ import (
 type Store struct {
 	client   *alioss.Client
 	bucket   string
+	region   string
+	endpoint string
+	// ak / sk 仅 POST Policy 自建签名需要；SDK 客户端已内嵌凭证。
+	ak       string
+	sk       string
 	maxBytes int64
 	putTTL   time.Duration
 	getTTL   time.Duration
@@ -49,6 +54,10 @@ func openNative(_ context.Context, cfg storage.Config) (storage.Store, error) {
 	return &Store{
 		client:   client,
 		bucket:   p.Bucket,
+		region:   p.Region,
+		endpoint: p.Endpoint,
+		ak:       p.AccessKey,
+		sk:       p.SecretKey,
 		maxBytes: maxBytes,
 		putTTL:   putTTL,
 		getTTL:   getTTL,

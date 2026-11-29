@@ -184,6 +184,8 @@ var emptyRecommendReasons = map[string]string{
 	"storage.s3.endpoint": "可空表示云厂商默认端点",
 	"tracing.endpoint":    "条件必填（exporter=otlp），无统一推荐",
 
+	"filestore.bucket": "激活时为空表示用 default 桶，无需每环境填具体桶名",
+
 	"identity.sms.template_id":    "厂商模板，启用短信后由运维填写",
 	"identity.sms.sign_name":      "短信签名，启用短信后由运维填写",
 	"identity.sms.locale":         "可选语言提示",

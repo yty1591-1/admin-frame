@@ -363,6 +363,10 @@ check-resilience:
 check-notification:
 	bash scripts/ci/check-notification.sh
 
+# 文件中心门禁（docs/filestore.md §16）：契约 / 权限 / 审计 / 配置 / 越权用例 / 租户边界。
+check-filestore:
+	bash scripts/ci/check-filestore.sh
+
 # PERF-01/02：关键路径 Benchmark 登记与抽检。
 check-perf:
 	bash scripts/ci/check-perf.sh
@@ -413,7 +417,7 @@ gitee-job:
 	bash scripts/ci/gitee-job.sh $(JOB)
 
 # 本地一键对齐 CI 必跑项（含 LIC/GEN/PERF 等门禁）。
-ci: fmt-check tidy-check lint test-ci vuln check-deps check-transport check-layering check-ci-paths check-ci-parity check-debug secrets check-no-static-config check-migrations check-reliability check-observability check-git check-release check-sbom check-runbooks check-oncall check-audit check-license check-codegen check-perf check-openapi check-idempotency check-outbox check-authn check-alerts check-backup check-configcenter check-secret-provider check-tenant check-authz check-featureflag check-resilience check-notification check-load-baseline check-migration-gate build
+ci: fmt-check tidy-check lint test-ci vuln check-deps check-transport check-layering check-ci-paths check-ci-parity check-debug secrets check-no-static-config check-migrations check-reliability check-observability check-git check-release check-sbom check-runbooks check-oncall check-audit check-license check-codegen check-perf check-openapi check-idempotency check-outbox check-authn check-alerts check-backup check-configcenter check-secret-provider check-tenant check-authz check-featureflag check-resilience check-notification check-filestore check-load-baseline check-migration-gate build
 
 # CI-16：workflow job ↔ 本地入口一致性（防「某个 job 在本地根本没有入口」）。
 check-ci-parity:
