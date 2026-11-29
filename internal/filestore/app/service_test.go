@@ -553,6 +553,40 @@ func TestMultipartFlow(t *testing.T) {
 	}
 }
 
+// TestMultipartRejectsUndersizedMiddlePart 固化 FS-R04：非末片小于 5 MiB 必须拒绝。
+func TestMultipartRejectsUndersizedMiddlePart(t *testing.T) {
+	f := newFixture(t)
+	zero := int64(0)
+	f.cfg.SinglePutMaxBytes = &zero
+	f.cfg.PartSizeBytes = 5 << 20
+	f.cfg.MaxFileBytes = 64 << 20
+	svc := f.newUploadService(t)
+	p := bizPrincipal("t_acme", "u_1001")
+
+	ticket, err := svc.CreateTicket(context.Background(), p, app.CreateTicketRequest{
+		Category: "attachment", Filename: "big.pdf", SizeBytes: 6 << 20,
+	})
+	if err != nil {
+		t.Fatalf("create ticket: %v", err)
+	}
+	// 中间片故意只有 1 MiB（低于 S3/MinIO 硬下限 5 MiB）。
+	first := bytes.Repeat([]byte{0x01}, 1<<20)
+	copy(first, "%PDF-1.7")
+	second := bytes.Repeat([]byte{0x02}, 5<<20)
+	etag1 := f.blobs.addPart(ticket.UploadID, 1, first)
+	etag2 := f.blobs.addPart(ticket.UploadID, 2, second)
+	_, err = svc.Complete(context.Background(), p, app.CompleteRequest{
+		TicketID: ticket.TicketID,
+		Parts: []app.CompletedPartInput{
+			{PartNumber: 1, ETag: etag1},
+			{PartNumber: 2, ETag: etag2},
+		},
+	})
+	if err == nil {
+		t.Fatal("undersized middle part must be rejected")
+	}
+}
+
 // TestMultipartRejectsPartCountMismatch 覆盖分片数不一致的拒绝。
 func TestMultipartRejectsPartCountMismatch(t *testing.T) {
 	f := newFixture(t)

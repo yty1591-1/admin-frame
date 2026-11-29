@@ -12,6 +12,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/filestore/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
+	storagepkg "github.com/admin-frame/admin-frame/pkg/storage"
 )
 
 // UploadDependencies 是上传用例的依赖集合。
@@ -590,8 +591,9 @@ func (s *UploadService) Abort(ctx context.Context, p Principal, ticketID string)
 
 // verifyParts 校验客户端回传的分片与桶内实际分片一致（合并前硬校验）。
 //
-// 三重校验缺一不可：片数相等、每片 ETag 一致、总大小不超上限。少了任何
-// 一项，客户端都能通过「少报片数和大小」把超限对象合并出来。
+// 校验项：片数相等、每片 ETag 一致、总大小不超上限、非末片大小落在
+// [MinMultipartPartBytes, part_size]（FS-R04 / ADR-0020 决策 9）。少了任何
+// 一项，客户端都能通过「少报片数和大小」把超限或不合法对象合并出来。
 func (s *UploadService) verifyParts(ctx context.Context, ticket domain.UploadTicket, declared []CompletedPartInput) error {
 	actual, err := s.blobs.ListParts(ctx, s.bucket, ticket.ObjectKey, ticket.UploadID)
 	if err != nil {
@@ -604,11 +606,20 @@ func (s *UploadService) verifyParts(ctx context.Context, ticket domain.UploadTic
 	if err != nil {
 		return translate(err)
 	}
+	partSize := s.cfg.PartSizeBytes
+	if partSize <= 0 {
+		partSize = config.DefaultPartSizeBytes
+	}
+	minPart := storagepkg.MinMultipartPartBytes
 	actualByNumber := make(map[int32]domain.UploadedPart, len(actual))
 	var total int64
+	var maxPartNum int32
 	for _, part := range actual {
 		actualByNumber[part.PartNumber] = part
 		total += part.Size
+		if part.PartNumber > maxPartNum {
+			maxPartNum = part.PartNumber
+		}
 	}
 	if total <= 0 || total > limit {
 		return apperr.BadRequest("uploaded parts exceed the size limit")
@@ -623,6 +634,16 @@ func (s *UploadService) verifyParts(ctx context.Context, ticket domain.UploadTic
 		}
 		if !strings.EqualFold(strings.Trim(existing.ETag, `"`), strings.Trim(part.ETag, `"`)) {
 			return apperr.BadRequest("uploaded part etag mismatch")
+		}
+		last := existing.PartNumber == maxPartNum
+		if last {
+			if existing.Size <= 0 || existing.Size > partSize {
+				return apperr.BadRequest("final uploaded part size is invalid")
+			}
+			continue
+		}
+		if existing.Size < minPart || existing.Size > partSize {
+			return apperr.BadRequest("uploaded part size is outside the allowed range")
 		}
 	}
 	return nil
