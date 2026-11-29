@@ -24,6 +24,8 @@ type UploadDependencies struct {
 	Clock   domain.Clock
 	Audit   audit.Emitter
 	IDs     IDGenerator
+	// Metrics 可选；nil 时跳过打点（单测 / 最小形态）。
+	Metrics MetricsReporter
 }
 
 // UploadService 处理票据签发、确认上传与放弃。
@@ -36,6 +38,7 @@ type UploadService struct {
 	clock       domain.Clock
 	audit       *auditEmitter
 	ids         IDGenerator
+	metrics     MetricsReporter
 	cfg         config.Config
 	bucket      string
 	service     string
@@ -78,6 +81,7 @@ func NewUploadService(deps UploadDependencies, opts UploadOptions) (*UploadServi
 		usage:     deps.Usage,
 		blobs:     deps.Blobs,
 		quota:     deps.Quota,
+		metrics:   deps.Metrics,
 		clock:     deps.Clock,
 		audit:     &auditEmitter{emitter: deps.Audit, ids: deps.IDs, service: opts.Service, clock: deps.Clock},
 		ids:       deps.IDs,
@@ -158,6 +162,7 @@ func (s *UploadService) CreateTicket(ctx context.Context, p Principal, req Creat
 			return TicketResult{}, translate(rerr)
 		}
 		s.emitQuotaRejected(ctx, principal, req.SizeBytes, usage.UsedBytes)
+		reportQuotaRejected(s.metrics)
 		// 关闭配额强制时只统计不拒绝（灰度 / 排障）：保留累加，继续签票。
 		if s.cfg.QuotaIsEnforced() {
 			return TicketResult{}, translate(rerr)
@@ -263,6 +268,13 @@ func (s *UploadService) CreateTicket(ctx context.Context, p Principal, req Creat
 		}
 		s.releaseReservation(ctx, principal.TenantID, req.SizeBytes, now)
 		return TicketResult{}, translate(err)
+	}
+	switch mode {
+	case domain.ModeSingle:
+		reportPresign(s.metrics, "policy_put", "ok")
+	case domain.ModeMultipart:
+		reportPresign(s.metrics, "part_put", "ok")
+		reportMultipart(s.metrics, "created", category.String())
 	}
 	return result, nil
 }
@@ -522,6 +534,11 @@ func (s *UploadService) Complete(ctx context.Context, p Principal, req CompleteR
 	}); err != nil {
 		return domain.FileObject{}, err
 	}
+	reportUpload(s.metrics, "ok", object.Category.String())
+	reportUploadBytes(s.metrics, object.Category.String(), object.SizeBytes)
+	if ticket.Mode == domain.ModeMultipart {
+		reportMultipart(s.metrics, "completed", object.Category.String())
+	}
 	return object, nil
 }
 
@@ -557,6 +574,9 @@ func (s *UploadService) Abort(ctx context.Context, p Principal, ticketID string)
 	}
 	if err := s.tickets.Update(ctx, ticket); err != nil {
 		return translate(err)
+	}
+	if ticket.Mode == domain.ModeMultipart {
+		reportMultipart(s.metrics, "aborted", ticket.Category.String())
 	}
 	s.releaseReservation(ctx, ticket.TenantID, ticket.DeclaredSize, now)
 	if err := s.audit.emit(ctx, audit.ActionFileUploadAborted, principal, ticket.FileID, map[string]string{
@@ -682,6 +702,7 @@ func (s *UploadService) emitRejected(ctx context.Context, p Principal, reason, f
 	resource := firstNonEmpty(fileID, "ticket")
 	// 拒绝事件不阻断主流程：用户已经拿到拒绝响应，审计失败不应改成 500。
 	_ = s.audit.emitOutcome(ctx, audit.ActionFileUploadRejected, p, resource, audit.OutcomeDenied, attrs)
+	reportUpload(s.metrics, "rejected", "unknown")
 }
 
 // emitQuotaRejected 发射 file.quota_rejected。

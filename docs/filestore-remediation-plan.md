@@ -6,7 +6,7 @@
 > **分支**：`feat/filestore`（与 `feat/robot-gateway-integration` 拆分；合入时须保留双方 `biz-api` 装配）
 > **效力**：本文件验收标准对合入具有约束力；任务关闭须附验收命令与输出
 > **执行方式**：每条 `FS-R` **独立提交**，验收全绿后方可标记关闭；禁止与无关 CI/Helm/robot 改动混提
-> **最后更新**：2026-11-29（FS-R01/R02 已关闭）
+> **最后更新**：2026-11-29（FS-R01～R03 已关闭）
 
 ---
 
@@ -112,7 +112,7 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 
 ### FS-R03 业务指标挂钩
 
-**状态**：待启动  
+**状态**：已关闭  
 **范围**：`internal/filestore/app/*_service.go`、`cmd/internal/filestoreruntime/runtime.go`、`internal/filestore/observability`
 
 **内容**：
@@ -226,7 +226,7 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 | --- | --- | --- | --- |
 | FS-R01 | 票据 file_id 落库 | 已关闭 | f47b394 |
 | FS-R02 | 配额端口注入 | 已关闭 | f3d49ba |
-| FS-R03 | 业务指标挂钩 | 待启动 | — |
+| FS-R03 | 业务指标挂钩 | 已关闭 | 待填提交号 |
 | FS-R04 | 分片片大小硬校验 | 待启动 | — |
 | FS-R05 | 文档回写 | 待启动 | — |
 | FS-R06 | 门禁补强 | 待启动 | — |

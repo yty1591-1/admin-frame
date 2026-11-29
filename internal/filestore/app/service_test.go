@@ -24,6 +24,7 @@ func (f *fixture) newUploadService(t *testing.T) *app.UploadService {
 		Clock:   f.clock,
 		Audit:   f.events,
 		IDs:     f.ids,
+		Metrics: f.metrics,
 	}, app.UploadOptions{Config: f.cfg, Bucket: f.bucket, Service: f.service})
 	if err != nil {
 		t.Fatalf("new upload service: %v", err)
@@ -40,6 +41,7 @@ func (f *fixture) newDownloadService(t *testing.T) *app.DownloadService {
 		Clock:   f.clock,
 		Audit:   f.events,
 		IDs:     f.ids,
+		Metrics: f.metrics,
 	}, app.UploadOptions{Config: f.cfg, Bucket: f.bucket, Service: f.service})
 	if err != nil {
 		t.Fatalf("new download service: %v", err)
@@ -98,6 +100,30 @@ func (f *fixture) uploadSingleFile(t *testing.T, svc *app.UploadService, p app.P
 		t.Fatalf("complete: %v", err)
 	}
 	return object.FileID, key
+}
+
+// TestUploadCompleteRecordsMetrics 固化 FS-R03：complete 成功必须打 Upload/UploadBytes。
+func TestUploadCompleteRecordsMetrics(t *testing.T) {
+	f := newFixture(t)
+	svc := f.newUploadService(t)
+	p := bizPrincipal("t_acme", "u_1001")
+	// %PDF 魔数样本，满足 attachment/.pdf 校验。
+	body := append([]byte("%PDF-1.4"), bytes.Repeat([]byte("x"), 64)...)
+	_, _ = f.uploadSingleFile(t, svc, p, "doc.pdf", body)
+	hits := f.metrics.uploadHits()
+	found := false
+	for _, hit := range hits {
+		if hit == "ok/attachment" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("upload metrics = %v, want ok/attachment", hits)
+	}
+	if f.metrics.bytes != int64(len(body)) {
+		t.Fatalf("upload bytes = %d, want %d", f.metrics.bytes, len(body))
+	}
 }
 
 // TestCreateTicketSingleMode 覆盖单次路径的完整签票结果。

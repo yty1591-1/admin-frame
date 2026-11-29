@@ -22,6 +22,8 @@ type DownloadDependencies struct {
 	Clock   domain.Clock
 	Audit   audit.Emitter
 	IDs     IDGenerator
+	// Metrics 可选；nil 时跳过打点。
+	Metrics MetricsReporter
 }
 
 // DownloadService 处理元数据读取与下载地址签发。
@@ -30,6 +32,7 @@ type DownloadService struct {
 	blobs   domain.BlobStore
 	clock   domain.Clock
 	audit   *auditEmitter
+	metrics MetricsReporter
 	cfg     config.Config
 	bucket  string
 }
@@ -55,6 +58,7 @@ func NewDownloadService(deps DownloadDependencies, opts UploadOptions) (*Downloa
 		blobs:   deps.Blobs,
 		clock:   deps.Clock,
 		audit:   &auditEmitter{emitter: deps.Audit, ids: deps.IDs, service: opts.Service, clock: deps.Clock},
+		metrics: deps.Metrics,
 		cfg:     opts.Config,
 		bucket:  bucket,
 	}, nil
@@ -88,6 +92,7 @@ func (s *DownloadService) OpenURL(ctx context.Context, p Principal, fileID strin
 	}
 	object, err := s.load(ctx, principal, fileID)
 	if err != nil {
+		reportDownload(s.metrics, "error")
 		return DownloadURL{}, err
 	}
 
@@ -96,6 +101,7 @@ func (s *DownloadService) OpenURL(ctx context.Context, p Principal, fileID strin
 		"file_id":  object.FileID,
 		"category": object.Category.String(),
 	}); err != nil {
+		reportDownload(s.metrics, "error")
 		return DownloadURL{}, err
 	}
 
@@ -105,8 +111,12 @@ func (s *DownloadService) OpenURL(ctx context.Context, p Principal, fileID strin
 	}
 	url, expiresAt, err := s.blobs.PresignGet(ctx, s.bucket, object.ObjectKey, ttl)
 	if err != nil {
+		reportDownload(s.metrics, "error")
+		reportPresign(s.metrics, "get", "error")
 		return DownloadURL{}, translate(err)
 	}
+	reportDownload(s.metrics, "ok")
+	reportPresign(s.metrics, "get", "ok")
 	return DownloadURL{
 		URL:         url,
 		ExpiresAt:   expiresAt.UTC(),

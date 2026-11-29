@@ -22,6 +22,7 @@ type fixture struct {
 	clock   *fakeClock
 	events  *recordingEmitter
 	ids     *sequenceIDs
+	metrics *recordingMetrics
 	cfg     config.Config
 	service string
 	bucket  string
@@ -57,12 +58,43 @@ func newFixture(t interface{ Helper() }) *fixture {
 		clock:   &fakeClock{now: time.Date(2026, time.November, 29, 10, 0, 0, 0, time.UTC)},
 		events:  &recordingEmitter{},
 		ids:     &sequenceIDs{next: 1000},
+		metrics: &recordingMetrics{},
 		cfg:     cfg,
 		service: "filestore-test",
 		bucket:  "default",
 		// 默认不限配额：绝大多数用例不应被配额干扰。
 		quota: &fakeQuota{limit: domain.QuotaUnlimited},
 	}
+}
+
+// recordingMetrics 记录用例层打点，供 FS-R03 断言。
+type recordingMetrics struct {
+	mu     sync.Mutex
+	upload []string
+	bytes  int64
+	quota  int
+}
+
+func (m *recordingMetrics) Upload(result, category string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.upload = append(m.upload, result+"/"+category)
+}
+func (m *recordingMetrics) UploadBytes(_ string, bytes int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.bytes += bytes
+}
+func (m *recordingMetrics) Presign(string, string)            {}
+func (m *recordingMetrics) Multipart(string, string)          {}
+func (m *recordingMetrics) Download(string)                   {}
+func (m *recordingMetrics) QuotaRejected()                   { m.mu.Lock(); m.quota++; m.mu.Unlock() }
+func (m *recordingMetrics) uploadHits() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]string, len(m.upload))
+	copy(out, m.upload)
+	return out
 }
 
 // ptr 返回值的指针（配置三态字段需要）。

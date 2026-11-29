@@ -120,13 +120,13 @@ func New(deps *platform.Deps, cfg filestoreconfig.Config, opts Options) (*Runtim
 
 	upload, err := app.NewUploadService(app.UploadDependencies{
 		Objects: objects, Tickets: tickets, Usage: usage, Blobs: blobs,
-		Quota: quota, Clock: clock, Audit: emitter, IDs: deps.IDs,
+		Quota: quota, Clock: clock, Audit: emitter, IDs: deps.IDs, Metrics: metrics,
 	}, uploadOpts)
 	if err != nil {
 		return nil, fmt.Errorf("filestore upload: %w", err)
 	}
 	download, err := app.NewDownloadService(app.DownloadDependencies{
-		Objects: objects, Blobs: blobs, Clock: clock, Audit: emitter, IDs: deps.IDs,
+		Objects: objects, Blobs: blobs, Clock: clock, Audit: emitter, IDs: deps.IDs, Metrics: metrics,
 	}, uploadOpts)
 	if err != nil {
 		return nil, fmt.Errorf("filestore download: %w", err)
