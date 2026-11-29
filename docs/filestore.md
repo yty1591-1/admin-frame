@@ -1,8 +1,8 @@
 # 文件存储域（filestore）设计说明
 
-> **状态**：设计冻结（M0 出口），实现待 M1 开工
-> **关联**：[ADR-0020](./adr/0020-filestore-domain-and-direct-upload.md)（本域的架构决策）、[storage-s3-oss.md](./storage-s3-oss.md)（基础设施层：多云驱动选型）、[tenant-data-lifecycle.md](./tenant-data-lifecycle.md)（D-05 硬删除边界）、[data-inventory.md](./data-inventory.md)（PII 分类分级）、[API_STANDARDS.md](./API_STANDARDS.md)、[SECURITY_STANDARDS.md](./SECURITY_STANDARDS.md)、[AUDIT_STANDARDS.md](./AUDIT_STANDARDS.md)
-> **最后更新**：2026-11-29（M0 设计冻结）
+> **状态**：M1 骨架已落地（`feat/filestore`）；生产闭环完善见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)（FS-R01～FS-R08）
+> **关联**：[ADR-0020](./adr/0020-filestore-domain-and-direct-upload.md)（本域的架构决策）、[filestore-remediation-plan.md](./filestore-remediation-plan.md)（完善执行计划）、[storage-s3-oss.md](./storage-s3-oss.md)（基础设施层：多云驱动选型）、[tenant-data-lifecycle.md](./tenant-data-lifecycle.md)（D-05 硬删除边界）、[data-inventory.md](./data-inventory.md)（PII 分类分级）、[API_STANDARDS.md](./API_STANDARDS.md)、[SECURITY_STANDARDS.md](./SECURITY_STANDARDS.md)、[AUDIT_STANDARDS.md](./AUDIT_STANDARDS.md)
+> **最后更新**：2026-11-29（建档 remediation；文首状态与实现对齐）
 > **变更方式**：领域模型、状态机、键规范、权限码、审计动作、配置键或对外契约变更，须同步 `pkg/storage` 契约说明、迁移、`docs/audit/EVENTS.md`、`docs/iam/PERMISSIONS.md` 与本文，经安全 Review 后合入
 > **目标读者**：后端 / 前端上传组件 / 平台装配 / 安全 Review / SRE
 
@@ -634,6 +634,7 @@ CREATE TABLE IF NOT EXISTS file_object (
 CREATE TABLE IF NOT EXISTS file_upload_ticket (
     id              BIGINT        NOT NULL COMMENT '主键：雪花 ID',
     ticket_id       VARCHAR(32)   NOT NULL COMMENT '票据标识（ULID）',
+    file_id         VARCHAR(32)   NOT NULL COMMENT '预生成对象标识；complete 写入 file_object.file_id',
     tenant_id       VARCHAR(64)   NOT NULL,
     owner_id        VARCHAR(64)   NOT NULL,
     bucket          VARCHAR(64)   NOT NULL,
@@ -651,6 +652,7 @@ CREATE TABLE IF NOT EXISTS file_upload_ticket (
     updated_at      DATETIME(3)   NOT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY uk_file_ticket_id (ticket_id),
+    KEY idx_file_ticket_file_id (file_id),
     KEY idx_file_ticket_sweep (status, expires_at),
     KEY idx_file_ticket_multipart (status, mode, expires_at),
     KEY idx_file_ticket_tenant (tenant_id, created_at)

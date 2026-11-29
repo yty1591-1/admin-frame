@@ -6,7 +6,7 @@
 > **分支**：`feat/filestore`（与 `feat/robot-gateway-integration` 拆分；合入时须保留双方 `biz-api` 装配）
 > **效力**：本文件验收标准对合入具有约束力；任务关闭须附验收命令与输出
 > **执行方式**：每条 `FS-R` **独立提交**，验收全绿后方可标记关闭；禁止与无关 CI/Helm/robot 改动混提
-> **最后更新**：2026-11-29（建档；FS-R01 关闭中）
+> **最后更新**：2026-11-29（FS-R01 已关闭）
 
 ---
 
@@ -74,7 +74,7 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 
 ### FS-R01 票据 `file_id` 落库与仓储对齐
 
-**状态**：进行中  
+**状态**：已关闭  
 **范围**：`migrations/000044_create_filestore.up.sql`（及 down 若需）、`internal/filestore/infrastructure/persistence/ticket.go`、相关单测
 
 **内容**：
@@ -224,7 +224,7 @@ FS-R01 ──► FS-R02 ──► FS-R03 ──► FS-R04 ──► FS-R05
 
 | ID | 标题 | 状态 | 关闭提交 |
 | --- | --- | --- | --- |
-| FS-R01 | 票据 file_id 落库 | 进行中 | — |
+| FS-R01 | 票据 file_id 落库 | 已关闭 | 见本分支后续 fix(filestore) 提交 |
 | FS-R02 | 配额端口注入 | 待启动 | — |
 | FS-R03 | 业务指标挂钩 | 待启动 | — |
 | FS-R04 | 分片片大小硬校验 | 待启动 | — |

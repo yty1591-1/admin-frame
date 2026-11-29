@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS file_object (
 CREATE TABLE IF NOT EXISTS file_upload_ticket (
     id            BIGINT         NOT NULL COMMENT '主键：雪花 ID',
     ticket_id     VARCHAR(32)    NOT NULL COMMENT '票据标识（ULID）',
+    file_id       VARCHAR(32)    NOT NULL COMMENT '预生成对象标识；complete 写入 file_object.file_id',
     tenant_id     VARCHAR(64)    NOT NULL COMMENT '归属租户',
     owner_id      VARCHAR(64)    NOT NULL COMMENT '上传主体标识',
     bucket        VARCHAR(64)    NOT NULL COMMENT '命名桶名或 default',
@@ -61,6 +62,7 @@ CREATE TABLE IF NOT EXISTS file_upload_ticket (
     updated_at    DATETIME(3)    NOT NULL COMMENT '更新时间 UTC',
     PRIMARY KEY (id),
     UNIQUE KEY uk_file_ticket_id (ticket_id),
+    KEY idx_file_ticket_file_id (file_id),
     KEY idx_file_ticket_sweep (status, expires_at),
     KEY idx_file_ticket_multipart (status, mode, expires_at),
     KEY idx_file_ticket_tenant (tenant_id, created_at)

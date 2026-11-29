@@ -12,7 +12,8 @@ import (
 )
 
 // ticketColumns 是 file_upload_ticket 的列清单（顺序与 scanTicket 严格对应）。
-const ticketColumns = `id, ticket_id, tenant_id, owner_id, bucket, object_key, filename,
+// file_id 预生成对象标识，complete 时写入 file_object；缺列会导致 Validate 失败。
+const ticketColumns = `id, ticket_id, file_id, tenant_id, owner_id, bucket, object_key, filename,
 	content_type, category, declared_size, mode, upload_id, part_count, status,
 	expires_at, created_at, updated_at`
 
@@ -36,8 +37,8 @@ func (r *TicketRepository) Create(ctx context.Context, ticket domain.UploadTicke
 	}
 	_, err := execScope(ctx, r.db).ExecContext(ctx,
 		`INSERT INTO file_upload_ticket (`+ticketColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ticket.ID, ticket.TicketID, ticket.TenantID, ticket.OwnerID, ticket.Bucket,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		ticket.ID, ticket.TicketID, ticket.FileID, ticket.TenantID, ticket.OwnerID, ticket.Bucket,
 		ticket.ObjectKey, ticket.Filename, ticket.ContentType, string(ticket.Category),
 		ticket.DeclaredSize, string(ticket.Mode), nullString(ticket.UploadID),
 		nullInt(ticket.PartCount), string(ticket.Status), ticket.ExpiresAt.UTC(),
@@ -149,7 +150,7 @@ func scanTicket(s scanner) (domain.UploadTicket, error) {
 	var category, mode, status string
 	var uploadID sql.NullString
 	var partCount sql.NullInt64
-	if err := s.Scan(&ticket.ID, &ticket.TicketID, &ticket.TenantID, &ticket.OwnerID,
+	if err := s.Scan(&ticket.ID, &ticket.TicketID, &ticket.FileID, &ticket.TenantID, &ticket.OwnerID,
 		&ticket.Bucket, &ticket.ObjectKey, &ticket.Filename, &ticket.ContentType,
 		&category, &ticket.DeclaredSize, &mode, &uploadID, &partCount, &status,
 		&ticket.ExpiresAt, &ticket.CreatedAt, &ticket.UpdatedAt); err != nil {
