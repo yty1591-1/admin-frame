@@ -115,6 +115,8 @@ GITHUB_REPOSITORY=<owner>/<repo> bash scripts/ci/verify-supply-chain.sh \
 | SC-02 | 私有 registry 的 referrers 支持确认 | 若 registry 不支持 OCI referrers，`cosign attest` 回落 tag 方案前须先记录并更新本节 |
 | SC-03 | SLSA provenance（`provenance: mode=max`）与 `verify-attestation --type slsaprovenance` | 仅在客户安全评审明确要求「构建来源证明」时启用；当前签名已绑定 workflow 身份，未宣称具备 SLSA 等级 |
 | SC-04 | DAST | 需公网可达环境或等保测评触发（`ENT-20`），本期只做 SAST/依赖/镜像扫描 |
+| SC-05 | 无 OIDC 平台（Gitea）的签名降级 | 见 `RELEASE_STANDARDS` RELS-18 / §9.1 REL-D03：要么接入本地密钥对（公钥分发到部署侧、`verify-supply-chain.sh` 支持 key 模式），要么明确「该平台仅预发」；关闭前不得把 Gitea 产物当作已验签 |
+| SC-06 | 候选 → 生产按 digest promote | 见 `RELEASE_STANDARDS` RELS-17 / §9.1 REL-D01；落地前生产链路存在「重建导致扫描/签名/冒烟指向不同对象」的缺口 |
 
 ## 7. 变更本文件时必须同步
 

@@ -5,7 +5,7 @@
 > **适用范围**：本仓库镜像构建、版本暴露、生产发布与回滚  
 > **关联**：架构 §十八；迁移顺序见 `DATA_STANDARDS.md`；探针见 `OBSERVABILITY_STANDARDS.md`  
 > **执行方式**：`check-release.sh` + 发布 Checklist + Review  
-> **最后更新**：2026-11-07（RELS-15：`v*` tag 产出 GitHub Release 资产；前次 2026-10-21：发版镜像流水线落地）  
+> **最后更新**：2026-11-29（RELS-16～19：推送时机与目的地按阶段约束、生产按 digest promote 不重建、无 OIDC 平台的验签降级须显式登记、可丢弃产物配 retention；新增 §3.1～§3.3 与 §9.1 挂账 REL-D01～D04。前次 2026-11-07：RELS-15 `v*` tag 产出 GitHub Release 资产）  
 > **变更方式**：修改本规范须同步更新 `Dockerfile`、`scripts/ci/check-release.sh`、`docs/release/` 与架构 §十八，经架构 Owner Review
 
 ---
@@ -37,6 +37,10 @@
 | RELS-13 | 每个发版镜像必须产出 **CycloneDX SBOM**（按 digest，随镜像 artifact 上传），并以 `cosign attest` 附加到同一 digest；SBOM 缺失视同发布失败 | `image.yml` + `check-sbom.sh`（SB-02/03/05） |
 | RELS-14 | 部署前必须验签：签名身份须为**本仓库 `image.yml` 的 keyless 身份**、issuer 为 GitHub Actions，且同一 digest 上有 CycloneDX SBOM attestation；任一不满足即中止发布，不得 `continue-on-error` 或 `\|\| true` | `verify-supply-chain.sh` + `release.yml` + `check-sbom.sh`（SB-07/08/09/10） |
 | RELS-15 | `v*` tag 必须产出 **GitHub Release**，资产固定为：二进制 bundle（`admin-frame-<version>-linux-<arch>.tar.gz`，amd64/arm64）、各 cmd 的 CycloneDX SBOM、`images.json`（镜像→digest）、`SHA256SUMS`；任一缺失视同发版失败 | `image.yml` + `check-release.sh` |
+| RELS-16 | **推送目的地由流水线阶段决定**：PR / fork 构建**一律不推**任何可被部署引用的仓库；主干 push 只推可丢弃的 `sha-<short>`；`v*` tag 只推候选（`<semver>`）；生产只接受按 digest promote 的镜像（RELS-17）。禁止用「同一仓库 + 标签前缀」区分环境 | `check-release.sh`（无 `pull_request` 触发）+ Review |
+| RELS-17 | **生产不重新构建**：候选到生产必须按**同一 digest** 复制（`crane copy` / `skopeo copy`），不得重新 `docker build`。重新构建会让「被扫描的」「被签名的」「被测的」「被上线的」变成四个不同对象，供应链保证全部失效 | Review（挂账 REL-D01） |
+| RELS-18 | **无 OIDC 平台的验签降级必须显式**：签名/attestation 步骤须带平台 `if:` 条件，而不是让 cosign 在无 Fulcio 的环境里失败或被静默跳过；降级范围须在 §9 登记（仅作预发，或改用本地密钥对）。禁止用 `continue-on-error` / `\|\| true` 让验签「看起来通过」 | `check-sbom.sh`（SB-07/08/09）+ `check-release.sh`（签名步骤显式平台条件）+ Review |
+| RELS-19 | **可丢弃产物必须有保留期**：`sha-<short>` 类标签在 registry 侧配 retention（建议 7～14 天）自动清理；`<semver>` 长期保留。禁止「只推不删」——registry 不是备份盘，无限累积会同时放大存储成本与误引用风险 | Review + registry retention policy |
 
 ---
 
@@ -58,6 +62,62 @@
 基础镜像：钉扎 major.minor（如 `alpine:3.24`）；生产流水线**推荐**锁定 digest，并在升级时显式变更。
 
 **运行镜像 OS 必须在发行版支持期内**：过期基线（如已 EOL 的 `alpine:3.20`）会让 Trivy 只给出 `This OS version is no longer supported` 警告并**停止提供 OS 漏洞数据**，扫描结果变成「假绿」。`check-release.sh` 已对该下限做静态校验（`MIN_ALPINE_MINOR`），升级基础镜像时同步抬高该值。
+
+### 3.1 推送时机与目的地（RELS-16 / RELS-17）
+
+推送不是「构建完成后顺手做的事」，而是**把制品变成一个有地址、可被引用、且不可变的凭据**。
+判断某个构建该不该推，看三个条件，缺一不可：
+
+| 条件 | 含义 | 反例 |
+|---|---|---|
+| 可寻址 | CI 之外确实有东西要拉它（k8s、迁移 Job、另一个环境、别的团队） | 只在本机验证一次，用完即弃 |
+| 不可变 | 有 digest 且不再重新指向 | 反复覆盖 `:dev` / `:test` 这类浮动标签 |
+| 已过门禁 | 扫描 / SBOM / 签名齐备，**或**明确标注为未验证且不被生产引用 | 先推上去，指望「以后再扫」 |
+
+按阶段决定推送，是唯一能同时满足「可追溯」与「权限可分层」的做法：
+
+| 阶段 | 触发 | 是否推送 | 标签 | 保留期（RELS-19） |
+|---|---|---|---|---|
+| PR / fork | `pull_request` | **不推**（见 §3.2） | — | — |
+| 主干合并 | push `main` | 推（可丢弃） | `sha-<short>` | 7～14 天 |
+| 发布候选 | push `v*` tag | 推 | `<semver>` + `<semver>-sha-<short>` | 90 天 |
+| 生产 | 金丝雀通过 | **按 digest 复制**，不重建（RELS-17） | `<semver>` | 长期 |
+
+**为什么按环境分仓库（project）而不是靠标签前缀**：标签前缀（`dev-1.2.3` / `prod-1.2.3`）
+无法承载权限边界——能给 `dev-*` 推送的凭据，同样能覆盖 `1.2.3`。只有拆成不同 project
+（Harbor 的 `admin-frame-dev` / `-candidate` / `-prod`，各配独立 robot account 与 retention policy）
+才能让「谁能写生产」成为一个可审计的授权事实。
+
+**为什么生产不能重新构建**：一旦重建，被扫描的镜像、被签名的镜像、被冒烟测过的镜像、
+最终上线的镜像就是四个不同对象，RELS-06 / RELS-13 / RELS-14 的保证在最后一步全部失效。
+标准动作是按 digest 复制：
+
+```bash
+# 同一 digest 换仓库，不碰构建产物（RELS-17）
+crane copy \
+  <registry>/admin-frame-candidate/admin-api@sha256:<digest> \
+  <registry>/admin-frame-prod/admin-api:1.4.2
+```
+
+### 3.2 明确不该推的情况
+
+1. **PR / fork 构建**：这是最典型的供应链入口。外部贡献者改一行 `RUN`，就能把带后门的镜像
+   写进一个「看起来属于本仓库」的路径。`image.yml` 只应在 push / tag 上触发，绝不加
+   `pull_request`；确需在 PR 验证镜像构建，用 `push: false` 或独立无推送权限的沙箱 project。
+2. **层内含凭据的镜像**：层是不可变的，删标签删不掉 blob。凭据一旦烤进层，等同于永久泄漏。
+3. **本地 `:local`**：允许存在，禁止推送（`make docker-push` 已拒绝）。
+4. **「留个备份」式的无目的推送**：构建产物不等于发布制品，registry 不是备份盘。
+
+### 3.3 无 OIDC 平台的处理（RELS-18）
+
+签名与 attestation 依赖 GitHub Actions 的 OIDC（Fulcio）。Gitea 等平台没有这个身份源，
+当前 `image.yml` 的做法是给三个步骤加 `if: github.server_url == 'https://github.com'`。
+这是**显式降级**，不是「签名成功了」：
+
+- 该平台产出的镜像**没有签名与 attestation**，因此 RELS-14 的部署前验签在那个环境里没有可验对象；
+- 降级的后果必须写清楚（该环境仅作预发 / 或改用本地密钥对），不能靠「流水线绿了」推断供应链已闭合；
+- **禁止**换成 `continue-on-error` 或 `|| true`：那会让「验签失败」和「验签通过」在日志里长得一样，
+  比不验签更危险。
 
 ---
 
@@ -187,6 +247,10 @@ docker build --target admin-api \
 - 部署未通过验签的镜像，或用 `continue-on-error` / `|| true` / `--insecure-ignore-tlog` 让验签「软失败」。  
 - 只在 tag 上签名，或为「签名成功」而放宽 `--certificate-identity-regexp`（`.*` 等于不校验来源）。
 - 只在 workflow artifact 里留 SBOM / 制品而不发布 Release 资产（90 天后无据可查，RELS-15）。
+- 在 `pull_request` 上触发 `image.yml` 并推送（PR / fork 不得写入任何可被部署引用的仓库，RELS-16）。
+- 在候选到生产之间重新 `docker build`（扫描 / 签名 / 冒烟会指向不同对象，RELS-17）。
+- 用「流水线绿了」推断无 OIDC 平台的镜像已签名（该平台是显式降级，RELS-18）。
+- 无限期保留 `sha-<short>` 等可丢弃标签（RELS-19）。
 
 ---
 
@@ -216,6 +280,22 @@ make ci
 1. **本地 `:local` 标签**：允许，禁止推送到生产仓库。  
 2. **热修来不及扫镜像**：Owner 批准 + 24h 内补扫；记录风险。  
 3. **基础镜像 digest 滚动**：安全补丁升级须单独 MR，更新钉扎引用。
+4. **单仓库单路径（当前现状）**：尚未按环境拆分 registry project 时，允许沿用
+   `<registry>/<owner>/<cmd>` 单路径，但必须满足：`pull_request` 不触发推送（RELS-16）、
+   生产按 digest 部署（RELS-04）、`sha-` 标签配 retention（RELS-19）。
+   迁移到按环境分 project 后本例外自动失效。
+5. **无 OIDC 平台不签名（RELS-18 降级）**：Gitea 等平台允许跳过签名与 attestation，
+   条件是：降级范围明确（仅预发，不作为生产供应链证据）、文档留痕（本节 + `release/supply-chain.md`）、
+   且不得据此宣称镜像已满足 RELS-13 / RELS-14。
+
+### 9.1 挂账（随真实落地关闭）
+
+| ID | 事项 | 关闭判据 |
+|---|---|---|
+| REL-D01 | 候选 → 生产的按 digest promote（RELS-17）尚未进流水线，目前靠 tag 重新 push | `image.yml` 或独立 promote job 用 `crane copy` 按 digest 复制，并有门禁断言「生产镜像 digest 来自候选 manifest 列表」 |
+| REL-D02 | 尚无 registry 侧 retention policy（RELS-19），`sha-` 标签持续累积 | Harbor / GHCR 后台配置保留期并截图留档；`docs/CI_STANDARDS.md` §3.5 补一行说明 |
+| REL-D03 | Gitea 平台无签名（RELS-18），部署侧无法验签 | 二选一：接入本地密钥对（公钥分发到部署侧 + `verify-supply-chain.sh` 支持 key 模式），或明确写入「Gitea 仅预发、生产只认 GitHub 产物」 |
+| REL-D04 | 「扫完再推」（先扫后推送）未落地，当前是推送后扫描 | 改为 `outputs: type=oci` → 扫描 → `crane push`，或证明部署侧验签卡口已足以拦住未通过扫描的 digest |
 
 ---
 
@@ -228,6 +308,10 @@ make ci
 - [ ] 迁移顺序与 Checklist 已完成  
 - [ ] `make check-release` 通过  
 - [ ] SBOM 已生成并随 digest 签名；`make check-sbom` 通过
+- [ ] 推送目的地符合阶段（PR 不推 / 主干推 `sha-` / tag 推候选；RELS-16）
+- [ ] 生产镜像按 digest 复制而非重建（RELS-17）
+- [ ] 目标平台若跳过签名，降级已登记且未据此宣称供应链闭合（RELS-18）
+- [ ] 可丢弃标签已纳入 retention（RELS-19）
 
 ---
 

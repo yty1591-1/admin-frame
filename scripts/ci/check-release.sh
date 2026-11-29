@@ -172,6 +172,71 @@ else
   echo "    OK: bundle only ships config examples"
 fi
 
+echo "==> RELS-16: image pipeline must not push on pull_request"
+# PR / fork 改一行 RUN 就能把镜像写进生产仓库路径，这是最典型的供应链入口。
+# 触发面必须是 push/tag 白名单式，出现 pull_request 即失败。
+# 在此处显式赋值：release.yml 的变量原本在后面才定义，提前引用会静默退化成空路径。
+REL_WF_EARLY=".github/workflows/release.yml"
+STD_EARLY="docs/RELEASE_STANDARDS.md"
+if grep -qE '^[[:space:]]{2}pull_request' "${IMG_WF}"; then
+  echo "ERROR: ${IMG_WF} 不得在 pull_request 上触发（PR/fork 不可写入可被部署引用的仓库，RELS-16）" >&2
+  FAIL=1
+else
+  echo "    OK: no pull_request trigger"
+fi
+# 推送目标必须由 registry 变量驱动；写死单一路径会让分环境/分 project 无法落地。
+if grep -qF 'REGISTRY' "${IMG_WF}"; then
+  echo "    OK: registry resolved from variable"
+else
+  echo "ERROR: ${IMG_WF} 必须经 REGISTRY 变量解析推送目标（RELS-16）" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-18: no-OIDC platforms must skip signing explicitly"
+# 降级必须是「显式 if 条件」，不是 continue-on-error / || true。
+# 判据：cosign 步骤带平台条件，且全文件不出现软失败写法。
+if grep -qE "github\.server_url[[:space:]]*==[[:space:]]*'https://github\.com'" "${IMG_WF}"; then
+  echo "    OK: signing gated on GitHub OIDC platform"
+else
+  echo "ERROR: ${IMG_WF} 的 cosign 步骤必须带平台 if 条件（无 OIDC 平台不能假装签成功，RELS-18）" >&2
+  FAIL=1
+fi
+if grep -nE 'continue-on-error:[[:space:]]*true' "${IMG_WF}" "${REL_WF_EARLY}" 2>/dev/null; then
+  echo "ERROR: 发布链路禁止 continue-on-error（验签/扫描软失败等于没有门禁，RELS-18）" >&2
+  FAIL=1
+else
+  echo "    OK: no continue-on-error in publish chain"
+fi
+
+echo "==> RELS-17: digest promote is tracked (no rebuild in production)"
+# 当前是挂账（§9.1 REL-D01）：尚未落地按 digest 复制，因此只断言「挂账可见」。
+# 挂账消失而 promote 也没落地，才是真正的漏洞——那时必须报错。
+STD="${STD_EARLY}"
+if [[ -f "${STD}" ]]; then
+  if grep -qF 'REL-D01' "${STD}"; then
+    if grep -qE 'crane copy|skopeo copy' "${IMG_WF}" "${REL_WF_EARLY}" 2>/dev/null; then
+      echo "    OK: digest promote wired (crane/skopeo copy)"
+    else
+      echo "    ACK: promote 未落地，已挂账 REL-D01（生产不得重新 build，RELS-17）"
+    fi
+  else
+    echo "ERROR: RELS-17 既未落地 promote 也无挂账 REL-D01，等于默认允许重建（RELS-17）" >&2
+    FAIL=1
+  fi
+else
+  echo "ERROR: missing ${STD}" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-19: retention policy is tracked for disposable tags"
+# 无法从仓库断言 registry 后台配置，因此要求文档显式登记挂账（REL-D02）。
+if grep -qF 'REL-D02' "${STD_EARLY}" 2>/dev/null; then
+  echo "    ACK: retention 已挂账 REL-D02（sha- 标签需配保留期）"
+else
+  echo "ERROR: RELS-19 需登记 retention 挂账（REL-D02）或已配置保留期（RELS-19）" >&2
+  FAIL=1
+fi
+
 echo "==> RELS-07: release checklist present"
 if [[ -f docs/release/CHECKLIST.md ]]; then
   echo "    OK: docs/release/CHECKLIST.md"
