@@ -319,7 +319,7 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 
 | ID | 任务 | 优先级 | 状态 | 验收命令 |
 | --- | --- | --- | --- | --- |
-| RT-01 | 新增 `cmd/robot-tunnel` 骨架与配置装载 | P0 | 待开始 | `go build ./cmd/robot-tunnel` |
+| RT-01 | 新增 `cmd/robot-tunnel` 骨架与配置装载 | P0 | 已完成 | `go build ./cmd/robot-tunnel` |
 | RT-02 | 隧道装配与 fail-fast 监听 | P0 | 待开始 | `go test ./internal/robotgateway/transport/tunnel/...` |
 | RT-03 | `biz-api` 摘除隧道 | P0 | 待开始 | `go test ./cmd/biz-api/` |
 | RT-04 | 部署：新增 `robot-tunnel` workload | P0 | 待开始 | `bash scripts/ci/check-deploy.sh` |
@@ -335,3 +335,4 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 | 日期 | 任务 | 结果 |
 | --- | --- | --- |
 | 2026-11-29 | 建档 + 差距核实 | 完成；确认 P-01/P-02/P-03 与三个决策点（D-01 `channel=internal`、D-02 不走 `platform.Run`、D-03 单副本）。核实依据：`cmd/biz-api/register.go` L49-L55/L164-L198、`internal/platform/lifecycle/background.go` L48-L53、`internal/platform/config/validate.go` L29-L39、`internal/security/jwt.go` L91-L95、`internal/iam/config/validate.go` L107-L109、`scripts/ci/check-observability.sh` L58-L72、`deploy/helm/admin-frame/values-prod.yaml` L211-L214、`Dockerfile` L36-L42、`Makefile` L452-L496、`.github/workflows/image.yml` L70-L79/L456/L496、`.github/workflows/release.yml` L179/L237 |
+| 2026-11-29 | RT-01 | 完成；新增 `cmd/robot-tunnel`：`channel=internal`、`iam.mode=off`、探针 `:8091`、缺 `tunnel.enabled` 启动失败。验收：`go build` / `go vet` / 6 项单测通过；目录级 `rg` 无 `signing.private_key`/`iamruntime`/`identityruntime` 命中 |
