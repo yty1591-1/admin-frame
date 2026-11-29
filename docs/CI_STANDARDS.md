@@ -215,6 +215,13 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 > 脚本会校验 gzip magic（`1f 8b`），不只看状态码。
 > `gitea.com` 缺 `aquasecurity/trivy-action`、`sigstore/cosign-installer`、`azure/setup-helm`，覆盖不全。
 
+> **「慢」与「不通」必须分开判断**：反代带宽实测只有 80~500 KB/s，16 个 action 的全量 tarball 合计约 25MB，
+> 早期版本全量下载导致探测本身跑了 441s、超预算后被误报成失败。现在 `archive` 只用 `Range: bytes=0-511`
+> 取文件头验 gzip magic（耗时 441s → 114s）。预算耗尽时输出 `INCONCLUSIVE` 且 **exit 0**，
+> 因为它意味着「没测完」而不是「不可用」——runner 实际拉取没有这种时限，慢是可接受的。
+> 只有探不通（`refs`/`archive` 非 200、或 200 但非 gzip）才 exit 1。要完整结论就调大
+> `PROXY_CHECK_BUDGET_SECONDS` 重跑。
+
 **为什么不推荐 `DEFAULT_ACTIONS_URL = self`**：它要求把每个 action 镜像到本实例，
 且 owner 必须逐字匹配（`docker/setup-buildx-action` 需要一个叫 `docker` 的组织）。
 本项目 15 个 action 分属 7 个 owner，实测当前 `abyss` 账号无建组织权限（`403 not allowed to create org`），

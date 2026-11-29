@@ -83,6 +83,7 @@ echo "==> 待验证 action: ${#USES[@]} 个"
 FAIL=0
 PASS=0
 SKIP=0
+BUDGET_EXHAUSTED=0
 
 http_code() {
   curl -s -o /dev/null -w '%{http_code}' --max-time 15 --retry 1 --retry-delay 1 "$1" 2>/dev/null || echo "000"
@@ -90,9 +91,12 @@ http_code() {
 
 for use in "${USES[@]}"; do
   if over_budget; then
-    echo "ERROR 预算耗尽（${BUDGET}s），剩余 action 未验证：镜像很可能不可用（CI-24）" >&2
-    echo "      已通过 ${PASS} 个；未测 $(( ${#USES[@]} - PASS - FAIL ))" >&2
-    FAIL=$((FAIL + 1))
+    # 预算耗尽 ≠ 镜像不可用。慢是 runner 能容忍的（它没有 420s 限制），
+    # 只有「探不通」才是硬失败。这里如实报未测完，不因此判失败。
+    echo "WARN 预算耗尽（${BUDGET}s），剩余 $(( ${#USES[@]} - PASS - FAIL )) 个 action 未验证（CI-24）" >&2
+    echo "     已通过 ${PASS} 个、已失败 ${FAIL} 个。" >&2
+    echo "     要完整验证，调大预算：PROXY_CHECK_BUDGET_SECONDS=900 bash $0" >&2
+    BUDGET_EXHAUSTED=1
     break
   fi
 
@@ -116,8 +120,13 @@ for use in "${USES[@]}"; do
   tmp="$(mktemp)"
   for candidate in "refs/tags/${ref}" "${ref}"; do
     url="${base_url}/archive/${candidate}.tar.gz"
-    rc="$(curl -sL -o "${tmp}" -w '%{http_code}' --max-time 40 --retry 0 "${url}" 2>/dev/null || echo "000")"
-    if [[ "${rc}" == "200" ]]; then
+    # 只取前 512 字节验证 gzip magic，不下完整个 tarball。
+    # 反代带宽实测常只有 80~500 KB/s，16 个 action 的全量 tarball 合计约 25MB，
+    # 全量下载会把探测本身拖到 7 分钟以上，并把「慢」误报成「不可用」。
+    # runner 实际拉取没有这种时限，慢是可接受的，不通才是致命的。
+    rc="$(curl -sL -r 0-511 -o "${tmp}" -w '%{http_code}' --max-time 20 --retry 0 "${url}" 2>/dev/null || echo "000")"
+    if [[ "${rc}" == "200" || "${rc}" == "206" ]]; then
+      # 有的镜像/服务端忽略 Range 返回 200 全量，此时看到的仍是文件头，同样有效。
       archive_ok=1
       # gzip magic = 1f 8b。镜像返回 HTML 错误页也常是 200，必须验内容。
       if [[ "$(wc -c <"${tmp}" | tr -d ' ')" -ge 2 ]] &&
@@ -142,9 +151,10 @@ for use in "${USES[@]}"; do
 done
 
 # 反代覆盖不全时给出可操作建议，而不是只报数字。
+# 注意区分两件事：FAIL 是「探不通」（致命），BUDGET_EXHAUSTED 是「没测完」（不确定）。
 if [[ "${FAIL}" -ne 0 ]]; then
   echo "" >&2
-  echo "失败 ${FAIL}/${#USES[@]}（通过 ${PASS}，跳过 ${SKIP}）" >&2
+  echo "失败 ${FAIL}/${#USES[@]}（通过 ${PASS}，未测 $(( ${#USES[@]} - PASS - FAIL ))）" >&2
   echo "排查顺序：" >&2
   echo "  1. 直连对照：bash scripts/ci/check-runner-proxy.sh --direct" >&2
   echo "  2. 换镜像重试：GITHUB_MIRROR=<other> bash scripts/ci/check-runner-proxy.sh" >&2
@@ -152,6 +162,13 @@ if [[ "${FAIL}" -ne 0 ]]; then
   echo "  3. 该镜像若缺某个 action（gitea.com 就缺 trivy-action / cosign-installer），" >&2
   echo "     要么换镜像，要么把该 action 换成 run + 本地脚本（见 CI-21 的做法）" >&2
   exit 1
+fi
+
+if [[ "${BUDGET_EXHAUSTED}" -eq 1 ]]; then
+  # 已通过的都通、没发现明确失败，只是没测完。不判失败，但绝不报成功。
+  echo "INCONCLUSIVE: 已测 ${PASS}/${#USES[@]} 全部可用，余下未测完（超 ${BUDGET}s 预算）"
+  echo "              这不是「已验证通过」，如需结论请调大 PROXY_CHECK_BUDGET_SECONDS 重跑"
+  exit 0
 fi
 
 echo "OK: runner 代理可用（${PASS}/${#USES[@]}，info/refs 与 archive 双路径均通）"
