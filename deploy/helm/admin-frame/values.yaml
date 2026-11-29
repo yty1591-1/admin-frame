@@ -270,6 +270,20 @@ workloads:
     image:
       repository: biz-api
     port: 8080
+    # 机器人网关 mTLS 隧道（设备通道）。端口与 HTTP 分离：
+    # 设备按 mTLS 客户端证书鉴权，与 JWT 链路不共享监听。
+    # 启用前提：密钥子域已写入 robotgateway.tunnel.client_ca 与
+    # robotgateway.signing.private_key；否则进程启动即失败（fail-closed）。
+    tunnel:
+      enabled: false
+      # 与 config.yaml 的 robotgateway.tunnel.listen_addr 保持一致。
+      port: 9443
+      # 允许连接该端口的来源网段（设备出口 / 现场网关所在网段）。
+      allowedCIDRs: []
+      # 是否创建独立 Service；false 时仅 Pod 内监听（调试用）。
+      service:
+        enabled: true
+        type: ClusterIP
     replicas: 1
     statefulset:
       enabled: false

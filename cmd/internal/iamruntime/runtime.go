@@ -50,6 +50,8 @@ type Runtime struct {
 	Authorizer *security.Authorizer
 	// Handler 供各端 transport 注册 HTTP 路由；mode=off 时仍存在，便于先建授权。
 	Handler *rest.Handler
+	// Snapshots 提供跨业务域复用的主体权限快照查询。
+	Snapshots domain.SnapshotRepository
 }
 
 // Options 是 IAM 运行时装配参数。
@@ -361,7 +363,7 @@ func New(deps *platform.Deps, iamCfg iamconfig.IAMConfig, opts Options) (*Runtim
 			security.WithDecisionObserver(iamMetrics),
 		)
 	}
-	return &Runtime{Authorizer: authorizer, Handler: handler}, nil
+	return &Runtime{Authorizer: authorizer, Handler: handler, Snapshots: snapshots}, nil
 }
 
 // breakglassActiveCounter 统计当前有效破玻璃绑定数；角色未播种时返回 0。

@@ -22,6 +22,7 @@ import (
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"
 	"github.com/admin-frame/admin-frame/internal/security"
+	"github.com/admin-frame/admin-frame/internal/shared/deployenv"
 	"github.com/admin-frame/admin-frame/pkg/rbac"
 
 	// 注册全部云存储驱动；不需要多云时可按需改为单一驱动包。
@@ -74,6 +75,20 @@ func run() error {
 		}
 	}
 	samlPrivateKey, _ := secretruntime.ResolveIdentitySAMLPrivateKeyFromEnv(ctx, boot.Env)
+	var robotGatewayPrivateKey string
+	secretClient, secretErr := secretruntime.NewFromEnv()
+	if secretErr == nil {
+		robotGatewayPrivateKey, secretErr = secretruntime.ResolveRobotGatewaySigningKey(ctx, boot.Env, secretClient)
+	}
+	if secretErr != nil {
+		// 生产 / 预发必须启动失败：缺签名私钥意味着机器人通道整体不可用，
+		// 静默跳过只会把问题推迟成「接口 404」。本地与首次安装允许降级，
+		// 由 registerRobotGatewayToken 登记 /readyz 检查项。
+		if deployenv.IsProdLike(boot.Env) && !boot.InstallPending {
+			return fmt.Errorf("robotgateway signing key: %w", secretErr)
+		}
+		robotGatewayPrivateKey = ""
+	}
 	subjectKey, _ := secretruntime.ResolveIdentitySubjectKeyFromEnv(ctx, boot.Env)
 	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
 		// Env 必须在此注入，供 Normalize/Validate 使用（CC-R-01）。
@@ -200,7 +215,7 @@ func run() error {
 				// ADR-0015：入口限流跟随热更视图，`rate_limit.*` 发布后无需重启。
 				refreshRT.ApplyRuntimeParams(deps)
 			}
-			return registerRoutes(deps, mux, built, identityBuilt)
+			return registerRoutes(deps, mux, built, identityBuilt, robotGatewayPrivateKey, appCfg.RobotGateway)
 		},
 	})
 }

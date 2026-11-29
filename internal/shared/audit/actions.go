@@ -86,6 +86,13 @@ const (
 	ActionAuditExport = "audit.export"
 	// ActionAuditRetentionPurge 审计到期清理（ENT-04）；清理动作本身必须留痕。
 	ActionAuditRetentionPurge = "audit.retention_purge"
+	// 机器人网关（ros-gateway 接入）：设备注册表、验签公钥治理与 token 签发。
+	ActionRobotDeviceRegister = "robot.device.register"
+	ActionRobotDeviceStatus   = "robot.device.status"
+	ActionRobotKeysStage      = "robot.keys.stage"
+	ActionRobotKeysRevoke     = "robot.keys.revoke"
+	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
+	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
 )
 
 // KnownActions 返回目录内全部已知 action（供门禁与单测）。
@@ -167,5 +174,10 @@ func KnownActions() []string {
 		ActionAuditQuery,
 		ActionAuditExport,
 		ActionAuditRetentionPurge,
+		ActionRobotDeviceRegister,
+		ActionRobotDeviceStatus,
+		ActionRobotKeysStage,
+		ActionRobotKeysRevoke,
+		ActionRobotTokenIssue,
 	}
 }

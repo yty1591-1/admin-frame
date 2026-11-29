@@ -71,6 +71,7 @@
 | [identity-slo.md](./identity-slo.md) | 身份域 SLO、容量公式与压测方法 |
 | [notification-channels.md](./notification-channels.md) | 短信 / 邮件 / 推送渠道契约与驱动 |
 | [storage-s3-oss.md](./storage-s3-oss.md) | 对象存储多云驱动选型 |
+| [backend-integration-requirements.md](./backend-integration-requirements.md) | 机器人网关后端接入要求：mTLS 隧道与 WS 业务入口的边界、JWT 合约、隧道帧协议、密钥与运维要求、联调验收清单（需求基线，平台侧实现见 [robot-gateway-implementation-plan.md](./robot-gateway-implementation-plan.md)） |
 | [migration-guide.md](./migration-guide.md) | `pkg/migrate` / `cmd/migrate` 使用与故障处置 |
 | [data-inventory.md](./data-inventory.md) | 数据资产清单、PII 分类分级与删除边界（ENT-15 登记） |
 | [tenant-data-lifecycle.md](./tenant-data-lifecycle.md) | 租户数据保留期、导出窗口与硬删除边界 |
@@ -92,6 +93,8 @@
 | [frontend-remediation-plan.md](./frontend-remediation-plan.md) | 规划生效 v0.1 | 见 §八 状态表：`FE-G-01` / `FE-G-02` / `FE-G-08` / `FE-D-01` 进行中（2026-11-21 门禁已接入，待 CI 首跑取证），其余未开始；优先 P0 门禁（`FE-G-01`～`04`、`08`）与构建发布（`FE-B-01`～`06`），内核重构按 §5.6 单独立项 |
 
 > 当前有三份「有未关闭事项」的计划类文档：生产就绪实施计划、配置中心规划、前端规范与门禁整改计划。配置中心缺口修复规划（CC-R-01～18）已于 2026-11-17 关闭并移入 [`archive/plans/config-center-remediation-plan.md`](./archive/plans/config-center-remediation-plan.md)；IAM P1-5/6/7 计划已于 2026-11-11 关闭并移入 [`archive/plans/`](./archive/plans/)；其余整改计划（platform、IAM 权限模型、identity 各批次、通知中心、特性开关、租户域 B1～B4、平台级差距评估）均已闭环，位于 [`archive/`](./archive/)。
+>
+> 机器人网关接入实施规划（[robot-gateway-implementation-plan.md](./robot-gateway-implementation-plan.md)，`RG-01`～`RG-09`）已于 2026-11-29 全部关闭，暂留根目录作为需求基线的对照说明；后续按归档条件移入 `archive/`。
 >
 > **输入依据（已归档）**：
 > - [iam-audit-report-2026-11-05.md](./archive/iam/iam-audit-report-2026-11-05.md) 是 2026-11-05 的一次性 IAM 审计，结论已被 [iam-p1-5-7-engineering-plan.md](./archive/plans/iam-p1-5-7-engineering-plan.md) 引用；它不构成排期，已于 2026-11-08 移入 `archive/iam/`。
@@ -155,6 +158,8 @@ docs/
 ├── tenant-data-lifecycle.md   # 租户数据生命周期：保留 / 导出 / 硬删除边界（L2）
 ├── pkg-roadmap.md             # pkg 路线图（L2）
 ├── production-readiness-implementation-plan.md # 平台能力实施计划（L3）
+├── backend-integration-requirements.md # 机器人网关后端接入要求（L2 需求基线）
+├── robot-gateway-implementation-plan.md # 机器人网关实施规划与状态（L3，已关闭）
 ├── config-center-plan.md      # 配置中心规划与评审（L2 设计 + L3 计划）
 ├── frontend-app-kernel-brief.md # 前端公共内核立项书（L3）
 ├── frontend-app-kernel-migration.md # app-kernel 迁移清单与差异裁决（L3）

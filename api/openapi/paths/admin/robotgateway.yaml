@@ -1,0 +1,301 @@
+# 机器人网关管理面（A 端）：设备注册表与验签公钥治理。
+#
+# 读写权限点分离：robot:device:read / robot:device:write、
+# robot:keys:read / robot:keys:write。设备与公钥变更都会直接影响
+# 该设备后续全部 WS 鉴权，因此写操作全部落审计（AUD-01）。
+
+admin-v1-robots-devices:
+  get:
+    tags: [robot]
+    summary: 查询机器人网关设备
+    description: |
+      需要 `robot:device:read`。按 `tenant_id` / `status` / `keyword` 过滤，按 `robot_id` 升序。
+      只返回证书指纹摘要，不返回证书本体或任何私钥材料。
+    operationId: adminListRobotDevices
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: tenant_id
+        schema:
+          type: string
+        description: 租户过滤；空值表示不限租户（平台治理视图）。
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum: [active, disabled]
+      - in: query
+        name: keyword
+        schema:
+          type: string
+        description: robot_id 包含匹配（LIKE 通配符已转义）。
+      - $ref: "../../components.yaml#/components/parameters/Page"
+      - $ref: "../../components.yaml#/components/parameters/PageSize"
+    responses:
+      "200":
+        description: 设备列表
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceListData"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+  post:
+    tags: [robot]
+    summary: 注册机器人网关设备
+    description: |
+      需要 `robot:device:write`。绑定 `robot_id`、租户与设备证书指纹；
+      `robot_id` 与证书指纹各带唯一约束，重复注册返回冲突而非覆盖
+      （覆盖等于静默把已有设备的证书指向新设备）。
+      写 `robot.device.register` 审计事件。
+    operationId: adminRegisterRobotDevice
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../components.yaml#/components/schemas/RobotDeviceRegisterRequest"
+    responses:
+      "201":
+        description: 注册成功
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDevice"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-device:
+  get:
+    tags: [robot]
+    summary: 查询单个机器人网关设备
+    description: 需要 `robot:device:read`。
+    operationId: adminGetRobotDevice
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 设备详情
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDevice"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-device-status:
+  post:
+    tags: [robot]
+    summary: 启停机器人网关设备
+    description: |
+      需要 `robot:device:write`。停用后该设备的隧道登录与 token 签发都会被拒绝；
+      已预置的公钥保留，恢复时无需重新 provision。写 `robot.device.status` 审计事件。
+    operationId: adminSetRobotDeviceStatus
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            additionalProperties: false
+            properties:
+              status:
+                type: string
+                enum: [active, disabled]
+    responses:
+      "200":
+        description: 状态已更新
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDevice"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-keys:
+  get:
+    tags: [robot]
+    summary: 查询机器人验签公钥版本
+    description: |
+      需要 `robot:keys:read`。只返回版本号与状态（provisioning / active / retired / revoked），
+      不回显 JWKS 本体——JWKS 虽只含公钥，但回显会让「查看版本」退化成「导出公钥」。
+    operationId: adminListRobotKeys
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 公钥版本列表
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotKeySetVersionListData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+  post:
+    tags: [robot]
+    summary: 预置机器人验签公钥
+    description: |
+      需要 `robot:keys:write`。只预置为 provisioning，不激活：
+      激活必须等网关 `auth.keys.ack`，否则平台会误判密钥已生效。
+      JWKS 必须只含公钥且每项带唯一 `kid`，出现 `d` / `p` / `q` 等私钥成员直接拒绝。
+      写 `robot.keys.stage` 审计事件（只记版本与 kid 数，不记 JWKS 本体）。
+    operationId: adminStageRobotKeys
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../components.yaml#/components/schemas/RobotKeySetStageRequest"
+    responses:
+      "201":
+        description: 已预置
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotKeySetVersion"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+  delete:
+    tags: [robot]
+    summary: 全量吊销机器人验签公钥
+    description: |
+      需要 `robot:keys:write`。该动作会让此设备后续所有 WS 鉴权失败（fail-closed），
+      仅用于密钥泄露等紧急场景；恢复须重新预置并等网关下发回执。
+      写 `robot.keys.revoke` 审计事件。
+    operationId: adminRevokeRobotKeys
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 已吊销
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      required: [robot_id, status]
+                      properties:
+                        robot_id: {type: string}
+                        status: {type: string, enum: [revoked]}
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"

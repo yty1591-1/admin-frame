@@ -1,0 +1,131 @@
+package memory
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
+)
+
+// DeviceRepository is an in-memory repository for tests and local development.
+type DeviceRepository struct {
+	mu      sync.RWMutex
+	byRobot map[string]domain.Device
+	byCert  map[string]string
+}
+
+func NewDeviceRepository() *DeviceRepository {
+	return &DeviceRepository{byRobot: make(map[string]domain.Device), byCert: make(map[string]string)}
+}
+
+func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := device.Validate(); err != nil {
+		return err
+	}
+	fingerprint := strings.ToLower(strings.TrimSpace(device.CertificateFingerprint))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.byRobot[device.RobotID]; exists {
+		return domain.ErrDeviceConflict
+	}
+	if _, exists := r.byCert[fingerprint]; exists {
+		return domain.ErrDeviceConflict
+	}
+	device.CertificateFingerprint = fingerprint
+	r.byRobot[device.RobotID] = device
+	r.byCert[fingerprint] = device.RobotID
+	return nil
+}
+
+func (r *DeviceRepository) Get(ctx context.Context, robotID string) (domain.Device, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Device{}, err
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	device, ok := r.byRobot[strings.TrimSpace(robotID)]
+	if !ok {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
+	return device, nil
+}
+
+func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fingerprint string) (domain.Device, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Device{}, err
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	robotID, ok := r.byCert[strings.ToLower(strings.TrimSpace(fingerprint))]
+	if !ok {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
+	return r.byRobot[robotID], nil
+}
+
+func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status domain.DeviceStatus, updatedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if status != domain.DeviceActive && status != domain.DeviceDisabled {
+		return domain.ErrInvalidDevice
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	robotID = strings.TrimSpace(robotID)
+	device, ok := r.byRobot[robotID]
+	if !ok {
+		return domain.ErrDeviceNotFound
+	}
+	device.Status = status
+	device.UpdatedAt = updatedAt.UTC()
+	r.byRobot[robotID] = device
+	return nil
+}
+
+func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter) ([]domain.Device, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	tenantID := strings.TrimSpace(filter.TenantID)
+	keyword := strings.ToLower(strings.TrimSpace(filter.Keyword))
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	matched := make([]domain.Device, 0, len(r.byRobot))
+	for _, device := range r.byRobot {
+		if tenantID != "" && device.TenantID != tenantID {
+			continue
+		}
+		if filter.Status != "" && device.Status != filter.Status {
+			continue
+		}
+		if keyword != "" && !strings.Contains(strings.ToLower(device.RobotID), keyword) {
+			continue
+		}
+		matched = append(matched, device)
+	}
+	// 固定排序：robot_id 升序，保证分页结果稳定可复现。
+	sort.Slice(matched, func(i, j int) bool { return matched[i].RobotID < matched[j].RobotID })
+
+	total := len(matched)
+	start := filter.Offset
+	if start > total {
+		start = total
+	}
+	if start < 0 {
+		start = 0
+	}
+	end := total
+	if filter.Limit > 0 && start+filter.Limit < end {
+		end = start + filter.Limit
+	}
+	return matched[start:end], total, nil
+}

@@ -108,6 +108,11 @@
 | `featureflag.disable` | A | 停用开关（kill switch，秒级生效 ≤5s）；`POST .../status` | 治理 | 365d | active |
 | `featureflag.delete` | A | 物理删除开关；仅允许对非 enabled 状态执行（在用 kill switch 必须先停用） | 治理 | 365d | active |
 | `featureflag.expire` | system | 到期自动禁用（worker 治理任务）；`attrs.expires_at`；「无长期遗留 flag」判据的执行留痕 | 治理 | 365d | active |
+| `robot.device.register` | A | 注册机器人网关设备；`attrs.tenant_id` / `attrs.profile` / `attrs.cert_sha256`（证书 DER 摘要，非证书本体） | 机器人 | 365d | active |
+| `robot.device.status` | A | 启停机器人网关设备；`attrs.status`；停用后隧道登录与 token 签发同时拒绝 | 机器人 | 365d | active |
+| `robot.keys.stage` | A | 预置机器人验签公钥集合（仅 provisioning，等网关 `auth.keys.ack` 才激活）；`attrs.version` / `attrs.key_count`，JWKS 本体不入审计 | 机器人 | 365d | active |
+| `robot.keys.revoke` | A | 全量吊销机器人验签公钥；`attrs.scope=all`；该设备后续全部 WS 鉴权会 fail-closed | 机器人 | 365d | active |
+| `robot.token.issue` | A/B | 签发机器人 scoped token（`POST /biz/v1/robots/token`）；`attrs.jti_sha256`（仅摘要，不落 token 原文）/ `attrs.scopes` / `attrs.expires_at`；拒绝路径记 `outcome=failure` 与原因 | 机器人 | 365d | active |
 | `payment.capture` | B/C | 支付成功确认 | 资金 | 365d | planned |
 | `payment.refund` | B/C | 退款 | 资金 | 365d | planned |
 

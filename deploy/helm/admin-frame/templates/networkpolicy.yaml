@@ -1,4 +1,40 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- range $key, $w := .Values.workloads }}
+{{- if and $w.enabled $w.tunnel $w.tunnel.enabled }}
+---
+# 机器人网关隧道端口：只允许设备网段访问。
+#
+# 即使证书校验已经拦住了无凭证连接，仍要限来源：这样「谁能建 TLS 连接」
+# 与「谁的证书有效」是两道独立边界，任一侧配置失误都不会导致设备入口暴露全网。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "admin-frame.fullname" $ }}-{{ $key }}-robot-tunnel-ingress
+  labels:
+    {{- include "admin-frame.labels" (dict "root" $ "component" $key) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "admin-frame.selectorLabels" (dict "root" $ "component" $key) | nindent 6 }}
+  policyTypes: ["Ingress"]
+  {{- with ($w.tunnel).allowedCIDRs }}
+  ingress:
+    - from:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $w.tunnel.port | default 9443 }}
+  {{- else }}
+  # 未配置 allowedCIDRs 时丢弃该端口的全部入站规则（K8s Ingress 规则是并集，
+  # 其它策略仍可放行 8080；这里只把隧道端口关掉）。漏配的结果是「设备连不上」，
+  # 比「同命名空间任意 Pod 都能连设备入口」安全，且排障方向明确。
+  ingress: []
+  {{- end }}
+{{- end }}
+{{- end }}
 # 默认拒绝：覆盖本 Release 的全部 Pod，再按需放行。
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

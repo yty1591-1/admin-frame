@@ -57,6 +57,12 @@ spec:
             - name: http
               containerPort: {{ $w.port }}
               protocol: TCP
+            {{- if and $w.tunnel $w.tunnel.enabled }}
+            # 机器人网关 mTLS 隧道端口：只在显式启用时暴露。
+            - name: robot-tunnel
+              containerPort: {{ $w.tunnel.port | default 9443 }}
+              protocol: TCP
+            {{- end }}
           securityContext:
             {{- toYaml $root.Values.securityContext | nindent 12 }}
           {{- if $w.probes.enabled }}

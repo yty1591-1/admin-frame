@@ -35,6 +35,8 @@ func TestBootstrapSeedsAllDeclaredNamespaces(t *testing.T) {
 		spec.NamespaceAudit:        10,
 		spec.NamespaceTenant:       4,
 		spec.NamespaceNotification: 4,
+		// 隧道默认不开启：启用需要显式声明 + 设备 CA，避免所有进程抢 :9443。
+		spec.NamespaceRobotGateway: 5,
 	}
 	for _, namespace := range registry.Namespaces() {
 		result, ensureErr := service.EnsureBaseline(ctx, app.BootstrapInput{
