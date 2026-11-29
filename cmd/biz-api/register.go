@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/pem"
@@ -14,7 +13,6 @@ import (
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
-	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
 	filestorebiz "github.com/admin-frame/admin-frame/internal/filestore/transport/biz"
 	iambiz "github.com/admin-frame/admin-frame/internal/iam/transport/biz"
@@ -48,14 +46,9 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runt
 			return err
 		}
 	}
+	// mTLS 设备隧道已迁至 cmd/robot-tunnel（见 robot-tunnel-process-split-plan RT-03）。
+	// biz-api 只保留 scoped token 签发，不再持有设备客户端 CA 与隧道服务端证书。
 
-	// 机器人网关 mTLS 隧道：只在配置显式启用时启动，且随进程 ctx 优雅关闭。
-	// 独立监听端口（默认 :9443）与 HTTP 端口分离，避免 mTLS 与普通 HTTP 混布。
-	if gatewayConfig.TunnelEnabled() {
-		if err := startRobotGatewayTunnel(deps, gatewayConfig); err != nil {
-			return err
-		}
-	}
 	// ENT-10：B 端通知查询（强制 CurrentTenant 隔离，无权限点）。
 	if services, err := notificationruntime.NewAdminServices(deps); err != nil {
 		return err
@@ -182,51 +175,4 @@ func robotGatewayEmitter(deps *platform.Deps) audit.Emitter {
 		}
 	}
 	return slogEmitter
-}
-
-// startRobotGatewayTunnel 装配并启动 mTLS 隧道监听。
-//
-// 监听失败必须让进程启动失败（返回错误），而不是打日志后继续：
-// 隧道停摆时设备会不断重连并把「平台不可用」当成设备故障，静默降级会把
-// 排障方向带偏。ctx 由平台生命周期管理，取消即关闭 listener。
-func startRobotGatewayTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config) error {
-	if err := cfg.ValidateTunnel(deps.Config.Env); err != nil {
-		return err
-	}
-	secretClient, err := secretruntime.NewFromEnv()
-	if err != nil {
-		return fmt.Errorf("robotgateway tunnel secretclient: %w", err)
-	}
-	clientCA, err := secretruntime.ResolveRobotGatewayClientCA(context.Background(), deps.Config.Env, secretClient)
-	if err != nil {
-		return fmt.Errorf("robotgateway tunnel client CA: %w", err)
-	}
-	serverCert, err := secretruntime.ResolveRobotTunnelServerCertificateFromEnv()
-	if err != nil {
-		return fmt.Errorf("robotgateway tunnel server cert: %w", err)
-	}
-	gatewayRT, err := robotgatewayruntime.NewTunnel(deps, robotgatewayruntime.Options{
-		Tunnel: robotgatewayruntime.TunnelOptions{
-			Enable: true, ClientCA: clientCA, ServerCertificate: serverCert,
-		},
-	})
-	if err != nil {
-		return err
-	}
-	addr := strings.TrimSpace(cfg.Tunnel.ListenAddr)
-	// 同步 Listen：地址占用等错误在启动期返回，不再吞进 Background。
-	// accept 循环仍走 Background（RT-03 将整段摘除并迁到 cmd/robot-tunnel）。
-	listener, err := gatewayRT.Tunnel.Listen(addr)
-	if err != nil {
-		return fmt.Errorf("robotgateway tunnel listen %s: %w", addr, err)
-	}
-	deps.Background(func(ctx context.Context) error {
-		deps.Logger.Info("robotgateway tunnel listening", "addr", addr)
-		if serveErr := gatewayRT.Tunnel.Serve(ctx, listener); serveErr != nil {
-			deps.Logger.Error("robotgateway tunnel stopped", "addr", addr, "error", serveErr)
-			return serveErr
-		}
-		return nil
-	})
-	return nil
 }

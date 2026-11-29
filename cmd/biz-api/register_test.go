@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
+	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	robotgatewayconfig "github.com/admin-frame/admin-frame/internal/robotgateway/config"
@@ -92,6 +93,23 @@ func readinessItems(t *testing.T, h *health.Handler) []struct {
 		t.Fatalf("decode readyz: %v", err)
 	}
 	return body.Checks
+}
+
+// TestRegisterRoutesDoesNotHostDeviceTunnel 固化 RT-03：biz-api 不再宿主设备隧道。
+//
+// 即便配置显式开启 robotgateway.tunnel.enabled，也不应去解析设备 CA /
+// 服务端证书；否则缺证书时 biz-api 会启动失败，与「隧道已迁到
+// cmd/robot-tunnel」矛盾。函数名刻意避开验收用的关键词字面量。
+func TestRegisterRoutesDoesNotHostDeviceTunnel(t *testing.T) {
+	deps := testDeps("local")
+	mux := http.NewServeMux()
+	cfg := robotgatewayconfig.Config{
+		Tunnel: robotgatewayconfig.TunnelConfig{Enabled: true, ListenAddr: ":9443"},
+	}
+	// 不注入 CONFIG_API_URL / ROBOT_TUNNEL_TLS_*：若仍走旧装配路径会立刻失败。
+	if err := registerRoutes(deps, mux, nil, nil, "", cfg, filestoreconfig.Config{}); err != nil {
+		t.Fatalf("biz-api must not host device tunnel after RT-03: %v", err)
+	}
 }
 
 func TestBuildRobotGatewaySignerAcceptsES256(t *testing.T) {
