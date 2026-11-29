@@ -72,6 +72,7 @@
 | [notification-channels.md](./notification-channels.md) | 短信 / 邮件 / 推送渠道契约与驱动 |
 | [storage-s3-oss.md](./storage-s3-oss.md) | 对象存储多云驱动选型 |
 | [backend-integration-requirements.md](./backend-integration-requirements.md) | 机器人网关后端接入要求：mTLS 隧道与 WS 业务入口的边界、JWT 合约、隧道帧协议、密钥与运维要求、联调验收清单（需求基线，平台侧实现见 [robot-gateway-implementation-plan.md](./robot-gateway-implementation-plan.md)） |
+| [robot-tunnel-process-split-plan.md](./robot-tunnel-process-split-plan.md) | 隧道进程拆分执行计划：把 mTLS 设备隧道从 `biz-api` 拆为独立 `cmd/robot-tunnel`，修正监听失败不 fail-fast 的缺陷，明确单副本语义（RT-01～RT-08） |
 | [migration-guide.md](./migration-guide.md) | `pkg/migrate` / `cmd/migrate` 使用与故障处置 |
 | [data-inventory.md](./data-inventory.md) | 数据资产清单、PII 分类分级与删除边界（ENT-15 登记） |
 | [tenant-data-lifecycle.md](./tenant-data-lifecycle.md) | 租户数据保留期、导出窗口与硬删除边界 |
@@ -160,6 +161,7 @@ docs/
 ├── production-readiness-implementation-plan.md # 平台能力实施计划（L3）
 ├── backend-integration-requirements.md # 机器人网关后端接入要求（L2 需求基线）
 ├── robot-gateway-implementation-plan.md # 机器人网关实施规划与状态（L3，已关闭）
+├── robot-tunnel-process-split-plan.md # 隧道进程拆分执行计划（L3）
 ├── config-center-plan.md      # 配置中心规划与评审（L2 设计 + L3 计划）
 ├── frontend-app-kernel-brief.md # 前端公共内核立项书（L3）
 ├── frontend-app-kernel-migration.md # app-kernel 迁移清单与差异裁决（L3）
