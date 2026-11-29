@@ -1,4 +1,4 @@
-# 发版镜像流水线（RELEASE_STANDARDS + CI_STANDARDS §3.5）
+﻿# 发版镜像流水线（RELEASE_STANDARDS + CI_STANDARDS §3.5）
 # 变更本文件须同步审查 docs/CI_STANDARDS.md、docs/RELEASE_STANDARDS.md。
 #
 # 触发：push 到 main/master、push v* tag、手动。
@@ -219,21 +219,50 @@ jobs:
           labels: |
             org.opencontainers.image.title=${{ matrix.cmd }}
 
-      - name: Build and push (multi-arch)
+      - name: Build and push by digest (no tag yet)
         id: build
+        # REL-D04 / RELS-06：先构建成一个「无标签、只按 digest 可达」的对象，
+        # 扫描通过后才打标签 —— 这样未过扫描的镜像从未获得可被引用/部署的 tag。
+        #
+        # 为什么用 push-by-digest=true：
+        #   1. 不打 tag 也仍然落在 registry 里，后续步骤按 digest 扫/签名；
+        #   2. digest 由构建内容决定，与「叫什么名字」解耦，杜绝 TOCTOU。
+        #
+        # 为什么必须 provenance=false：默认 provenance attestation 会被写进
+        # index，其中含每次构建都不同的字段，导致**相同输入两次构建 digest 不同**
+        # （2026-11-29 本地实测：默认 true 时两次为 defac8c5… / 0ff4a10c…；
+        # 置 false 后两次均为 5edacb21…）。digest 不稳定会让「扫这个、签那个」
+        # 的断言失去意义。
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.cmd }}
           platforms: ${{ env.PLATFORMS }}
-          push: true
-          tags: ${{ steps.tags.outputs.tags }}
+          push: false
+          provenance: false
+          outputs: type=image,name=${{ steps.ver.outputs.image }},push-by-digest=true,push=true
           labels: ${{ steps.tags.outputs.labels }}
           build-args: |
             ${{ steps.ver.outputs.extra_args }}
           cache-from: type=gha,scope=image-${{ matrix.cmd }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.cmd }}
+
+      # 记录 digest 供后续扫描/打标/签名使用。build-push-action 在
+      # push-by-digest 模式下把 index digest 写进 outputs.digest。
+      - name: Record built digest
+        id: digest
+        shell: bash
+        env:
+          RAW_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${RAW_DIGEST}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::构建未产出合法 digest：'${RAW_DIGEST}'（RELD-04：后续步骤全靠它定位对象）"
+            exit 1
+          fi
+          echo "digest=${RAW_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "已构建（未打标签）：${{ steps.ver.outputs.image }}@${RAW_DIGEST}"
 
       # Trivy 二进制自带安装会 clone github.com/aquasecurity/trivy 源码，自建 runner
       # 上必然 401 失败（CI-21，详见 scripts/ci/install-trivy.sh 文件头）。
@@ -274,7 +303,7 @@ jobs:
           TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
-          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.digest.outputs.digest }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -293,7 +322,7 @@ jobs:
           TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
-          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.digest.outputs.digest }}
           format: cyclonedx
           output: sbom-${{ matrix.cmd }}.cdx.json
           exit-code: "0"
@@ -308,6 +337,43 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Tag verified digest
+        # REL-D04：**扫描通过后才让镜像获得可被引用的 tag**。
+        # 这一步之前，该镜像只按 digest 存在于 registry 里，任何 Deployment
+        # 都无法用 tag 引用到它；扫描失败则 job 在上面就停了，tag 永不产生。
+        #
+        # 用 imagetools create 而不是重新 push：它是纯粹的「打标签」操作，
+        # 把 manifest 指针复制到新 tag 上，不重新计算内容。
+        # 2026-11-29 本地实测：push-by-digest 得到的 sha256:defac8c5…，
+        # 打标后 tag 解析出的 digest 仍是 sha256:defac8c5…（一致）。
+        shell: bash
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAGS}" ]; then
+            echo "::error::metadata-action 未产出任何 tag，无法打标（检查 tags 配置）"
+            exit 1
+          fi
+          # 逐个 tag 打标；任一失败即整体失败，不留「部分标签」的中间态。
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            echo "==> ${tag} -> ${DIGEST}"
+            docker buildx imagetools create -t "${tag}" "${IMAGE}@${DIGEST}"
+          done <<< "${TAGS}"
+          # 断言：每个 tag 解析出的 digest 必须与构建产出一致（防「打标改变内容」）。
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            got="$(docker buildx imagetools inspect "${tag}" --format '{{.Manifest.Digest}}' 2>/dev/null | tr -d '"' | tr -d '\r')"
+            if [ "${got}" != "${DIGEST}" ]; then
+              echo "::error::${tag} 解析出 ${got}，与构建产物 ${DIGEST} 不一致" >&2
+              exit 1
+            fi
+          done <<< "${TAGS}"
+          echo "==> 已打标并校验 digest 一致（${TAGS//$'\n'/, }）"
+
       - name: Install cosign
         # keyless 签名依赖 GitHub OIDC → Fulcio。Gitea 等平台没有该身份源，
         # 强行执行只会拿到空证书；显式跳过并保留 SBOM artifact 作为追溯凭据。
@@ -320,7 +386,7 @@ jobs:
         if: github.server_url == 'https://github.com'
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
         run: |
           set -euo pipefail
           # RELS-13：签的是 digest，不是 tag——签 tag 等于什么都没签（tag 可变）。
@@ -330,7 +396,7 @@ jobs:
         if: github.server_url == 'https://github.com'
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
           SBOM: sbom-${{ matrix.cmd }}.cdx.json
         run: |
           set -euo pipefail

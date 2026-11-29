@@ -24,7 +24,8 @@ digest 证明的是**内容没变**，不是**内容来自本仓库的流水线*
 | 环节 | 落点 | 关键约束 |
 |---|---|---|
 | SBOM | `image.yml`：Trivy `--format cyclonedx`，输出 `sbom-<cmd>.cdx.json` | 按**推送后的 digest** 生成；artifact 保留 90 天，`if-no-files-found: error` |
-| 签名 | `image.yml`：`cosign sign --yes <image>@<digest>` | **keyless**（OIDC → Fulcio 短期证书），不引入长期私钥 secret；只签 digest |
+| 签名 | `image.yml`：`cosign sign --yes <image>@<digest>` | **keyless**（OIDC → Fulcio 短期证书），不引入长期私钥 secret；只签 digest；**且必须晚于扫描**（先签后扫等于给未过关的产物背书） |
+| 打标 | `image.yml`：`docker buildx imagetools create -t <tag> <image>@<digest>` | 只在扫描通过后执行；`provenance: false` 保证 digest 稳定（RELS-06 / §3.4） |
 | Attestation | `image.yml`：`cosign attest --type cyclonedx --predicate <sbom>` | 挂到同一 digest（OCI referrer），评审可用 `cosign download attestation` 取回 |
 | 验签 | `release.yml` 新增 `verify` job | 位于 `digests` 之后、**第一次 `helm upgrade` 之前**；`staging` 的 `needs` 含 `verify` |
 | 校验脚本 | `scripts/ci/verify-supply-chain.sh` | 5 个镜像逐个校验；拒绝 tag 引用、拒绝通配身份、固定 issuer；失败即退出 1 |

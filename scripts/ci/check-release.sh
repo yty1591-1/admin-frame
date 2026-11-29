@@ -208,6 +208,38 @@ else
   echo "    OK: no continue-on-error in publish chain"
 fi
 
+echo "==> REL-D04 / RELS-06: scan must gate the publishable tag"
+# 「先推后扫」的风险是坏镜像已获得可被部署的 tag；正确顺序是
+# 构建→推 digest（无 tag）→扫描→通过后打标。这里断言三者存在且顺序正确。
+# 取非注释行，避免文件头/步骤注释里的关键字把行号拉到最前造成假通过。
+first_code_line_img() {
+  grep -nE -- "$2" "$1" 2>/dev/null |
+    awk -F: '{ln=$1; sub(/^[0-9]+:/,""); if ($0 !~ /^[[:space:]]*#/) {print ln; exit}}'
+}
+push_by_digest_line="$(first_code_line_img "${IMG_WF}" 'push-by-digest=true')"
+tag_verified_line="$(first_code_line_img "${IMG_WF}" 'imagetools create')"
+scan_img_line="$(first_code_line_img "${IMG_WF}" 'Trivy scan')"
+if [[ -z "${push_by_digest_line}" ]]; then
+  echo "ERROR: ${IMG_WF} 必须以 push-by-digest=true 构建：不带 tag 推上去，扫描通过后才打标（RELS-06 / REL-D04）" >&2
+  FAIL=1
+elif [[ -z "${tag_verified_line}" ]]; then
+  echo "ERROR: ${IMG_WF} 缺少扫描后的打标步骤（docker buildx imagetools create）（REL-D04）" >&2
+  FAIL=1
+elif [[ -n "${scan_img_line}" && "${tag_verified_line}" -lt "${scan_img_line}" ]]; then
+  echo "ERROR: 打标出现在扫描之前（第 ${tag_verified_line} 行 < 第 ${scan_img_line} 行）：未过扫描的镜像将获得可部署 tag（REL-D04）" >&2
+  FAIL=1
+else
+  echo "    OK: 构建按 digest 推送，打标晚于扫描"
+fi
+# provenance 必须关闭：默认 provenance 含每次构建都变化的字段，会让相同输入
+# 得到不同 digest（2026-11-29 实测），使「扫/签/部署同一个 digest」的断言失效。
+if grep -qE '^[[:space:]]+provenance:[[:space:]]*false' "${IMG_WF}"; then
+  echo "    OK: provenance disabled (digest stable)"
+else
+  echo "ERROR: ${IMG_WF} 必须设 provenance: false，否则 digest 随构建漂移（REL-D04）" >&2
+  FAIL=1
+fi
+
 echo "==> RELS-17: digest promote is tracked (no rebuild in production)"
 # 当前是挂账（§9.1 REL-D01）：尚未落地按 digest 复制，因此只断言「挂账可见」。
 # 挂账消失而 promote 也没落地，才是真正的漏洞——那时必须报错。

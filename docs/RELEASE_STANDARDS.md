@@ -5,7 +5,7 @@
 > **适用范围**：本仓库镜像构建、版本暴露、生产发布与回滚  
 > **关联**：架构 §十八；迁移顺序见 `DATA_STANDARDS.md`；探针见 `OBSERVABILITY_STANDARDS.md`  
 > **执行方式**：`check-release.sh` + 发布 Checklist + Review  
-> **最后更新**：2026-11-29（RELS-16～19：推送时机与目的地按阶段约束、生产按 digest promote 不重建、无 OIDC 平台的验签降级须显式登记、可丢弃产物配 retention；新增 §3.1～§3.3 与 §9.1 挂账 REL-D01～D04。前次 2026-11-07：RELS-15 `v*` tag 产出 GitHub Release 资产）  
+> **最后更新**：2026-11-29（REL-D04 关闭：镜像改为「构建按 digest 推送（无 tag）→ 扫描 → 通过后打标 → 签名」，坏镜像永不获得可引用 tag；实测 `provenance: false` 是 digest 稳定的必要条件，默认 provenance 会让相同输入得到不同 digest。RELS-16～19：推送时机与目的地按阶段约束、生产按 digest promote 不重建、无 OIDC 平台的验签降级须显式登记、可丢弃产物配 retention；新增 §3.1～§3.4 与 §9.1 挂账。前次 2026-11-07：RELS-15 `v*` tag 产出 GitHub Release 资产）  
 > **变更方式**：修改本规范须同步更新 `Dockerfile`、`scripts/ci/check-release.sh`、`docs/release/` 与架构 §十八，经架构 Owner Review
 
 ---
@@ -27,7 +27,7 @@
 | RELS-03 | 构建注入 `version` / `commit` / `build_time`（ldflags 或等价）；API 进程 `/version` 暴露上述字段 | 代码 + `check-release.sh` |
 | RELS-04 | 生产部署引用 **tag + digest**（或至少不可变 digest）；回滚切换至上一已知良好 digest | Review + 发布 Checklist |
 | RELS-05 | 三端 / worker **可独立**构建与发布；禁止无说明的捆绑强绑发版 | Review |
-| RELS-06 | 含迁移的发版须遵循 expand → 代码 → contract（DATA-05）；Checklist 勾选 | 发布 Checklist |
+| RELS-06 | 含迁移的发版须遵循 expand → 代码 → contract（DATA-05）；Checklist 勾选。镜像扫描须**先于**可被引用的 tag（§3.4） | 发布 Checklist + `check-release.sh`（REL-D04） |
 | RELS-07 | 发版前完成 [`docs/release/CHECKLIST.md`](./release/CHECKLIST.md) | Review |
 | RELS-08 | 合并请求触及发布/镜像时须勾选发布自检 | PR 模板 |
 | RELS-09 | 发布流水线必须先过**迁移门禁**（expand-only / append-only / 无未完成迁移）再部署；每次 `helm upgrade` 必须带 `--atomic --wait` | `.github/workflows/release.yml` + `check-migration-gate.sh` + `check-release.sh` |
@@ -119,6 +119,47 @@ crane copy \
 - **禁止**换成 `continue-on-error` 或 `|| true`：那会让「验签失败」和「验签通过」在日志里长得一样，
   比不验签更危险。
 
+### 3.4 扫描必须先于「可被引用的 tag」（REL-D04，2026-11-29 落地）
+
+「构建完就 push，push 完再扫」的顺序有个结构性缺陷：**扫描失败时，坏镜像已经拿到了 tag**。
+部署侧若只认 tag，就没有任何东西阻止它被拉起来 —— 扫描只让 CI 变红，没让坏镜像不可用。
+
+现行顺序把「可引用」变成一个**扫描通过后才发生的事件**：
+
+```text
+build --output type=image,push-by-digest=true,push=true   # 只按 digest 存在，无 tag
+  ↓  steps.build.outputs.digest
+Trivy scan <image>@<digest>        # 命中 CRITICAL/HIGH → job 失败，后续不再执行
+  ↓
+docker buildx imagetools create -t <tag> <image>@<digest>  # 扫描通过后才打标
+  ↓  断言每个 tag 解析出的 digest 与原 digest 相同
+cosign sign <image>@<digest>       # 签在扫描之后
+```
+
+三个必须同时成立的前提：
+
+| 前提 | 原因 | 缺失后果 |
+|---|---|---|
+| `push-by-digest=true` | 内容要先落 registry，后续才能按 digest 扫/签 | 无 tag 又不在 registry，无从扫描 |
+| 打标用 `imagetools create` | 纯指针复制，不重算内容 | 重新 push 会改变 digest，前功尽弃 |
+| `provenance: false` | 默认 provenance 含每次构建都变化的字段 | 相同输入两次构建 digest 不同，扫描对象与部署对象对不上 |
+
+**`provenance: false` 是实测结论，不是保守选择**（2026-11-29 本地 docker-container builder）：
+
+```text
+同一 Dockerfile 连续构建两次：
+  默认 provenance : sha256:defac8c5…  /  sha256:0ff4a10c…   ← 不一致
+  provenance=false: sha256:5edacb21…  /  sha256:5edacb21…   ← 一致
+```
+
+默认情况下 index 里会多一个 `unknown/unknown` 平台的 attestation manifest，
+其中含构建时间等易变字段，导致整个 index 的 digest 漂移。关掉后 digest 只由内容决定。
+（若将来需要 SLSA provenance，应单独 attest 到 digest 上，而不是让 provenance 进 index——见
+`release/supply-chain.md` SC-03。）
+
+打标不改变 digest 也已实测：`imagetools create -t <tag> <image>@sha256:defac8c5…` 之后
+`imagetools inspect <tag>` 仍解析出 `sha256:defac8c5…`，且 amd64/arm64 两个 manifest 都在。
+
 ---
 
 ## 4. 版本暴露
@@ -206,7 +247,7 @@ docker build --target admin-api \
 ## 6. 镜像安全（基线）
 
 - 发版流水线应对推送镜像做漏洞扫描（组织工具：Trivy / 云厂商扫描等）；**高危未缓解不得上生产**。  
-  已落地：`.github/workflows/image.yml` 推送后立即 Trivy 扫描 `CRITICAL,HIGH`（`ignore-unfixed`），命中即 job 失败，该 digest 不得进入生产。  
+  已落地：`.github/workflows/image.yml` 先按 digest 推送（无 tag）→ Trivy 扫 `CRITICAL,HIGH`（`ignore-unfixed`）→ 命中即 job 失败 → 通过后才打 tag 并签名（§3.4 / REL-D04）。扫描失败时该镜像**从未获得可被引用的 tag**。  
 - 扫描失败**不得**通过「放宽 severity / 加 ignore 文件」解决；须先升级依赖或基础镜像。确属不可触达且无修复时，按 DEPENDENCY_STANDARDS §5 走 ADR 豁免（含到期日）。  
 - 与 `govulncheck` 口径差异见 `docs/DEPENDENCY_STANDARDS.md` §5：`govulncheck` 按源码可达性判定，Trivy 按镜像实际内容判定，后者可能更严格。  
 - 镜像非 root 运行；不含 `.git` 与源码树（多阶段构建）。  
@@ -295,7 +336,11 @@ make ci
 | REL-D01 | 候选 → 生产的按 digest promote（RELS-17）尚未进流水线，目前靠 tag 重新 push | `image.yml` 或独立 promote job 用 `crane copy` 按 digest 复制，并有门禁断言「生产镜像 digest 来自候选 manifest 列表」 |
 | REL-D02 | 尚无 registry 侧 retention policy（RELS-19），`sha-` 标签持续累积 | Harbor / GHCR 后台配置保留期并截图留档；`docs/CI_STANDARDS.md` §3.5 补一行说明 |
 | REL-D03 | Gitea 平台无签名（RELS-18），部署侧无法验签 | 二选一：接入本地密钥对（公钥分发到部署侧 + `verify-supply-chain.sh` 支持 key 模式），或明确写入「Gitea 仅预发、生产只认 GitHub 产物」 |
-| REL-D04 | 「扫完再推」（先扫后推送）未落地，当前是推送后扫描 | 改为 `outputs: type=oci` → 扫描 → `crane push`，或证明部署侧验签卡口已足以拦住未通过扫描的 digest |
+
+> **REL-D04 已关闭（2026-11-29）**：改为「构建按 digest 推送（无 tag）→ 扫描 → 通过后打标 → 签名」，
+> 细节见 §3.4。关闭判据达成：`check-release.sh` 断言 `push-by-digest=true` 存在、`imagetools create`
+> 晚于 `Trivy scan`、`provenance: false` 存在；`check-sbom.sh` 追加「sign 晚于 scan」断言。
+> 三项均做过变异测试（改回 `push: true` / 删 `provenance` / 把打标提前），全部能拦下。
 
 ---
 

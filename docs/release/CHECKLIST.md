@@ -8,6 +8,7 @@
 - [ ] 影响端：admin / biz / c / worker / migrate / web-admin / web-biz
 - [ ] 镜像 tag：________
 - [ ] 镜像由 GitHub `Image` 流水线产出（push main / `v*` tag），非本机手工构建
+- [ ] 镜像是「构建→扫描→打标」顺序产出：未过扫描的 digest 未获得任何 tag（REL-D04）
 - [ ] 生产镜像是**按 digest 复制**自候选，未重新构建（`crane copy`；RELS-17）
 - [ ] 推送目的地符合阶段：PR 未推送、主干只推 `sha-`、tag 推候选（RELS-16）
 - [ ] 镜像 digest：`sha256:________`（已记录）

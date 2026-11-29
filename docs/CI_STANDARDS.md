@@ -536,7 +536,7 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 标签 | 分支：`sha-<short>`；tag：`<semver>` 与 `<semver>-sha-<short>`；**禁止** `latest`（RELS-01） |
 | 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端 `frontend/scripts/deploy/Dockerfile` 的 `build` 阶段**同样固定 `--platform=$BUILDPLATFORM`**（产物是静态文件，与目标架构无关），仅 nginx 运行阶段按 `TARGETARCH` 取镜像；缓存 scope 按镜像名隔离 |
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |
-| 扫描 | 推送后 Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败（RELS-06 / §6）；含 OS 包与 Go 二进制 |
+| 扫描 | **先构建按 digest 推送（无 tag）→ 扫 → 通过后打标**（§3.4 / REL-D04）：Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败，坏镜像永不获得可引用 tag；含 OS 包与 Go 二进制。构建须 `provenance: false`，否则 digest 随构建漂移 |
 | SBOM | 按推送后的 **digest** 生成 CycloneDX，作为 `sbom-<cmd>` artifact 上传（缺文件即失败）；同一 digest 上以 `cosign attest --type cyclonedx` 附加（RELS-13） |
 | 签名 | `cosign sign`（keyless，`id-token: write`）签 **digest**，不签 tag；cosign 版本经 `COSIGN_VERSION` 钉扎（RELS-13）。仅 GitHub 执行（`github.server_url == 'https://github.com'`）：Gitea 无 OIDC/Fulcio，签名步骤在该平台跳过，SBOM artifact 仍保留。这是 RELS-18 的**显式降级**：该平台产物不被视为已验签，不得据此宣称供应链闭合 |
 | 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」 |
