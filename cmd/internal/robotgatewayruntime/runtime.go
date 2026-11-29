@@ -64,6 +64,12 @@ type TunnelOptions struct {
 	Enable bool
 	// ClientCA 是设备证书信任根；必填，空值视为装配错误。
 	ClientCA *x509.CertPool
+	// ServerCertificate 是隧道侧出示的服务端证书；必填。
+	//
+	// Go 的 tls.Listen 在 Certificates / GetCertificate / GetConfigForClient
+	// 全空时直接拒绝绑定；缺服务端证书会出现「装配成功但 Listen 失败」——
+	// 必须拦在 NewTunnel，而不是等到 Listen 才暴露。
+	ServerCertificate tls.Certificate
 	// ReadTimeout / WriteTimeout 覆盖默认帧读写超时（0 表示用默认值）。
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
@@ -180,6 +186,9 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 	if opts.ClientCA == nil || len(opts.ClientCA.Subjects()) == 0 {
 		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
 	}
+	if len(opts.ServerCertificate.Certificate) == 0 {
+		return nil, nil, errors.New("robotgateway tunnel requires a server certificate")
+	}
 	authenticator, err := app.NewTunnelAuthenticator(devices)
 	if err != nil {
 		return nil, nil, err
@@ -191,9 +200,10 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 	}
 	server, err := tunnel.NewServer(tunnel.Options{
 		TLSConfig: &tls.Config{
-			ClientAuth: tls.RequireAndVerifyClientCert,
-			ClientCAs:  opts.ClientCA,
-			MinVersion: tls.VersionTLS13,
+			Certificates: []tls.Certificate{opts.ServerCertificate},
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			ClientCAs:    opts.ClientCA,
+			MinVersion:   tls.VersionTLS13,
 		},
 		Authenticator: authenticator,
 		Provisioner:   provisioner,

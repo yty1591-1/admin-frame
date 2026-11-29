@@ -9,11 +9,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/admin-frame/admin-frame/cmd/internal/filestoreruntime"
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
+	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
+	filestorebiz "github.com/admin-frame/admin-frame/internal/filestore/transport/biz"
 	iambiz "github.com/admin-frame/admin-frame/internal/iam/transport/biz"
 	identitybiz "github.com/admin-frame/admin-frame/internal/identity/transport/biz"
 	notificationbiz "github.com/admin-frame/admin-frame/internal/notification/transport/biz"
@@ -33,7 +36,7 @@ import (
 // rt 由 NewAuthorizer 阶段构造并复用：IAM 自助管理与鉴权中间件必须看到同一份
 // 角色 / 绑定数据，否则本地内存模式下会出现「刚授权的角色不生效」。
 // identityRT 用于注册身份域（登录 / 刷新 / 登出）路由。
-func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runtime, identityRT *identityruntime.Runtime, privateKeyPEM string, gatewayConfig robotgatewayconfig.Config) error {
+func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runtime, identityRT *identityruntime.Runtime, privateKeyPEM string, gatewayConfig robotgatewayconfig.Config, filestoreCfg filestoreconfig.Config) error {
 	if rt != nil && rt.Handler != nil {
 		iambiz.Register(mux, rt.Handler, deps.AuthMW, deps.RequirePermission)
 	}
@@ -66,6 +69,25 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runt
 		}
 		notificationbiz.Register(mux, handler, deps.AuthMW)
 	}
+	// 文件中心：未启用时 Handler 为 nil，路由不注册。
+	if err := registerFilestore(deps, mux, filestoreCfg); err != nil {
+		deps.Logger.Warn("filestore biz runtime unavailable, file routes disabled", "error", err)
+	}
+	return nil
+}
+
+// registerFilestore 装配 B 端文件中心路由。
+func registerFilestore(deps *platform.Deps, mux *http.ServeMux, cfg filestoreconfig.Config) error {
+	rt, err := filestoreruntime.New(deps, cfg, filestoreruntime.Options{
+		Channel: "biz", Service: "biz-api", BuildHandler: true,
+	})
+	if err != nil {
+		return err
+	}
+	if rt == nil || rt.Handler == nil {
+		return nil
+	}
+	filestorebiz.Register(mux, rt.Handler, deps.AuthMW, deps.RequirePermission)
 	return nil
 }
 
@@ -179,16 +201,28 @@ func startRobotGatewayTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config)
 	if err != nil {
 		return fmt.Errorf("robotgateway tunnel client CA: %w", err)
 	}
+	serverCert, err := secretruntime.ResolveRobotTunnelServerCertificateFromEnv()
+	if err != nil {
+		return fmt.Errorf("robotgateway tunnel server cert: %w", err)
+	}
 	gatewayRT, err := robotgatewayruntime.NewTunnel(deps, robotgatewayruntime.Options{
-		Tunnel: robotgatewayruntime.TunnelOptions{Enable: true, ClientCA: clientCA},
+		Tunnel: robotgatewayruntime.TunnelOptions{
+			Enable: true, ClientCA: clientCA, ServerCertificate: serverCert,
+		},
 	})
 	if err != nil {
 		return err
 	}
 	addr := strings.TrimSpace(cfg.Tunnel.ListenAddr)
+	// 同步 Listen：地址占用等错误在启动期返回，不再吞进 Background。
+	// accept 循环仍走 Background（RT-03 将整段摘除并迁到 cmd/robot-tunnel）。
+	listener, err := gatewayRT.Tunnel.Listen(addr)
+	if err != nil {
+		return fmt.Errorf("robotgateway tunnel listen %s: %w", addr, err)
+	}
 	deps.Background(func(ctx context.Context) error {
 		deps.Logger.Info("robotgateway tunnel listening", "addr", addr)
-		if serveErr := gatewayRT.Tunnel.ListenAndServe(ctx, addr); serveErr != nil {
+		if serveErr := gatewayRT.Tunnel.Serve(ctx, listener); serveErr != nil {
 			deps.Logger.Error("robotgateway tunnel stopped", "addr", addr, "error", serveErr)
 			return serveErr
 		}

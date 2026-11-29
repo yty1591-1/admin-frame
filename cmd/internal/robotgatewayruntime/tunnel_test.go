@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -64,15 +65,49 @@ func testCertPool(t *testing.T) (*x509.CertPool, []byte) {
 	return pool, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
+// testServerCertificate 生成一张自签服务端叶证书，满足 tls.Listen 对 Certificates 的要求。
+func testServerCertificate(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "robot-tunnel-server"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames:     []string{"localhost"},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
 // 空 CA 池会让 tls.RequireAndVerifyClientCert 拒绝一切客户端，
 // 属于「启动成功但永远连不上」，必须在装配期就失败。
 func TestNewTunnelRequiresClientCA(t *testing.T) {
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), TunnelOptions{Enable: true}); err == nil {
+	serverCert := testServerCertificate(t)
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+		TunnelOptions{Enable: true, ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for missing client CA")
 	}
 	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
-		TunnelOptions{Enable: true, ClientCA: x509.NewCertPool()}); err == nil {
+		TunnelOptions{Enable: true, ClientCA: x509.NewCertPool(), ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for empty client CA pool")
+	}
+}
+
+// 缺服务端证书时 tls.Listen 会拒绝绑定；必须在装配期失败，不能拖到 Listen。
+func TestNewTunnelRequiresServerCertificate(t *testing.T) {
+	pool, _ := testCertPool(t)
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+		TunnelOptions{Enable: true, ClientCA: pool}); err == nil {
+		t.Fatal("expected error for missing server certificate")
 	}
 }
 
@@ -80,7 +115,9 @@ func TestNewTunnelRequiresClientCA(t *testing.T) {
 func TestNewTunnelRequiresEnableFlag(t *testing.T) {
 	deps := testDeps(t)
 	pool, _ := testCertPool(t)
-	if _, err := NewTunnel(deps, Options{Tunnel: TunnelOptions{ClientCA: pool}}); err == nil {
+	if _, err := NewTunnel(deps, Options{Tunnel: TunnelOptions{
+		ClientCA: pool, ServerCertificate: testServerCertificate(t),
+	}}); err == nil {
 		t.Fatal("expected error when Tunnel.Enable is false")
 	}
 }
@@ -91,7 +128,9 @@ func TestNewTunnelAssemblesWithValidCA(t *testing.T) {
 	deps := testDeps(t)
 	pool, _ := testCertPool(t)
 
-	rt, err := NewTunnel(deps, Options{Tunnel: TunnelOptions{Enable: true, ClientCA: pool}})
+	rt, err := NewTunnel(deps, Options{Tunnel: TunnelOptions{
+		Enable: true, ClientCA: pool, ServerCertificate: testServerCertificate(t),
+	}})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

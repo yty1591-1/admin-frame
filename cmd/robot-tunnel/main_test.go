@@ -225,7 +225,9 @@ func TestStartProbeHTTPNilDatabase(t *testing.T) {
 		Addr: addr,
 		HTTP: platformconfig.HTTPConfig{ReadHeaderTimeout: time.Second},
 	}
-	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil)
+	readyFlag := &tunnelReady{}
+	readyFlag.Set(true)
+	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil, readyFlag)
 	defer stop()
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -246,6 +248,17 @@ func TestStartProbeHTTPNilDatabase(t *testing.T) {
 			_ = ready.Body.Close()
 			if ready.StatusCode != http.StatusNoContent {
 				t.Fatalf("/readyz status = %d, want 204 with nil database", ready.StatusCode)
+			}
+
+			readyFlag.Set(false)
+			notReady, notReadyErr := http.Get("http://" + addr + "/readyz")
+			if notReadyErr != nil {
+				t.Fatalf("/readyz after tunnel down: %v", notReadyErr)
+			}
+			_, _ = io.Copy(io.Discard, notReady.Body)
+			_ = notReady.Body.Close()
+			if notReady.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("/readyz after tunnel down = %d, want 503", notReady.StatusCode)
 			}
 			return
 		}

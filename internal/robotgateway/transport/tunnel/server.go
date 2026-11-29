@@ -49,12 +49,34 @@ func NewServer(opts Options) (*Server, error) {
 	}
 	return &Server{tlsConfig: cfg, auth: opts.Authenticator, provisioner: opts.Provisioner, sessions: opts.Sessions, readTimeout: opts.ReadTimeout, writeTimeout: opts.WriteTimeout}, nil
 }
-func (s *Server) ListenAndServe(ctx context.Context, address string) error {
-	listener, err := tls.Listen("tcp", address, s.tlsConfig)
-	if err != nil {
-		return err
+
+// Listen 同步绑定 mTLS 监听地址。
+//
+// 把绑定从 Serve 中拆出，是为了让进程在启动阶段就能 fail-fast：
+// 地址占用、证书配置非法等错误必须在「进程宣告就绪」之前返回，
+// 不能进到后台 accept 循环后再靠日志暴露（见 robot-tunnel-process-split-plan RT-02）。
+func (s *Server) Listen(address string) (net.Listener, error) {
+	if s == nil || s.tlsConfig == nil {
+		return nil, errors.New("robotgateway tunnel: server is not initialized")
 	}
-	go func() { <-ctx.Done(); _ = listener.Close() }()
+	return tls.Listen("tcp", address, s.tlsConfig)
+}
+
+// Serve 在已绑定的 listener 上接受连接，直到 ctx 取消。
+//
+// ctx 取消时关闭 listener 并返回 nil（与 ListenAndServe 历史语义一致）；
+// 其他 Accept 错误原样返回，由宿主决定是否退出进程。
+func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+	if s == nil {
+		return errors.New("robotgateway tunnel: server is not initialized")
+	}
+	if listener == nil {
+		return errors.New("robotgateway tunnel: listener is required")
+	}
+	go func() {
+		<-ctx.Done()
+		_ = listener.Close()
+	}()
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
@@ -67,6 +89,15 @@ func (s *Server) ListenAndServe(ctx context.Context, address string) error {
 	}
 }
 
+// ListenAndServe 是 Listen + Serve 的薄封装，保留既有调用方兼容。
+func (s *Server) ListenAndServe(ctx context.Context, address string) error {
+	listener, err := s.Listen(address)
+	if err != nil {
+		return err
+	}
+	return s.Serve(ctx, listener)
+}
+
 type frame struct {
 	Op      string `json:"op"`
 	RobotID string `json:"robot_id"`
@@ -74,7 +105,7 @@ type frame struct {
 }
 
 func (s *Server) handle(ctx context.Context, raw net.Conn) {
-	defer raw.Close()
+	defer func() { _ = raw.Close() }()
 	conn, ok := raw.(*tls.Conn)
 	if !ok {
 		return

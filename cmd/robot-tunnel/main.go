@@ -1,7 +1,7 @@
 // Command robot-tunnel 宿主机器人 mTLS 设备隧道。
 //
 // 隧道从 biz-api 拆出的原因见 docs/robot-tunnel-process-split-plan.md：
-// biz-api 把隧道监听挂在 deps.Background 上，监听失败只记日志不退出，
+// biz-api 曾把隧道监听挂在平台后台任务回调上，监听失败只记日志不退出，
 // 进程整体仍 ready，故障表现为设备批量掉线且无告警；同时 biz-api 同时
 // 持有令牌签发私钥与设备客户端 CA，违背需求基线 §7 的密钥边界。
 //
@@ -117,26 +117,51 @@ func run() error {
 		return fmt.Errorf("id generator: %w", err)
 	}
 
-	// deps 是后续 RT-02 装配隧道运行时的注入点（tunnel runtime 需要 cfg /
-	// logger / database / IDs）。此处先行构造，避免 RT-02 再改一遍装配顺序。
 	deps := &platform.Deps{Config: cfg, Logger: logger, LogLevel: logLevel,
 		Database: database, Metrics: met, IDs: ids}
 	deps.Logger.Info("id generator ready", "node_id", nodeID)
 
-	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot)
+	// 隧道装配与绑定必须同步失败：地址占用 / CA 空池 / 缺服务端证书
+	// 都不能进到「进程已 Ready」状态。
+	handle, err := assembleTunnel(deps, appCfg.RobotGateway)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = handle.Listener.Close() }()
+
+	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready)
 	defer stopHTTP()
+
+	serveErrCh := make(chan error, 1)
+	go func() {
+		deps.Logger.Info("robotgateway tunnel listening", "addr", handle.Addr)
+		serveErr := serveTunnel(ctx, handle)
+		if serveErr != nil {
+			deps.Logger.Error("robotgateway tunnel stopped", "addr", handle.Addr, "error", serveErr)
+		}
+		serveErrCh <- serveErr
+		// accept 异常退出时主动取消进程 ctx，让探针立即 not-ready 并由
+		// 部署侧重启；信号退出时 stop 已由 defer 调用，这里再调一次幂等。
+		stop()
+	}()
 
 	deps.Logger.Info("robot-tunnel started",
 		"channel", cfg.Channel,
-		"tunnel_listen_addr", appCfg.RobotGateway.Tunnel.ListenAddr,
+		"tunnel_listen_addr", handle.Addr,
 		"db_driver", cfg.DB.Driver,
 		"version", version,
 		"commit", commit,
 		"build_time", buildTime,
 	)
-	// RT-02 在此装配隧道 accept 循环；本期仅骨架，保持进程在探针运行期间存活。
 	<-ctx.Done()
 	logger.Info("robot-tunnel shutting down")
+	select {
+	case serveErr := <-serveErrCh:
+		if serveErr != nil {
+			return serveErr
+		}
+	default:
+	}
 	return nil
 }
 
@@ -183,12 +208,15 @@ func requireTunnelEnabled(cfg *appconfig.Config) error {
 // startProbeHTTP 启动探针与指标端点，返回幂等的优雅关闭函数。
 //
 // 只暴露 /metrics、/healthz 与 /readyz；不挂载任何业务路由。
+// tunnel 非 nil 时 /readyz 额外要求隧道 listener 仍在运行（检查名
+// robotgateway_tunnel，与计划 RT-02 对齐）。
 func startProbeHTTP(
 	cfg *platformconfig.Config,
 	database *db.DB,
 	met *pkgmetrics.Metrics,
 	logger *slog.Logger,
 	boot *configboot.Result,
+	tunnel *tunnelReady,
 ) func() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", met.Handler())
@@ -210,6 +238,10 @@ func startProbeHTTP(
 				http.Error(w, "config center install not ready", http.StatusServiceUnavailable)
 				return
 			}
+		}
+		if tunnel != nil && !tunnel.Ready() {
+			http.Error(w, "robotgateway_tunnel not ready", http.StatusServiceUnavailable)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

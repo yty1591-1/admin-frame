@@ -318,7 +318,7 @@ func TestTunnelRejectsConnectionWithoutClientCertificate(t *testing.T) {
 	if conn == nil {
 		return // 握手阶段即被拒绝，同样满足要求
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	if _, err := conn.Write([]byte(`{"op":"tunnel_hello","robot_id":"robot-1"}` + "\n")); err == nil {
@@ -341,7 +341,7 @@ func TestTunnelRejectsMismatchedRobotID(t *testing.T) {
 	if conn == nil {
 		t.Fatal("合法证书应能建连")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-other"})
 
 	ack := readJSON(t, bufio.NewReader(conn))
@@ -364,7 +364,7 @@ func TestTunnelRejectsUnknownCertificate(t *testing.T) {
 	if conn == nil {
 		t.Fatal("证书链合法时 TLS 应建立，鉴权在应用层拒绝")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
 
 	ack := readJSON(t, bufio.NewReader(conn))
@@ -391,7 +391,7 @@ func TestTunnelProvisionsKeysAndActivatesOnAck(t *testing.T) {
 	if conn == nil {
 		t.Fatal("合法证书应能建连")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	reader := bufio.NewReader(conn)
 
 	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
@@ -444,7 +444,7 @@ func TestTunnelRevokesKeys(t *testing.T) {
 	if conn == nil {
 		t.Fatal("合法证书应能建连")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	reader := bufio.NewReader(conn)
 
 	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
@@ -473,7 +473,7 @@ func TestTunnelRejectsUnexpectedFirstFrame(t *testing.T) {
 	if conn == nil {
 		t.Fatal("合法证书应能建连")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	writeLine(t, conn, map[string]any{"op": "auth.keys.ack", "version": "v1"})
 
 	ack := readJSON(t, bufio.NewReader(conn))
@@ -492,7 +492,7 @@ func TestTunnelRejectsOversizedFrame(t *testing.T) {
 	if conn == nil {
 		t.Fatal("合法证书应能建连")
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	// 制造超过 maxTunnelFrameBytes 的单帧。
 	huge := strings.Repeat("a", maxTunnelFrameBytes+1024)
 	if _, err := conn.Write([]byte(huge + "\n")); err != nil {
