@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-29（CI-21：`trivy-action` 自带安装会 clone `github.com/aquasecurity/trivy` 源码，自建 runner 上凭据无效必 401 —— 改为本地脚本装二进制 + `skip-setup-trivy`，并补记外网出口的「第四个面」与 trivy-db 的独立拉取链路；CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
+> **最后更新**：2026-11-29（CI-22：前端 Dockerfile 的 build 阶段固定 `--platform=$BUILDPLATFORM`——此前多架构构建在 QEMU 下重跑 pnpm/turbo/vite，run #38 实测卡死 36 分钟后被 45 分钟 timeout 杀掉；判据是日志里不得出现 `[linux/arm64 build N/M]`。CI-21：`trivy-action` 自带安装会 clone `github.com/aquasecurity/trivy` 源码，自建 runner 上凭据无效必 401 —— 改为本地脚本装二进制 + `skip-setup-trivy`，并补记外网出口的「第四个面」与 trivy-db 的独立拉取链路；CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -43,6 +43,7 @@
 | CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
 | CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
 | CI-21 | **禁止让 `trivy-action` 自带安装 trivy**：其 `Install Trivy` 步骤在二进制缓存未命中时会 clone `github.com/aquasecurity/trivy` 源码，而 Gitea 的 `GITHUB_TOKEN` 对 github.com 无权限，必然 `could not read Username` → exit 128。必须先用 `scripts/ci/install-trivy.sh` 装好二进制，再对 `trivy-action` 传 `skip-setup-trivy: "true"`；版本由 workflow 级 `TRIVY_VERSION` 单点定义并三处对账（env / action `version` 输入 / 脚本 `DEFAULT_VERSION`）。二进制安装必须先验官方 `checksums.txt` 的 sha256，取不到即失败——扫描器二进制不得靠体量判断完整性 | `scripts/ci/install-trivy.sh`；门禁为 `Verify Trivy`（PATH + 版本对账） |
+| CI-22 | 多架构构建中，**产物与目标架构无关的编译/打包阶段必须固定 `FROM --platform=$BUILDPLATFORM`**，否则 buildx 会用 QEMU 模拟目标架构把整个构建再跑一遍（前端 vite 构建因此在 45 分钟 job 预算内跑不完）。运行阶段不指定平台，由 buildx 按 `TARGETARCH` 解析。`$BUILDPLATFORM` 是 Dockerfile 内置自动 ARG，**不得**再写 `ARG BUILDPLATFORM`。判据：`--progress plain` 日志里 `[linux/arm64 build N/M]` 必须一条都没有 | `scripts/ci/check-frontend-dockerfile.sh`（ARG 白名单）+ 构建日志审查 |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -532,7 +533,7 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 注册表 | 默认 `ghcr.io`（`GITHUB_TOKEN` 推送）；其它 registry 设 Repository variable `IMAGE_REGISTRY`，并配 `IMAGE_REGISTRY_USERNAME`（variable）+ `IMAGE_REGISTRY_PASSWORD`（secret）。**Gitea 的 `GITHUB_TOKEN` 对 ghcr.io 无效**，非 GitHub 平台必须显式配置，否则 `image` job 显式失败（见 §3.4.1） |
 | 镜像名 | `<registry>/<owner>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz 各自独立，RELS-05） |
 | 标签 | 分支：`sha-<short>`；tag：`<semver>` 与 `<semver>-sha-<short>`；**禁止** `latest`（RELS-01） |
-| 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端镜像走 buildx（QEMU 下安装依赖并构建，缓存 scope 按镜像名隔离） |
+| 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端 `frontend/scripts/deploy/Dockerfile` 的 `build` 阶段**同样固定 `--platform=$BUILDPLATFORM`**（产物是静态文件，与目标架构无关），仅 nginx 运行阶段按 `TARGETARCH` 取镜像；缓存 scope 按镜像名隔离 |
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |
 | 扫描 | 推送后 Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败（RELS-06 / §6）；含 OS 包与 Go 二进制 |
 | SBOM | 按推送后的 **digest** 生成 CycloneDX，作为 `sbom-<cmd>` artifact 上传（缺文件即失败）；同一 digest 上以 `cosign attest --type cyclonedx` 附加（RELS-13） |
@@ -546,6 +547,45 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 - 镜像推送**不是**合并门禁；但 `arch` job 内的 `check-release.sh` 会静态校验该文件（无 `:latest`、已禁用隐式 `latest`、扫描与版本注入齐备），`check-sbom.sh` 校验 SBOM/签名/验签结构（SB-01～SB-11）。
 - 供应链门禁是**静态**的：`make check-sbom` 不联网、不需要 cosign，因此可在合并门禁里跑；真实密码学链路由 `release.yml` 首跑与 `scripts/ci/supply-chain-rehearsal.sh` 覆盖。
 - Gitee 端暂未接入（需组织 registry 凭据）；接入前镜像只由 GitHub 流水线产出，Gitee 只跑质量门禁。
+
+#### 3.5.1 多架构构建必须固定 BUILDPLATFORM（CI-22）
+
+**规则**：任何 `FROM` 里做编译/打包的阶段，若产物与目标架构无关，必须写
+`FROM --platform=$BUILDPLATFORM <image> AS <stage>`。只有真正需要按目标架构运行的
+运行阶段，才允许不指定平台、由 buildx 按 `TARGETARCH` 解析基础镜像。
+
+**为什么**：不固定时，buildx 会为 `linux/arm64` 用 QEMU 模拟整个构建阶段。
+后端 `Dockerfile` 早就固定了（交叉编译），但前端 `frontend/scripts/deploy/Dockerfile`
+漏了这一步 —— 后果是 `pnpm install` + `turbo build` + `vite` 在模拟器里各跑一遍。
+
+2026-11-29 Gitea run #38 实测：
+
+```text
+image (web-admin) in_progress  s=03:24:04
+#30 138.3 @vben/web-admin:build: vite v8.3.5 building client environment for production...
+#30 138.6 @vben/web-admin:build: transforming...
+                        ← 之后 36 分钟无任何输出
+##[error]context deadline exceeded        （job timeout-minutes: 45 触发）
+```
+
+同一时刻 4 个后端镜像（03:18～03:24）已全部 success，说明不是 runner 整体卡死，
+而是**前端构建阶段在 QEMU 里跑**。修复后本地实测：
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `[linux/amd64 build ...]` 步骤 | 有 | 有（5 步全在此平台） |
+| `[linux/arm64 build ...]` 步骤 | **有**（QEMU 模拟） | **无** |
+| arm64 分支执行的阶段 | build + nginx 运行阶段 | 仅 nginx 运行阶段 |
+
+验证口径：`docker buildx build --platform linux/amd64,linux/arm64 --progress plain`
+的日志里，`[linux/arm64 build N/M]` 必须**一条都没有**。这是可断言的判据，
+不要靠「快了很多」这种主观感受判定。
+
+**易混淆点**：`--platform=$BUILDPLATFORM` 是 **Dockerfile 内置的自动 ARG**，
+不需要也不应该在文件里写 `ARG BUILDPLATFORM`；写成普通 `ARG` 反而会拿到空值。
+`check-frontend-dockerfile.sh` 的 build arg 白名单只放行 `NODE_VERSION` /
+`PNPM_VERSION` / `GIT_SHA`，所以不能靠新增 ARG 绕过——直接用内置变量即可。
+
 
 ---
 

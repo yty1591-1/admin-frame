@@ -11,7 +11,15 @@ ARG PNPM_VERSION=11.16.0
 # 非密钥，允许出现在 build arg，但必须为 40 位十六进制（见 check-frontend-dockerfile.sh）。
 ARG GIT_SHA=unknown
 
-FROM node:${NODE_VERSION}-alpine AS base
+# 构建阶段固定在 BUILDPLATFORM（runner 原生架构，通常 amd64）。
+#
+# 前端产物是纯静态文件（html/js/css），与目标架构无关，不需要按 arm64 再编译一次。
+# 不做这个固定的后果：buildx 为 linux/arm64 构建时会用 QEMU 模拟 arm64，
+# `pnpm install` + `turbo build` + vite 全在模拟器里跑一遍 —— 2026-11-29 Gitea
+# run #38 实测 web-admin/web-biz 卡在 vite `transforming...` 超过 40 分钟，
+# 最终被 job 的 45 分钟 timeout 杀掉（amd64 分支同样时间内早已构建完成）。
+# 只固定构建阶段；运行阶段（nginx）仍按 TARGETARCH 取对应架构的基础镜像。
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS base
 
 ENV PNPM_HOME=/pnpm \
     PATH=$PNPM_HOME:$PATH \
