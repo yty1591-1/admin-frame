@@ -71,7 +71,8 @@
 | [identity-slo.md](./identity-slo.md) | 身份域 SLO、容量公式与压测方法 |
 | [notification-channels.md](./notification-channels.md) | 短信 / 邮件 / 推送渠道契约与驱动 |
 | [storage-s3-oss.md](./storage-s3-oss.md) | 对象存储多云驱动选型（基础设施层：`pkg/storage` + 多桶装配） |
-| [filestore.md](./filestore.md) | 文件存储域：POST Policy + 分片直传（1 GiB 上限）、对象元数据与归属、配额三步、租户级联清理、契约与门禁（M0 设计冻结） |
+| [filestore.md](./filestore.md) | 文件存储域：POST Policy + 分片直传（1 GiB 上限）、对象元数据与归属、配额三步、租户级联清理、契约与门禁 |
+| [filestore-remediation-plan.md](./filestore-remediation-plan.md) | 文件存储完善执行计划：票据 file_id、配额注入、指标挂钩、分片硬校验与门禁补强（FS-R01～FS-R08） |
 | [backend-integration-requirements.md](./backend-integration-requirements.md) | 机器人网关后端接入要求：mTLS 隧道与 WS 业务入口的边界、JWT 合约、隧道帧协议、密钥与运维要求、联调验收清单（需求基线，平台侧实现见 [robot-gateway-implementation-plan.md](./robot-gateway-implementation-plan.md)） |
 | [robot-tunnel-process-split-plan.md](./robot-tunnel-process-split-plan.md) | 隧道进程拆分执行计划：把 mTLS 设备隧道从 `biz-api` 拆为独立 `cmd/robot-tunnel`，修正监听失败不 fail-fast 的缺陷，明确单副本语义（RT-01～RT-08） |
 | [migration-guide.md](./migration-guide.md) | `pkg/migrate` / `cmd/migrate` 使用与故障处置 |
@@ -155,6 +156,7 @@ docs/
 ├── notification-channels.md   # 通知渠道（L2）
 ├── storage-s3-oss.md          # 对象存储（L2）
 ├── filestore.md               # 文件存储域：直传 / 归属 / 配额 / 级联清理（L2）
+├── filestore-remediation-plan.md # 文件存储完善执行计划（L3，FS-R01～FS-R08）
 ├── migration-guide.md         # 迁移使用指南（L2）
 ├── deploy-kind-verify.md      # 用 kind 验证 Helm Chart：部署 / 冒烟 / 回滚（L2）
 ├── data-inventory.md          # 数据资产清单与 PII 分类分级（L2）
