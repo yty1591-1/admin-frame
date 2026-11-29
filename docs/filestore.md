@@ -811,6 +811,8 @@ func (b *Boundary) Purge(ctx context.Context, tenantID string, batchSize int) (i
 | FS-06 | `tenant-data-lifecycle.md` 边界表含 `file_object`，`cmd/internal/tenantruntime` 装配了 Boundary |
 | FS-07 | 配置 `max_file_bytes` / `single_put_max_bytes` / `part_size_bytes` 三者关系满足 §9.1 校验规则；默认值在 `configcenter/spec` 与本文档一致 |
 | FS-08 | `docs/filestore.md` 的「非目标」不含 CDN / 变体能力，且 ADR-0020 状态为 `Accepted`（防止决议 4 被悄悄推翻） |
+| FS-09 | `file_upload_ticket` DDL 与 persistence 含 `file_id`（防 FS-R01 回退） |
+| FS-10 | `filestoreruntime` 含 `resolveQuotaPort` / `NewQuotaEnforcer`（防 FS-R02 回退） |
 
 `pkg/storage` 侧另需 `storagetest` 契约用例（由 M1a 交付）：
 

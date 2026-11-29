@@ -65,6 +65,11 @@ for pair in "${PAIRS[@]}"; do
   else
     echo "    OK: ${code}"
   fi
+  # 迁移种子四处同步（docs/filestore.md §16 / FS-R06）。
+  if ! grep -q "${code}" migrations/000045_seed_filestore_permissions.up.sql 2>/dev/null; then
+    echo "    ERROR: ${code} missing in migrations/000045_seed_filestore_permissions.up.sql" >&2
+    FAIL=1
+  fi
 done
 
 echo "==> FS-03: file.* audit actions code <-> EVENTS.md"
@@ -107,20 +112,35 @@ else
   FAIL=1
 fi
 
-echo "==> FS-05: mandatory authz test function names"
+echo "==> FS-05: mandatory authz test function names + run"
 REQUIRED_TESTS=(
   TestFilestoreCrossTenantDenied
   TestFilestoreSelfScopeOnly
   TestFilestoreQuotaExceeded
 )
+RUN_FILTER=""
 for name in "${REQUIRED_TESTS[@]}"; do
   if grep -rqE "func ${name}\(" internal/filestore/ --include='*_test.go'; then
-    echo "    OK: ${name}"
+    echo "    OK: ${name} declared"
+    if [[ -z "${RUN_FILTER}" ]]; then
+      RUN_FILTER="${name}"
+    else
+      RUN_FILTER="${RUN_FILTER}|${name}"
+    fi
   else
     echo "    ERROR: missing required test ${name}" >&2
     FAIL=1
   fi
 done
+if [[ -n "${RUN_FILTER}" ]] && command -v go >/dev/null 2>&1; then
+  if go test ./internal/filestore/app/ -count=1 -run "${RUN_FILTER}" >/dev/null 2>&1; then
+    echo "    OK: authz tests passed (-run ${RUN_FILTER})"
+  else
+    echo "    ERROR: authz tests failed (-run ${RUN_FILTER})" >&2
+    go test ./internal/filestore/app/ -count=1 -run "${RUN_FILTER}" >&2 || true
+    FAIL=1
+  fi
+fi
 
 echo "==> FS-06: tenant lifecycle boundary file_object"
 if ! grep -q 'file_object' docs/tenant-data-lifecycle.md; then
@@ -160,6 +180,28 @@ if [[ -n "${ADR_FILE}" ]] && grep -qiE 'Accepted' "${ADR_FILE}"; then
   echo "    OK: ADR-0020 Accepted (${ADR_FILE})"
 else
   echo "    ERROR: ADR-0020 must be Accepted" >&2
+  FAIL=1
+fi
+
+echo "==> FS-09: file_upload_ticket DDL includes file_id (FS-R01)"
+TICKET_DDL_OK=0
+if grep -A40 'CREATE TABLE IF NOT EXISTS file_upload_ticket' migrations/000044_create_filestore.up.sql \
+  | grep -qE '[[:space:]]file_id[[:space:]]'; then
+  TICKET_DDL_OK=1
+fi
+if [[ ${TICKET_DDL_OK} -eq 1 ]] && grep -q 'file_id' internal/filestore/infrastructure/persistence/ticket.go; then
+  echo "    OK: ticket DDL and persistence include file_id"
+else
+  echo "    ERROR: file_upload_ticket must declare file_id and persistence must read/write it" >&2
+  FAIL=1
+fi
+
+echo "==> FS-10: filestoreruntime auto-injects QuotaEnforcer (FS-R02)"
+if grep -q 'resolveQuotaPort' cmd/internal/filestoreruntime/runtime.go \
+  && grep -q 'NewQuotaEnforcer' cmd/internal/filestoreruntime/runtime.go; then
+  echo "    OK: resolveQuotaPort + NewQuotaEnforcer present"
+else
+  echo "    ERROR: filestoreruntime must auto-wire storage quota via resolveQuotaPort/NewQuotaEnforcer" >&2
   FAIL=1
 fi
 
