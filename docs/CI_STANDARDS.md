@@ -166,7 +166,7 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | **job 执行位置** | 独立 VM，`127.0.0.1` 即宿主 | **job 本身跑在容器里**（`runner-images:ubuntu-latest`），`127.0.0.1` 是 job 容器自身 | `run-integration-tests.sh` 检测到容器内（`/.dockerenv` 或 PID 1 cgroup）时，把 compose 网络接到 job 容器，改用服务名（`mysql:3306`）寻址；宿主模式仍走 `127.0.0.1` |
 | Docker 宿主 | 每 job 独立 | **多 job 共用宿主 docker** | `run-integration-tests.sh` 在 `CI` 下用唯一 project name（`-p`）+ 随机空闲端口（探测去重，不钉死固定值） |
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
-| OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
+| OIDC / cosign keyless | 有 Fulcio | 无 | GitHub 走 keyless；其它平台用 `COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY`（RELS-18） |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
 | 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **四个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉、**action 内部还会再 clone 第三方仓库或拉 release 资产**（Trivy / cosign 这类工具型 action） | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3）；工具型 action 一律 `skip-*-setup` + 本地脚本装（见 §3.4.6） |
 
@@ -595,8 +595,10 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |
 | 扫描 | **先构建按 digest 推送（无 tag）→ 扫 → 通过后打标**（§3.4 / REL-D04）：Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败，坏镜像永不获得可引用 tag；含 OS 包与 Go 二进制。构建须 `provenance: false`，否则 digest 随构建漂移 |
 | SBOM | 按推送后的 **digest** 生成 CycloneDX，作为 `sbom-<cmd>` artifact 上传（缺文件即失败）；同一 digest 上以 `cosign attest --type cyclonedx` 附加（RELS-13） |
-| 签名 | `cosign sign`（keyless，`id-token: write`）签 **digest**，不签 tag；cosign 版本经 `COSIGN_VERSION` 钉扎（RELS-13）。仅 GitHub 执行（`github.server_url == 'https://github.com'`）：Gitea 无 OIDC/Fulcio，签名步骤在该平台跳过，SBOM artifact 仍保留。这是 RELS-18 的**显式降级**：该平台产物不被视为已验签，不得据此宣称供应链闭合 |
-| 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」 |
+| 签名 | 签 **digest**，不签 tag；cosign 经 `COSIGN_VERSION` 钉扎（RELS-13）。GitHub：keyless（`id-token: write`）。其它平台：`COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY` 走本地密钥对；未开启时打印降级警告并跳过（RELS-18），不得据此宣称供应链闭合 |
+| 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」。key 模式见 `COSIGN_PUBLIC_KEY` |
+| promote | `release.yml` 的 `promote_image` 用 `cosign copy` 按 digest 复制到生产项目，并断言 `.sig/.att` 随迁（RELS-17）；禁止改成 `crane`/`skopeo` |
+| retention | `sha-*` 可丢弃标签须按 `docs/release/retention.md` 在 registry 后台配保留策略（RELS-19 / REL-D02）；仓库侧无法断言后台配置，只保证「该配什么」有据可查 |
 | 基础镜像 | 后端运行镜像 OS 必须在支持期内（当前 `alpine:3.24` 起） |
 | 并发 | 不取消进行中的发布构建，避免「一半已推送」的不可追溯状态（与 CI-11 的区别在此：发布不适用取消） |
 | 构建上下文 | matrix 每项带 `context` / `dockerfile`：后端为仓库根 + 根 `Dockerfile`，前端为 `frontend/` + `frontend/scripts/deploy/Dockerfile`，`target` 即镜像名 |

@@ -9,13 +9,14 @@
 - [ ] 镜像 tag：________
 - [ ] 镜像由 GitHub `Image` 流水线产出（push main / `v*` tag），非本机手工构建
 - [ ] 镜像是「构建→扫描→打标」顺序产出：未过扫描的 digest 未获得任何 tag（REL-D04）
-- [ ] 生产镜像是**按 digest 复制**自候选，未重新构建（`crane copy`；RELS-17）
+- [ ] 生产镜像是**按 digest 复制**自候选，未重新构建（`promote_image` / `cosign copy`；RELS-17）
 - [ ] 推送目的地符合阶段：PR 未推送、主干只推 `sha-`、tag 推候选（RELS-16）
 - [ ] 镜像 digest：`sha256:________`（已记录）
 - [ ] GitHub Release（`v*` tag）已生成：二进制 bundle、`sbom-<cmd>.cdx.json`、`images.json`、`SHA256SUMS` 齐全（RELS-15）
 - [ ] SBOM：`sbom-<cmd>` artifact 已生成并可下载（CycloneDX），且 attestation 挂在**同一 digest** 上
-- [ ] 验签：`Release` 流水线 `verify` job 通过（keyless 身份 = 本仓库 `image.yml`），无 `continue-on-error`
-- [ ] 目标平台若无 OIDC（如 Gitea）：已确认该环境仅作预发、未据此宣称供应链闭合（RELS-18）
+- [ ] 验签：`Release` 流水线 `verify` job 通过（GitHub=keyless；Gitea=`COSIGN_PUBLIC_KEY`），无 `continue-on-error`
+- [ ] 目标平台若无 OIDC（如 Gitea）：已开启 `COSIGN_KEY_SIGNING` 并配置密钥对，或明确仅预发（RELS-18）
+- [ ] 可丢弃 `sha-*` 标签已按 `docs/release/retention.md` 配保留策略（或确认 REL-D02 仍挂账）
 - [ ] git commit：________
 - [ ] 前端镜像 digest：`web-admin@sha256:________` / `web-biz@sha256:________`（GitHub Release `images.json` 可查）
 

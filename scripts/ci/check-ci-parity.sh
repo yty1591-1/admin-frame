@@ -51,6 +51,7 @@ declare -A DEPLOY=(
   [digests]="无本地等价物：需从 registry 解析镜像 digest"
   [verify]="make check-sbom"
   [staging]="无本地等价物：需要 k8s 集群"
+  [promote_image]="make supply-chain-rehearsal"
   [canary]="无本地等价物：需要 k8s 集群与指标后端"
   [promote]="无本地等价物：需要 k8s 集群"
   [rollback]="无本地等价物：需要 k8s 集群"

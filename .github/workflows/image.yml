@@ -1,4 +1,4 @@
-﻿# 发版镜像流水线（RELEASE_STANDARDS + CI_STANDARDS §3.5）
+# 发版镜像流水线（RELEASE_STANDARDS + CI_STANDARDS §3.5）
 # 变更本文件须同步审查 docs/CI_STANDARDS.md、docs/RELEASE_STANDARDS.md。
 #
 # 触发：push 到 main/master、push v* tag、手动。
@@ -18,7 +18,12 @@
 #   - Gitea 等其它平台：必须设 Repository variable `IMAGE_REGISTRY`，并用
 #     `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` 注入该 registry 的凭据；
 #     未配置时 image job 显式失败并打印修法，避免静默产出半成品。
-# 供应链签名（cosign keyless）依赖 GitHub OIDC（Fulcio），非 GitHub 平台跳过。
+# 供应链签名：
+#   - GitHub：cosign keyless（OIDC → Fulcio → Rekor）
+#   - 其它平台（Gitea 等，RELS-18 / REL-D03）：用仓库 Secret `COSIGN_PRIVATE_KEY`
+#     （+ 可选 `COSIGN_PASSWORD`）走长期密钥对；缺密钥时显式跳过并打印降级原因，
+#     不得用 continue-on-error / || true 伪装成「已签名」。
+#     部署侧用 `COSIGN_PUBLIC_KEY` 调 verify-supply-chain.sh 的 key 模式验签。
 
 name: Image
 
@@ -375,9 +380,10 @@ jobs:
           echo "==> 已打标并校验 digest 一致（${TAGS//$'\n'/, }）"
 
       - name: Install cosign
-        # keyless 签名依赖 GitHub OIDC → Fulcio。Gitea 等平台没有该身份源，
-        # 强行执行只会拿到空证书；显式跳过并保留 SBOM artifact 作为追溯凭据。
-        if: github.server_url == 'https://github.com'
+        # GitHub 走 keyless；其它平台走本地密钥对（有 COSIGN_PRIVATE_KEY 才装）。
+        # 用 vars 开关而不是 secrets 做 if：secrets 在表达式里判空行为因平台而异，
+        # 且会把「未配置密钥」伪装成「条件不匹配、步骤被跳过、看起来像成功」。
+        if: github.server_url == 'https://github.com' || vars.COSIGN_KEY_SIGNING == 'true'
         uses: sigstore/cosign-installer@v3.9.1
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
@@ -392,7 +398,7 @@ jobs:
           # RELS-13：签的是 digest，不是 tag——签 tag 等于什么都没签（tag 可变）。
           cosign sign --yes "${IMAGE}@${DIGEST}"
 
-      - name: Attest SBOM (CycloneDX)
+      - name: Attest SBOM (CycloneDX, keyless)
         if: github.server_url == 'https://github.com'
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
@@ -402,6 +408,59 @@ jobs:
           set -euo pipefail
           # attestation 挂到 digest 上（OCI referrer），发布侧用 verify-attestation 取回。
           cosign attest --yes --type cyclonedx --predicate "${SBOM}" "${IMAGE}@${DIGEST}"
+
+      - name: Sign image digest (local key, non-OIDC)
+        # RELS-18 / REL-D03：无 Fulcio 的平台用长期密钥对。缺密钥时失败而不是跳过——
+        # 既然开了 COSIGN_KEY_SIGNING=true，就表示「本平台要签」，静默跳过等于假签名。
+        # --tlog-upload=false：国内网络常到不了 Rekor；部署侧用 key 模式 + ignore-tlog。
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING == 'true'
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+            echo "::error::COSIGN_KEY_SIGNING=true 但未配置 Secret COSIGN_PRIVATE_KEY（RELS-18）"
+            exit 1
+          fi
+          # 私钥只落盘到 runner 临时目录，step 结束由 runner 清理；禁止 echo 到日志。
+          key="$(mktemp)"
+          trap 'rm -f "${key}"' EXIT
+          printf '%s' "${COSIGN_PRIVATE_KEY}" > "${key}"
+          chmod 600 "${key}"
+          cosign sign --yes --key "${key}" --tlog-upload=false "${IMAGE}@${DIGEST}"
+
+      - name: Attest SBOM (CycloneDX, local key)
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING == 'true'
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          SBOM: sbom-${{ matrix.cmd }}.cdx.json
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+            echo "::error::COSIGN_KEY_SIGNING=true 但未配置 Secret COSIGN_PRIVATE_KEY（RELS-18）"
+            exit 1
+          fi
+          key="$(mktemp)"
+          trap 'rm -f "${key}"' EXIT
+          printf '%s' "${COSIGN_PRIVATE_KEY}" > "${key}"
+          chmod 600 "${key}"
+          cosign attest --yes --key "${key}" --tlog-upload=false \
+            --type cyclonedx --predicate "${SBOM}" "${IMAGE}@${DIGEST}"
+
+      - name: Acknowledge unsigned on non-OIDC without key mode
+        # 未开启 COSIGN_KEY_SIGNING 时，非 GitHub 平台明确承认「本构建未签名」。
+        # 这不是成功，是降级留痕——禁止据此宣称满足 RELS-13/14。
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING != 'true'
+        run: |
+          echo "::warning::本平台无 OIDC，且未开启 COSIGN_KEY_SIGNING；镜像未签名（RELS-18 / REL-D03）"
+          echo "开启方式：Repository variable COSIGN_KEY_SIGNING=true + Secret COSIGN_PRIVATE_KEY"
+          echo "部署侧验签：COSIGN_PUBLIC_KEY=<公钥路径> bash scripts/ci/verify-supply-chain.sh <image>@<digest>"
 
   # RELS-15：只读镜像的人也能核对一次发版——bundle 可直接运行，images.json 给出
   # 镜像→digest 的对应关系，SBOM 与 SHA256SUMS 让制品在本地可校验。

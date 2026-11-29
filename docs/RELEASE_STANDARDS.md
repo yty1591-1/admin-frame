@@ -5,7 +5,7 @@
 > **适用范围**：本仓库镜像构建、版本暴露、生产发布与回滚  
 > **关联**：架构 §十八；迁移顺序见 `DATA_STANDARDS.md`；探针见 `OBSERVABILITY_STANDARDS.md`  
 > **执行方式**：`check-release.sh` + 发布 Checklist + Review  
-> **最后更新**：2026-11-29（REL-D04 关闭：镜像改为「构建按 digest 推送（无 tag）→ 扫描 → 通过后打标 → 签名」，坏镜像永不获得可引用 tag；实测 `provenance: false` 是 digest 稳定的必要条件，默认 provenance 会让相同输入得到不同 digest。RELS-16～19：推送时机与目的地按阶段约束、生产按 digest promote 不重建、无 OIDC 平台的验签降级须显式登记、可丢弃产物配 retention；新增 §3.1～§3.4 与 §9.1 挂账。前次 2026-11-07：RELS-15 `v*` tag 产出 GitHub Release 资产）  
+> **最后更新**：2026-11-29（REL-D01/D03 关闭：`promote_image` 用 `cosign copy` 按 digest 复制并断言 `.sig/.att` 随迁；`verify-supply-chain.sh` 支持 key 模式；`image.yml` 在非 OIDC 平台可按 `COSIGN_KEY_SIGNING` 用本地密钥对签名。实测 `crane copy` 会丢签名，故 RELS-17 改为强制 `cosign copy`。REL-D02 仍挂账（retention 配置表已落 `docs/release/retention.md`，后台尚未执行）。前次同日：REL-D04 关闭）  
 > **变更方式**：修改本规范须同步更新 `Dockerfile`、`scripts/ci/check-release.sh`、`docs/release/` 与架构 §十八，经架构 Owner Review
 
 ---
@@ -38,7 +38,7 @@
 | RELS-14 | 部署前必须验签：签名身份须为**本仓库 `image.yml` 的 keyless 身份**、issuer 为 GitHub Actions，且同一 digest 上有 CycloneDX SBOM attestation；任一不满足即中止发布，不得 `continue-on-error` 或 `\|\| true` | `verify-supply-chain.sh` + `release.yml` + `check-sbom.sh`（SB-07/08/09/10） |
 | RELS-15 | `v*` tag 必须产出 **GitHub Release**，资产固定为：二进制 bundle（`admin-frame-<version>-linux-<arch>.tar.gz`，amd64/arm64）、各 cmd 的 CycloneDX SBOM、`images.json`（镜像→digest）、`SHA256SUMS`；任一缺失视同发版失败 | `image.yml` + `check-release.sh` |
 | RELS-16 | **推送目的地由流水线阶段决定**：PR / fork 构建**一律不推**任何可被部署引用的仓库；主干 push 只推可丢弃的 `sha-<short>`；`v*` tag 只推候选（`<semver>`）；生产只接受按 digest promote 的镜像（RELS-17）。禁止用「同一仓库 + 标签前缀」区分环境 | `check-release.sh`（无 `pull_request` 触发）+ Review |
-| RELS-17 | **生产不重新构建**：候选到生产必须按**同一 digest** 复制（`crane copy` / `skopeo copy`），不得重新 `docker build`。重新构建会让「被扫描的」「被签名的」「被测的」「被上线的」变成四个不同对象，供应链保证全部失效 | Review（挂账 REL-D01） |
+| RELS-17 | **生产不重新构建**：候选到生产必须按**同一 digest** 用 `cosign copy` 复制（连带 `.sig/.att`），不得重新 `docker build`，也不得用只搬镜像的 `crane`/`skopeo`（实测 digest 一致但验签报 `no signatures found`）。重新构建会让「被扫描的」「被签名的」「被测的」「被上线的」变成四个不同对象 | `check-release.sh` + `promote-image.sh` + `release.yml` `promote_image` |
 | RELS-18 | **无 OIDC 平台的验签降级必须显式**：签名/attestation 步骤须带平台 `if:` 条件，而不是让 cosign 在无 Fulcio 的环境里失败或被静默跳过；降级范围须在 §9 登记（仅作预发，或改用本地密钥对）。禁止用 `continue-on-error` / `\|\| true` 让验签「看起来通过」 | `check-sbom.sh`（SB-07/08/09）+ `check-release.sh`（签名步骤显式平台条件）+ Review |
 | RELS-19 | **可丢弃产物必须有保留期**：`sha-<short>` 类标签在 registry 侧配 retention（建议 7～14 天）自动清理；`<semver>` 长期保留。禁止「只推不删」——registry 不是备份盘，无限累积会同时放大存储成本与误引用风险 | Review + registry retention policy |
 
@@ -93,8 +93,9 @@
 标准动作是按 digest 复制：
 
 ```bash
-# 同一 digest 换仓库，不碰构建产物（RELS-17）
-crane copy \
+# 同一 digest 换仓库，并连带 .sig/.att（RELS-17）
+# 禁止改成 crane/skopeo：它们只搬镜像 manifest，目标仓库验签会失败。
+bash scripts/ci/promote-image.sh \
   <registry>/admin-frame-candidate/admin-api@sha256:<digest> \
   <registry>/admin-frame-prod/admin-api:1.4.2
 ```
@@ -325,18 +326,28 @@ make ci
    `<registry>/<owner>/<cmd>` 单路径，但必须满足：`pull_request` 不触发推送（RELS-16）、
    生产按 digest 部署（RELS-04）、`sha-` 标签配 retention（RELS-19）。
    迁移到按环境分 project 后本例外自动失效。
-5. **无 OIDC 平台不签名（RELS-18 降级）**：Gitea 等平台允许跳过签名与 attestation，
-   条件是：降级范围明确（仅预发，不作为生产供应链证据）、文档留痕（本节 + `release/supply-chain.md`）、
-   且不得据此宣称镜像已满足 RELS-13 / RELS-14。
+5. **无 OIDC 平台用本地密钥对（RELS-18）**：Gitea 等平台开启 Repository variable
+   `COSIGN_KEY_SIGNING=true`，并配置 Secret `COSIGN_PRIVATE_KEY`（可选 `COSIGN_PASSWORD`）；
+   部署侧用 `COSIGN_PUBLIC_KEY` 调 `verify-supply-chain.sh`。key 模式没有透明日志与
+   OIDC 身份绑定，脚本会打印 WARNING；未开启密钥模式时步骤打印降级警告并跳过签名，
+   不得据此宣称满足 RELS-13 / RELS-14。
 
 ### 9.1 挂账（随真实落地关闭）
 
 | ID | 事项 | 关闭判据 |
 |---|---|---|
-| REL-D01 | 候选 → 生产的按 digest promote（RELS-17）尚未进流水线，目前靠 tag 重新 push | `image.yml` 或独立 promote job 用 `crane copy` 按 digest 复制，并有门禁断言「生产镜像 digest 来自候选 manifest 列表」 |
-| REL-D02 | 尚无 registry 侧 retention policy（RELS-19），`sha-` 标签持续累积 | Harbor / GHCR 后台配置保留期并截图留档；`docs/CI_STANDARDS.md` §3.5 补一行说明 |
-| REL-D03 | Gitea 平台无签名（RELS-18），部署侧无法验签 | 二选一：接入本地密钥对（公钥分发到部署侧 + `verify-supply-chain.sh` 支持 key 模式），或明确写入「Gitea 仅预发、生产只认 GitHub 产物」 |
+| REL-D02 | registry 侧 retention policy（RELS-19）尚未在后台执行，`sha-` 标签仍会累积 | 按 `docs/release/retention.md` 在 Harbor/GHCR 配置并跑 dry-run 验收；截图或输出留档 |
 
+> **REL-D01 已关闭（2026-11-29）**：`release.yml` 新增 `promote_image` job，
+> 调用 `scripts/ci/promote-image.sh`（内部 `cosign copy`），复制后断言目标 digest
+> 与源一致且 `.sig`/`.att` 存在。`check-release.sh` 断言执行语句是 cosign 而非
+> crane/skopeo（变异测试：改成 crane 能拦）。`supply-chain-rehearsal.sh` 第 8 节
+> 覆盖正向 promote + crane 丢签名反证。
+>
+> **REL-D03 已关闭（2026-11-29）**：`verify-supply-chain.sh` 支持 `COSIGN_PUBLIC_KEY`
+> key 模式（与 OIDC 身份互斥、打印降级 WARNING）；`image.yml` 在非 GitHub 平台按
+> `COSIGN_KEY_SIGNING` 用本地密钥签名/attest。运维侧仍须配置密钥对才能真正产出签名。
+>
 > **REL-D04 已关闭（2026-11-29）**：改为「构建按 digest 推送（无 tag）→ 扫描 → 通过后打标 → 签名」，
 > 细节见 §3.4。关闭判据达成：`check-release.sh` 断言 `push-by-digest=true` 存在、`imagetools create`
 > 晚于 `Trivy scan`、`provenance: false` 存在；`check-sbom.sh` 追加「sign 晚于 scan」断言。
@@ -366,11 +377,13 @@ make ci
 |-------------|------|
 | `Dockerfile` | 多 stage；版本 ARG；HEALTHCHECK；`BUILDPLATFORM` 交叉编译 |
 | `.github/workflows/image.yml` | 发版镜像：多架构构建 + 推送 + Trivy 扫描 + CycloneDX SBOM + cosign keyless 签名/attestation |
-| `.github/workflows/release.yml` | 发布：迁移门禁 → **验签** → staging → 金丝雀 → 放量 → 回滚 |
-| `scripts/ci/verify-supply-chain.sh` | RELS-14：部署前验签 + SBOM attestation 内容校验（fail closed） |
+| `.github/workflows/release.yml` | 发布：迁移门禁 → **验签** → staging → **promote_image** → 金丝雀 → 放量 → 回滚 |
+| `scripts/ci/promote-image.sh` | RELS-17：`cosign copy` + 断言目标 digest/`.sig`/`.att` |
+| `scripts/ci/verify-supply-chain.sh` | RELS-14/18：部署前验签（keyless 或 key）+ SBOM attestation 内容校验 |
 | `scripts/ci/check-sbom.sh` | RELS-13/14 静态门禁（SB-01～SB-11） |
-| `scripts/ci/supply-chain-rehearsal.sh` | 本地等价演练（registry + 密钥对，不含 OIDC） |
+| `scripts/ci/supply-chain-rehearsal.sh` | 本地等价演练（含 promote 与 key 模式，不含 OIDC） |
 | `docs/release/supply-chain.md` | 威胁模型、验证边界与挂账 |
+| `docs/release/retention.md` | RELS-19：Harbor/GHCR 保留策略配置表与验收 |
 | `internal/platform/endpoints.go` | `/version` |
 | `docs/release/CHECKLIST.md` | 发版核对 |
 | `scripts/ci/check-release.sh` | RELS-01/02/03 |

@@ -246,6 +246,64 @@ jobs:
           done
           bash scripts/ci/verify-supply-chain.sh "${refs[@]}"
 
+  promote_image:
+    name: promote image (candidate -> prod, by digest)
+    # 必须在 staging 通过之后：promote 是「把已证明可用的候选变成生产产物」，
+    # 排在 staging 之前等于把没测过的镜像先推进生产仓库。
+    needs: [plan, preflight, digests, verify, staging]
+    if: needs.plan.outputs.dry_run != 'true' && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3.9.1
+        with:
+          cosign-release: v2.4.1
+
+      - name: Promote verified digest (no rebuild)
+        # RELS-17 / REL-D01：候选 → 生产按**同一 digest** 复制，绝不重新 build。
+        # 重新构建会让「被扫描的」「被签名的」「被测的」「被上线的」变成四个不同对象。
+        #
+        # 必须用 cosign copy：它连带同 digest 的 .sig/.att（cosign 把它们存成
+        # sha256-<hex>.sig / .att 这样的独立 tag，不在镜像 manifest 里）。
+        # 2026-11-29 实测：crane copy 能让 digest 一致，但目标仓库验签报
+        # "no signatures found" —— 症状像镜像被篡改，实际是复制方式选错。
+        # promote-image.sh 会核对目标仓库的 .sig/.att 是否存在，防止这个坑。
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          # 生产项目名与候选分开（RELS-16 环境隔离：不同 repository，不是同仓库不同 tag 前缀）。
+          PROD_NAMESPACE: ${{ vars.PROD_IMAGE_NAMESPACE || 'prod' }}
+          D_ADMIN: ${{ needs.digests.outputs.admin }}
+          D_BIZ: ${{ needs.digests.outputs.biz }}
+          D_C: ${{ needs.digests.outputs.c }}
+          D_WORKER: ${{ needs.digests.outputs.worker }}
+          D_MIGRATE: ${{ needs.digests.outputs.migrate }}
+        run: |
+          set -euo pipefail
+          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          for pair in "admin-api:${D_ADMIN}" "biz-api:${D_BIZ}" "c-api:${D_C}" \
+            "worker:${D_WORKER}" "migrate:${D_MIGRATE}"; do
+            cmd="${pair%%:*}"
+            digest="${pair##*:}"
+            if ! printf '%s' "${digest}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+              echo "::error::${cmd} 的 digest 非法：'${digest}'，拒绝 promote（RELS-17）"
+              exit 1
+            fi
+            src="${REGISTRY}/${IMAGE_NAMESPACE}/${cmd}@${digest}"
+            dst="${REGISTRY}/${owner}/${PROD_NAMESPACE}/${cmd}:${VERSION}"
+            bash scripts/ci/promote-image.sh "${src}" "${dst}"
+          done
+
   staging:
     name: staging deploy
     needs: [plan, preflight, digests, verify]
@@ -325,7 +383,9 @@ jobs:
 
   canary:
     name: canary (${{ needs.plan.outputs.service }})
-    needs: [plan, digests, staging]
+    # promote-image 在 staging 之后已把同一 digest 推到生产项目；
+    # canary 从这里起读到的就是「被测过的那个 digest」，不是另外构建的镜像（RELS-17）。
+    needs: [plan, digests, staging, promote_image]
     if: needs.plan.outputs.dry_run != 'true' && vars.RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -490,9 +550,11 @@ jobs:
 
   rollback:
     name: rollback
-    needs: [plan, canary, promote]
+    needs: [plan, canary, promote, promote_image]
     # 任一发布阶段失败即兜底：卸载金丝雀 + 确认生产处于上一良好 revision。
-    if: always() && needs.plan.outputs.dry_run != 'true' && (needs.canary.result == 'failure' || needs.promote.result == 'failure')
+    # promote-image 失败也要回滚：镜像没进生产项目说明发布链路已断，
+    # 此时金丝雀若已起，它引用的对象在生产项目里不存在，必须一并清理。
+    if: always() && needs.plan.outputs.dry_run != 'true' && (needs.canary.result == 'failure' || needs.promote.result == 'failure' || needs.promote_image.result == 'failure')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
