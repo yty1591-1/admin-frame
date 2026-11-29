@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -16,6 +17,7 @@ import (
 	appconfig "github.com/admin-frame/admin-frame/cmd/internal/appconfig"
 	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
+	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
 )
 
@@ -202,6 +204,91 @@ func TestRequireTunnelEnabled(t *testing.T) {
 				t.Fatalf("err = %v, want tunnel.enabled hint", err)
 			}
 		})
+	}
+}
+
+// TestRunWithAppCancelsCleanly 覆盖装配成功后的完整生命周期：探针就绪、取消退出。
+func TestRunWithAppCancelsCleanly(t *testing.T) {
+	restore := stubTunnelSecrets(t)
+	defer restore()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve probe port: %v", err)
+	}
+	probe := ln.Addr().String()
+	_ = ln.Close()
+
+	boot := &configboot.Result{Values: baseValues(), Env: "dev"}
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+		return buildValues(boot)
+	})
+	if err != nil {
+		t.Fatalf("LoadFromValues: %v", err)
+	}
+	appCfg.Addr = probe
+	appCfg.RobotGateway.Tunnel.ListenAddr = "127.0.0.1:0"
+	appCfg.ShutdownTimeout = time.Second
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- runWithApp(ctx, cancel, boot, appCfg) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("probe never became ready")
+		}
+		resp, getErr := http.Get("http://" + probe + "/readyz")
+		if getErr == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusNoContent {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("runWithApp: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("runWithApp did not return after cancel")
+	}
+}
+
+func TestRunWithAppRejectsNilConfig(t *testing.T) {
+	if err := runWithApp(context.Background(), nil, nil, nil); err == nil {
+		t.Fatal("expected error for nil app config")
+	}
+}
+
+func TestRefreshTunnelSessionMetricsTicks(t *testing.T) {
+	met, err := pkgmetrics.New(pkgmetrics.Options{Service: serviceName, Channel: processChannel, Env: "dev"})
+	if err != nil {
+		t.Fatalf("metrics: %v", err)
+	}
+	tunnelMet, err := rgobs.RegisterTunnel(met, nil)
+	if err != nil {
+		t.Fatalf("RegisterTunnel: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		refreshTunnelSessionMetrics(ctx, tunnelMet)
+		close(done)
+	}()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("refresh with metrics did not exit")
 	}
 }
 
