@@ -2,7 +2,7 @@
 
 > **定位**：L2 开发手册（如何在本机拉起依赖与五进程）。  
 > **关联**：[CONFIG_STANDARDS.md](./CONFIG_STANDARDS.md)、[ADR-0016](./adr/0016-config-service-pull-model.md)、[runbooks/config-center.md](./runbooks/config-center.md)、[migration-guide.md](./migration-guide.md)。  
-> **最后更新**：2026-11-17
+> **最后更新**：2026-11-29（补文件中心本地存储说明，FS-R05）
 
 ## 1. 进程与端口
 
@@ -115,6 +115,13 @@ curl -s -X POST http://127.0.0.1:8081/admin/v1/auth/login \
 | `ADMIN_FRAME_NOTIFICATION_BLACKLIST_SALT` | worker 通知黑名单盐（装配期） |
 
 禁止在 `.env` 中放 JWT 明文或业务配置覆盖（CFG-04）。
+
+### 4.1 文件中心（filestore）本地注意
+
+默认 `filestore.enabled=false`，路由不注册。若要本地联调直传：
+
+- `storage.driver=local` / `memory` **不支持** POST Policy 表单直传；大文件须改用 MinIO（或其它支持 `PostPolicySigner` 的驱动），或把 `filestore.single_put_max_bytes=0` 强制走分片预签名。
+- 详见 [filestore.md](./filestore.md) §4.5、[filestore-remediation-plan.md](./filestore-remediation-plan.md)。
 
 ## 5. Windows 注意
 

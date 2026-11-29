@@ -2,7 +2,7 @@
 
 > **状态**：M1 骨架已落地（`feat/filestore`）；生产闭环完善见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)（FS-R01～FS-R08）
 > **关联**：[ADR-0020](./adr/0020-filestore-domain-and-direct-upload.md)（本域的架构决策）、[filestore-remediation-plan.md](./filestore-remediation-plan.md)（完善执行计划）、[storage-s3-oss.md](./storage-s3-oss.md)（基础设施层：多云驱动选型）、[tenant-data-lifecycle.md](./tenant-data-lifecycle.md)（D-05 硬删除边界）、[data-inventory.md](./data-inventory.md)（PII 分类分级）、[API_STANDARDS.md](./API_STANDARDS.md)、[SECURITY_STANDARDS.md](./SECURITY_STANDARDS.md)、[AUDIT_STANDARDS.md](./AUDIT_STANDARDS.md)
-> **最后更新**：2026-11-29（建档 remediation；文首状态与实现对齐）
+> **最后更新**：2026-11-29（FS-R05：口径统一；R01～R04 已关闭）
 > **变更方式**：领域模型、状态机、键规范、权限码、审计动作、配置键或对外契约变更，须同步 `pkg/storage` 契约说明、迁移、`docs/audit/EVENTS.md`、`docs/iam/PERMISSIONS.md` 与本文，经安全 Review 后合入
 > **目标读者**：后端 / 前端上传组件 / 平台装配 / 安全 Review / SRE
 
@@ -158,7 +158,7 @@ internal/filestore/
 | `expired` | ❌ | ❌ | ❌ | 票据超时，对象尽力删除 |
 | `purged` | ❌ | ❌ | ❌ | 物理已删，仅保留审计痕迹 |
 
-**`quarantined` 对外不可见（决议 3）**：`Get` / `List` / `url` 三个端点对 `quarantined` 与 `rejected` 一律返回 `40400`，与「不存在」「不属于你」共用同一响应，不泄漏文件存在性与扫描状态。唯一例外是 A 端 `GET /admin/v1/filestore/usage`：可返回该状态的**数量**统计，但不含任何 `file_id` / `filename`。理由：`quarantined` 是内部安全处理中的中间态，对外暴露会让客户端据此探测审核策略与扫描延迟。
+**`quarantined` 对外不可见（决议 3）**：`Get` / `List` / `url` 三个端点对 `quarantined` 与 `rejected` 一律返回 `40400`，与「不存在」「不属于你」共用同一响应，不泄漏文件存在性与扫描状态。唯一例外是 A 端 `GET /admin/v1/files/storage/usage`：可返回该状态的**数量**统计，但不含任何 `file_id` / `filename`。理由：`quarantined` 是内部安全处理中的中间态，对外暴露会让客户端据此探测审核策略与扫描延迟。
 
 **迁移规则**（domain 层强制，非法迁移返回 `ErrConflict`）：`pending→active|expired`、`active→deleted|quarantined`、`quarantined→active|rejected`、`deleted→active|purged`。终态 `rejected` / `expired` / `purged` 不可再迁移。
 
@@ -530,7 +530,7 @@ COMMIT;
 
 | 键 | 类型 | 默认 | 可热更 | 说明 |
 |---|---|---|---|---|
-| `filestore.enabled` | bool | `false` | 否 | 未启用时 `filestore` 路由返回 503 |
+| `filestore.enabled` | bool | `false` | 否 | 未启用时不注册 `files` 路由（404，不是 503） |
 | `filestore.bucket` | string | `""`（用 `default`） | 否 | 命名桶名，须存在于 `storage.buckets` |
 | `filestore.max_file_bytes` | int | `1073741824` | 是 | 全局单文件硬上限（1 GiB，决议 1） |
 | `filestore.single_put_max_bytes` | int | `16777216` | 是 | 单次 POST Policy 上限（16 MiB）；超过走分片 |
@@ -786,6 +786,7 @@ func (b *Boundary) Purge(ctx context.Context, tenantID string, batchSize int) (i
 | **M1a 契约扩展** | `pkg/storage` 增 `PostPolicySigner` / `PartPresigner` / `PartLister` / `Copier` / `ListOptions.Delimiter`；s3·minio·obs 用 SDK、oss·cos 自建签名；`storagetest` 增 POLICY-01～06 契约用例 | `go build ./...`；`storagetest` 全驱动通过；四家驱动签名单测独立重算 HMAC 比对一致；MinIO 真实签名表单可直传 20 MiB |
 | **M1b 私有直传闭环** | 三表迁移、domain + app + infrastructure + transport、六端点（含 `abort`）、审计、指标、`check-filestore.sh` | `make openapi`、`make ci`、domain ≥70%、越权用例点名通过、MinIO 往返 |
 | **M1c 分片直传** | 分片票据 `mode=multipart` 全链路：`CreateMultipart` → 逐片签名 → `complete` 合并 → `Stat` 复核；`abort` 与 sweep 清理 | 1 GiB 文件经 MinIO 直传成功；超 1 GiB 在传输前被 Policy 拒绝；中断分片 24h 后被清理 |
+| **M1 偿还（FS-R）** | 见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)：R01 file_id 落库、R02 配额注入、R03 指标挂钩、R04 分片硬校验（**已关闭**）；R05～R08 文档/门禁/集成/运维 | 以 remediation 进度表与对应提交为准 |
 | **M2 多桶与临时桶** | `Copier` 落地临时桶转正、多桶策略、`ListOptions.Delimiter` 目录浏览 | 跨桶复制用例；`make vuln` / `check-license` 无新增风险 |
 | **M3 治理** | 配额三步全链路、回收站、sweep 四任务、租户 Boundary、`usage` 端点 | 配额超限 42900 用例；租户处置后桶内归零（集成断言）；`check-tenant` 通过 |
 | **M4 内容安全** | 魔数校验、ClamAV / 云审核接入、`quarantined` 全链路 | EICAR 样本被拒且**对外 40400**；`file.scan_result` 审计 |

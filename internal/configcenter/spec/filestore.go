@@ -24,7 +24,7 @@ func filestoreKeySpecs() []domain.KeySpec {
 	keys := namespaceSpecs{namespace: NamespaceFilestore, owner: "team-platform"}
 	return []domain.KeySpec{
 		// 启停与桶选择：启动期读取。
-		keys.boolean("filestore.enabled", false, "是否启用文件中心；未启用时 files 路由返回 503"),
+		keys.boolean("filestore.enabled", false, "是否启用文件中心；未启用时不注册 files 路由（404）"),
 		keys.str("filestore.bucket", "", "命名桶名；空表示用 default，须存在于 storage.buckets"),
 
 		// 大小与分片：热更。
