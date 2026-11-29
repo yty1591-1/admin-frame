@@ -10,8 +10,16 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	"github.com/admin-frame/admin-frame/internal/platform"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	robotgatewayconfig "github.com/admin-frame/admin-frame/internal/robotgateway/config"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
+)
+
+// 密钥解析入口可在测试中替换，避免单测依赖真实 config-api 与挂载证书。
+var (
+	newSecretClient   = secretruntime.NewFromEnv
+	resolveClientCA   = secretruntime.ResolveRobotGatewayClientCA
+	resolveServerCert = secretruntime.ResolveRobotTunnelServerCertificateFromEnv
 )
 
 // tunnelReady 记录隧道 listener 是否已建立且 accept 循环仍在运行。
@@ -31,6 +39,7 @@ func (t *tunnelReady) Ready() bool {
 // tunnelHandle 是已绑定、待 Serve 的隧道句柄。
 type tunnelHandle struct {
 	Server   *tunnel.Server
+	Sessions *app.TunnelSessionRegistry
 	Listener net.Listener
 	Addr     string
 	Ready    *tunnelReady
@@ -48,16 +57,15 @@ func assembleTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config) (*tunnel
 		return nil, err
 	}
 
-	secretClient, err := secretruntime.NewFromEnv()
+	secretClient, err := newSecretClient()
 	if err != nil {
 		return nil, fmt.Errorf("%s: secretclient: %w", serviceName, err)
 	}
-	clientCA, err := secretruntime.ResolveRobotGatewayClientCA(
-		context.Background(), deps.Config.Env, secretClient)
+	clientCA, err := resolveClientCA(context.Background(), deps.Config.Env, secretClient)
 	if err != nil {
 		return nil, fmt.Errorf("%s: client CA: %w", serviceName, err)
 	}
-	serverCert, err := secretruntime.ResolveRobotTunnelServerCertificateFromEnv()
+	serverCert, err := resolveServerCert()
 	if err != nil {
 		return nil, fmt.Errorf("%s: server cert: %w", serviceName, err)
 	}
@@ -82,6 +90,7 @@ func assembleTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config) (*tunnel
 	ready.Set(true)
 	return &tunnelHandle{
 		Server:   gatewayRT.Tunnel,
+		Sessions: gatewayRT.Sessions,
 		Listener: listener,
 		Addr:     listener.Addr().String(),
 		Ready:    ready,

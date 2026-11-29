@@ -28,6 +28,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	platformobservability "github.com/admin-frame/admin-frame/internal/platform/observability"
+	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
 	"github.com/admin-frame/admin-frame/pkg/db"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
 )
@@ -59,11 +60,7 @@ func main() {
 	}
 }
 
-// run 装配进程依赖并阻塞在隧道 accept 循环，直到收到退出信号。
-//
-// 与 cmd/worker 同构：不走 platform.Run（那套会强制挂载业务 HTTP 入口、
-// 鉴权中间件、限流与幂等），改为自建轻量探针监听。区别在于本进程的
-// 就绪判据是隧道 listener 是否已建立（RT-02 接入），而不只是 DB 可达。
+// run 装载配置后进入 runWithApp；拆分是为了让生命周期可在单测中取消退出。
 func run() error {
 	ctx := context.Background()
 	boot, err := configboot.Load(ctx)
@@ -83,11 +80,28 @@ func run() error {
 	if err := requireTunnelEnabled(appCfg); err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return runWithApp(ctx, stop, boot, appCfg)
+}
+
+// runWithApp 装配依赖并阻塞在隧道 accept 循环，直到 ctx 取消。
+//
+// 与 cmd/worker 同构：不走 platform.Run（那套会强制挂载业务 HTTP 入口、
+// 鉴权中间件、限流与幂等），改为自建轻量探针监听。区别在于本进程的
+// 就绪判据是隧道 listener 是否已建立（RT-02 接入），而不只是 DB 可达。
+func runWithApp(
+	ctx context.Context,
+	stop context.CancelFunc,
+	boot *configboot.Result,
+	appCfg *appconfig.Config,
+) error {
+	if appCfg == nil {
+		return fmt.Errorf("%s: app config required", serviceName)
+	}
 	cfg := &appCfg.Config
 
 	logger, logLevel := platformobservability.NewLoggerWithLevel(cfg)
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	// 隧道进程不做令牌签发，故不初始化签名私钥，也不 import security / IAM。
 	// db.driver=memory 时 OpenDatabase 返回 nil（本地 / 单测形态），
@@ -129,6 +143,14 @@ func run() error {
 	}
 	defer func() { _ = handle.Listener.Close() }()
 
+	tunnelMet, err := rgobs.RegisterTunnel(met, handle.Sessions)
+	if err != nil {
+		return fmt.Errorf("tunnel metrics: %w", err)
+	}
+	tunnelMet.SetListening(true)
+	tunnelMet.RefreshSessions()
+	go refreshTunnelSessionMetrics(ctx, tunnelMet)
+
 	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready)
 	defer stopHTTP()
 
@@ -136,13 +158,17 @@ func run() error {
 	go func() {
 		deps.Logger.Info("robotgateway tunnel listening", "addr", handle.Addr)
 		serveErr := serveTunnel(ctx, handle)
+		tunnelMet.SetListening(false)
+		tunnelMet.RefreshSessions()
 		if serveErr != nil {
 			deps.Logger.Error("robotgateway tunnel stopped", "addr", handle.Addr, "error", serveErr)
 		}
 		serveErrCh <- serveErr
 		// accept 异常退出时主动取消进程 ctx，让探针立即 not-ready 并由
 		// 部署侧重启；信号退出时 stop 已由 defer 调用，这里再调一次幂等。
-		stop()
+		if stop != nil {
+			stop()
+		}
 	}()
 
 	deps.Logger.Info("robot-tunnel started",
@@ -203,6 +229,23 @@ func requireTunnelEnabled(cfg *appconfig.Config) error {
 	}
 	return fmt.Errorf("%s: robotgateway.tunnel.enabled must be true; "+
 		"this process only hosts the device mTLS tunnel", serviceName)
+}
+
+// refreshTunnelSessionMetrics 周期刷新在线会话数，直到 ctx 取消。
+func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMetrics) {
+	if tunnelMet == nil {
+		return
+	}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			tunnelMet.RefreshSessions()
+		}
+	}
 }
 
 // startProbeHTTP 启动探针与指标端点，返回幂等的优雅关闭函数。
