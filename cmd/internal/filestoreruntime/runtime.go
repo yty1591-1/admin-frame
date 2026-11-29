@@ -22,6 +22,9 @@ import (
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
+	tenantapp "github.com/admin-frame/admin-frame/internal/tenant/app"
+	tenantdomain "github.com/admin-frame/admin-frame/internal/tenant/domain"
+	tenantpersistence "github.com/admin-frame/admin-frame/internal/tenant/infrastructure/persistence"
 	"github.com/admin-frame/admin-frame/pkg/pagination"
 )
 
@@ -45,7 +48,8 @@ type Options struct {
 	Service string
 	// EnableSweep 是否注册 sweep 周期任务（仅 worker）。
 	EnableSweep bool
-	// Quota 配额上限端口；nil 表示不限（开发最小形态）。
+	// Quota 配额上限端口；非 nil 时优先于运行时自动装配的 QuotaEnforcer。
+	// nil 时 New 会按 deps 打开租户配额仓储并注入 Enforcer（FS-R02）。
 	Quota domain.QuotaPort
 	// BuildHandler 是否构造 HTTP Handler；worker 为 false。
 	BuildHandler bool
@@ -109,9 +113,14 @@ func New(deps *platform.Deps, cfg filestoreconfig.Config, opts Options) (*Runtim
 		}
 	}
 
+	quota, qerr := resolveQuotaPort(deps, opts.Quota)
+	if qerr != nil {
+		return nil, fmt.Errorf("filestore quota: %w", qerr)
+	}
+
 	upload, err := app.NewUploadService(app.UploadDependencies{
 		Objects: objects, Tickets: tickets, Usage: usage, Blobs: blobs,
-		Quota: opts.Quota, Clock: clock, Audit: emitter, IDs: deps.IDs,
+		Quota: quota, Clock: clock, Audit: emitter, IDs: deps.IDs,
 	}, uploadOpts)
 	if err != nil {
 		return nil, fmt.Errorf("filestore upload: %w", err)
@@ -170,6 +179,35 @@ func New(deps *platform.Deps, cfg filestoreconfig.Config, opts Options) (*Runtim
 	}
 
 	return rt, nil
+}
+
+// resolveQuotaPort 解析存储配额上限端口（FS-R02）。
+//
+// 优先使用 Options.Quota（单测注入）；否则打开租户域配额仓储并构造
+// QuotaEnforcer。不依赖 tenantruntime，避免与 purge 挂载形成循环导入。
+// Limit 只读上限配置，不需要 RPS 用的 Redis Backend。
+func resolveQuotaPort(deps *platform.Deps, explicit domain.QuotaPort) (domain.QuotaPort, error) {
+	if explicit != nil {
+		return explicit, nil
+	}
+	if deps == nil {
+		return nil, nil
+	}
+	var quotas tenantdomain.QuotaRepository
+	if deps.Database == nil {
+		quotas = tenantpersistence.NewMemoryRepository()
+	} else {
+		repo, err := tenantpersistence.NewMySQLRepository(deps.Database.SQL())
+		if err != nil {
+			return nil, fmt.Errorf("tenant quota repository: %w", err)
+		}
+		quotas = repo
+	}
+	enforcer, err := tenantapp.NewQuotaEnforcer(quotas, tenantapp.QuotaEnforcerOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return enforcer, nil
 }
 
 // assertCapabilities 校验驱动能力与配置匹配（装配期 fail-fast）。
