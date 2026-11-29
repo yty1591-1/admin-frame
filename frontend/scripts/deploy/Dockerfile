@@ -45,24 +45,38 @@ RUN pnpm run build
 RUN if [ "$GIT_SHA" != "unknown" ]; then echo "$GIT_SHA" | grep -qE '^[0-9a-f]{40}$' || { echo "GIT_SHA must be 40 hex chars" >&2; exit 1; }; fi
 RUN test -f apps/web-admin/dist/index.html && test -f apps/web-biz/dist/index.html
 
-FROM nginx:stable-alpine AS web-admin
+# 运行基座：先升级 OS 包再分发出两个 target（RELS-06）。
+#
+# 为什么必须显式 upgrade：Trivy 扫的是**基础镜像里的 OS 包**，而 `nginx:stable-alpine`
+# 这个 tag 的重新发布节奏与 alpine 仓库的补丁节奏不同步。2026-11-29 run #39 实测：
+# 镜像内 `libxml2-2.13.9-r3` 命中 5 个 HIGH（CVE-2026-11979 / 86138 / 86139 /
+# 86140 / 86142 / 86143），而 alpine v3.24 仓库早已有 `2.13.9-r5`，`apk policy`
+# 显示可升级 —— 即「官方 tag 落后于补丁」。不升级就会一直被扫描门禁拦下。
+#
+# 不使用 `apk add libxml2=<ver>` 这类精确钉版本：补丁号会随上游漂移，钉死会让
+# 下次补丁发布时又变红。`apk upgrade` 取当前仓库最新，扫描门禁（CRITICAL,HIGH
+# 命中即失败）才是真正的回归防线 —— 不能为了「稳定」而放过已知高危。
+FROM nginx:stable-alpine AS nginx-base
+
+RUN apk upgrade --no-cache \
+    && rm -rf /etc/nginx/conf.d/default.conf
+
+FROM nginx-base AS web-admin
 
 COPY --from=build /app/apps/web-admin/dist /usr/share/nginx/html
 COPY --from=build /app/scripts/deploy/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/scripts/deploy/security-headers.conf /etc/nginx/security-headers.conf
-RUN echo "types { application/javascript js mjs; }" > /etc/nginx/conf.d/mjs.conf \
-    && rm -rf /etc/nginx/conf.d/default.conf
+RUN echo "types { application/javascript js mjs; }" > /etc/nginx/conf.d/mjs.conf
 
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
 
-FROM nginx:stable-alpine AS web-biz
+FROM nginx-base AS web-biz
 
 COPY --from=build /app/apps/web-biz/dist /usr/share/nginx/html
 COPY --from=build /app/scripts/deploy/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /app/scripts/deploy/security-headers.conf /etc/nginx/security-headers.conf
-RUN echo "types { application/javascript js mjs; }" > /etc/nginx/conf.d/mjs.conf \
-    && rm -rf /etc/nginx/conf.d/default.conf
+RUN echo "types { application/javascript js mjs; }" > /etc/nginx/conf.d/mjs.conf
 
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
