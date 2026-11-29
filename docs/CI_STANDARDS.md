@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-24（CI-18 增补镜像 Dockerfile 校验；见 FE-B-02 与 `scripts/ci/check-frontend-dockerfile.sh`）
+> **最后更新**：2026-11-28（CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -40,6 +40,8 @@
 | CI-16 | 每个 workflow job 必须有本地可执行入口；新增/改名 job 须同 MR 在 `check-ci-parity.sh` 登记，指向的 make 目标必须存在（防「本地没有这个 job 的入口」导致长期绿红不一） | `make check-ci-parity` |
 | CI-17 | 本地对齐必须可「判定等价」：门禁因缺依赖而跳过时不得静默视为通过；`make ci-strict` / `make ci-full` 下未登记理由的跳过即失败 | `make ci-strict` / `make ci-full` |
 | CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像双 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / `make frontend-check` |
+| CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
+| CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -162,12 +164,259 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
 | OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **三个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
 > 完全一样，却与端口冲突无关——排查时先确认 `[ -f /.dockerenv ]`，再怀疑端口。
 
 **判定用表达式**：`github.server_url == 'https://github.com'` 是区分平台的唯一可靠条件（`github.actor`、`GITHUB_TOKEN` 语义在两边不同）。
+
+### 3.4.2 action 拉取：只能配 runner 的 `github_mirror`
+
+Gitea 1.27.3 的 `[actions] DEFAULT_ACTIONS_URL` **只接受 `github` 和 `self` 两个值**，
+填任意 `https://…` 会被 `loadActionsFrom` 静默回退成 `github` 并只打一行 error 日志
+（源码：`modules/setting/actions.go`，`defaultActionsURL.URL()` 的 `default` 分支返回 `https://github.com`）。
+所以「改 Gitea 服务端一行配置做反代」**不成立**，这也是 2026-11-27 之前的错误建议。
+
+官方为此提供的是 **runner 侧** `github_mirror`（`gitea-runner` v3.5.0 支持）：
+
+```yaml
+# config.yaml（runner 配置文件，不是 Gitea 的 app.ini）
+runner:
+  github_mirror: https://ghfast.top/https://github.com
+```
+
+语义：当 `DEFAULT_ACTIONS_URL=github`（默认值）且 `github_mirror` 非空时，
+runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀替换为镜像地址。
+**不用建任何组织、不用改 workflow、不影响 GitHub 上的运行**，改完重启 runner 生效。
+可复制的完整样例见 `deploy/ci/gitea-runner.config.sample.yaml`。
+
+**实测依据（2026-11-27，本机到 ghfast.top）**：
+
+| 项 | 结果 |
+|---|---|
+| 15 个 action 的 `info/refs`（git 协议） | 15/15 `200` |
+| 15 个 action 的 `archive/refs/heads/main.tar.gz`（runner 实际下载路径，校验 gzip magic） | 15/15 `200` + 有效 gzip |
+| `git ls-remote --tags` 解析 `v4` → SHA | 与直连 github.com 一致（`11d5960a…`） |
+| `checkout` archive 字节数（反代 vs 直连） | 均为 `424587`，完全一致（原样透传） |
+| 连续 3 次探测稳定性 | 3/3 `200`，1.3s～1.7s |
+
+> 备选镜像地址（同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
+> `https://ghproxy.net/…` 实测返回 `000`（完全不通），**不要用**。
+> `gitea.com` 缺 `aquasecurity/trivy-action`、`sigstore/cosign-installer`、`azure/setup-helm`，覆盖不全。
+
+**为什么不推荐 `DEFAULT_ACTIONS_URL = self`**：它要求把每个 action 镜像到本实例，
+且 owner 必须逐字匹配（`docker/setup-buildx-action` 需要一个叫 `docker` 的组织）。
+本项目 15 个 action 分属 7 个 owner，实测当前 `abyss` 账号无建组织权限（`403 not allowed to create org`），
+所以该方案在权限到位前不可用。权限具备后可作为长期方案，届时把 `github_mirror` 清空、`DEFAULT_ACTIONS_URL` 改 `self` 即可。
+
+**风险提示**：公共反代能看到全部 action 拉取流量，且其故障会直接导致 CI 全停。
+生产环境长期应收敛为内网自建镜像（`DEFAULT_ACTIONS_URL=self` + 7 个组织）。
+
+### 3.4.3 工具链与模块代理：外网出口的第三个面
+
+action 与镜像之外，`ci.yml` 还要从外网取 **Go 工具链**、**Node 工具链**与 **Go module**。
+2026-11-27 PR #2 的 run #3874 实测：13 个 job 里 7 个失败，**全部卡在下载，没有一个走到业务逻辑**。
+
+| job | 失败步骤 | 直接原因 |
+|---|---|---|
+| `fmt` | `Set up Go` | 下载 `go-1.26.11-linux-x64.tar.gz` 连续 `aborted`，最终 `context deadline exceeded` |
+| `secrets` | `Set up Go` | 同上 |
+| `openapi` | `OpenAPI validate` | `setup-go` 被标记 success 但 `go` 不在 PATH，报 `error: go not found in PATH` |
+| `openapi-docs` | `Build OpenAPI artifacts` | Node 20 从 `nodejs.org` 下载 3 次 `aborted` 后 `context deadline exceeded` |
+| `integration` | 集成测试 | `proxy.golang.org` 拉 `klauspost/compress@v1.20.1` → `unexpected EOF` |
+| `vuln` | `govulncheck` | `proxy.golang.org` 拉 `smithy-go@v1.28.5` → `unexpected EOF`，进而 `undefined: smithy.InvalidParamsError` |
+
+**同一个 URL、同一时间，结果可以相反**：`fmt` 与 `mod` 同时从
+`github.com/actions/go-versions/releases/...` 下载同一个 Go 1.26.11，`mod` 用 178s 成功，
+`fmt` 三次 `aborted` 后失败。差异只有链路带宽竞争，不是配置错误。
+所以这类失败**重跑常能过**，但把「重跑能过」当解决方案会让 CI 长期不可信。
+
+**已做的三项加固**：
+
+1. **workflow 级 `GOPROXY` / `GOSUMDB`**（`ci.yml` 顶层 `env`）。此前只有
+   `scripts/ci/gitee-job.sh` 内部 `export`，而 `integration`（跑 `run-integration-tests.sh`）、
+   `vuln`（跑 `go install govulncheck` 与 `check-vuln.sh`）都**不经过该脚本**，因此仍走官方源。
+   提升到 workflow 级后 13 个 job 全覆盖。
+2. **`openapi` 增加 `Verify Go toolchain` 断言**。act runner 在 `setup-go` 下载中断时
+   可能仍报 success（日志停在 `Attempting to download 1.26.11...`，没有
+   `Successfully set up Go`），后续就变成莫名其妙的 `go not found in PATH`。
+   显式断言让环境问题立刻暴露，不伪装成门禁失败。
+3. **工具链本体改走国内镜像**（`GO_DOWNLOAD_BASE_URL` / `NODE_MIRROR`）。见下节。
+
+**工具链镜像（2026-11-27 实测后已启用）**：两个 action 都提供了镜像参数，此前未用：
+
+| action | 参数 | 本项目取值（仅非 GitHub 平台） |
+|---|---|---|
+| `setup-go` | `go-download-base-url`（或 env `GO_DOWNLOAD_BASE_URL`） | `https://golang.google.cn/dl` |
+| `setup-node` | `mirror` | `https://npmmirror.com/mirrors/node` |
+
+**runner 侧实测（run #3882，同一镜像、不同并发）**：
+
+| job | 启动时间 | 下载耗时 | 结果 |
+|---|---|---|---|
+| `fmt` | 17:30（与 `mod` 并发） | 3 次 `aborted` | ❌ 超时 |
+| `mod` | 17:30（与 `fmt` 并发） | 2.4m / 2.9m / 1.9m 后失败 | ❌ 超时 |
+| `test` | 17:40（仍有 2 并发） | 137s | ✅ |
+| `secrets` | 17:52（并发降到 1） | **21s** | ✅ |
+| `build` | 17:59（并发降到 1） | **21s** | ✅ |
+
+**run #3887 的转录推翻了「并发是主因」的结论**。该轮 `integration` 失败时，
+同一 runner 上**只有一个其它 job（`test`）在跑**，而 `integration` 的三次尝试
+分别在第 26s / 45s 报 `aborted`；紧接着启动的 `vuln` 在同样条件下 21s 成功。
+
+再看跨 run 的失败分布（各 job 的 `Set up Go` 结果）：
+
+| run | 失败的 job | 失败数/总数 |
+|---|---|---|
+| #3843 | （无） | 0/11 |
+| #3874 | `fmt`、`secrets` | 2/11 |
+| #3882 | `fmt`、`mod`、`lint`、`arch`、`openapi` | 5/11 |
+| #3887 | `integration` | 1/11 |
+
+同一镜像、同一提交代码，失败 job 在 run 之间**随机漂移**，且不同 run 的失败数
+从 0 到 5 不等。这是**单一出口的偶发断流**，不是稳定的带宽竞争 —— 并发会放大
+概率，但不是根因。
+
+**因此 workfow 侧的修复是多源校验兜底**（`scripts/ci/install-go-toolchain.sh`，见 §3.4.4）：
+`setup-go` 在非 GitHub 平台标为 `continue-on-error`，失败后由脚本依次尝试
+nju / ustc / aliyun / golang.google.cn 四个镜像，逐源用官方 sha256 校验后再安装。
+
+> 注意 `GO_DOWNLOAD_BASE_URL` 与 `GOPROXY` **互不影响**。前者是工具链压缩包基址，
+> 后者只管路 module。只设 `GOPROXY` 不会让工具链下载变快 —— 这是本轮排查中
+> 一度误判的点。
+>
+> 镜像候选实测结果：`mirrors.aliyun.com` / `mirrors.ustc.edu.cn` 的 golang 目录
+> 早期测出 `403`（目录已下线或限制 UA），2026-11-27 复测两者均恢复可用
+> （`mirrors.nju.edu.cn` 4.0MB/s、`mirrors.ustc.edu.cn` 1.3MB/s、
+> `mirrors.aliyun.com` 0.9MB/s、`golang.google.cn` 0.6MB/s）；
+> `goproxy.cn/dl` 返回 `404`（该路径不存在）。`gh-proxy.com` 能代理 `github.com`
+> 的 releases（`HTTP 206`），但不代理 `go.dev`（`404`），因此不适合作为
+> `go-download-base-url`。
+
+**runner 侧的进一步优化（可选，非必需）**：多源兜底已让单个 job 不再因断流失败，
+若要进一步缩短时长可二选一：
+
+1. **降 `capacity` 到 1**（`runner.capacity`）：牺牲并行度换取每个 job 独占带宽。
+2. **预置工具链**：在 runner 宿主装好 Go 1.26.11，把 `/usr/local/go` 挂进 job 容器，
+   或让镜像自带该版本，则 `setup-go` 命中缓存、完全不下外网。
+
+这两项属于 runner 运维配置，仓库内改不动，已在 `deploy/ci/gitea-runner.config.sample.yaml` 标注。
+
+#### 3.4.4 工具链多源兜底（CI-19 / CI-20）
+
+两个工具链在自建 runner 上有共同故障：官方下载地址随机 `aborted`，而 action 自带的
+重试顺序会把整个 job 的 `timeout-minutes` 消耗掉。**关键结论是「不能靠
+`continue-on-error` + 失败后兜底」**：2026-11-28 run #29 里 `fmt`（预算 10 分钟）
+在 `Set up Go` 上耗掉 9 分 45 秒后整体超时，日志止于：
+
+```text
+15:17:07 Acquiring go1.26.11 from https://golang.google.cn/dl/go1.26.11.linux-amd64.tar.gz
+15:24:05 aborted
+15:24:05 Waiting 17 seconds before trying again
+15:26:47 ##[error]context deadline exceeded
+```
+
+兜底步骤根本没有被执行的机会。因此 §1 表格里 CI-19/CI-20 的口径是
+**两个平台 `if` 二选一**，自建 runner 直接走本地脚本，不给 `setup-go` /
+`setup-node` 任何尝试时间。
+
+```yaml
+# ci.yml，11 个用 Go 的 job 与 2 个用 Node 的 job 统一照此写
+- name: Set up Go (GitHub)
+  if: env.GO_LOCAL_TOOLCHAIN != '1'
+  uses: actions/setup-go@v7
+  with:
+    go-version-file: go.mod
+    cache: true
+
+- name: Set up Go (multi-source)
+  if: env.GO_LOCAL_TOOLCHAIN == '1'
+  run: bash scripts/ci/install-go-toolchain.sh
+
+- name: Verify Go toolchain
+  run: |
+    if ! command -v go >/dev/null 2>&1; then
+      echo "::error::setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+      exit 1
+    fi
+    go version
+```
+
+`GO_LOCAL_TOOLCHAIN` / `NODE_LOCAL_TOOLCHAIN` 由 `github.server_url` 决定，
+**GitHub hosted runner 恒为 `0`**，走原来的 action、行为完全不变。
+`Verify` 步骤在两边都执行：act runner 曾把未装成的 `setup-go` 报成 success，
+只有命令级断言才能拦住这种假成功。
+
+`scripts/ci/install-go-toolchain.sh` 的关键设计：
+
+| 环节 | 做法 | 原因 |
+|---|---|---|
+| 取校验和 | 首选 `dl.google.com/go/<file>.sha256`（约 64 字节）；失败退回 `?mode=json`（约 22KB） | 带 `include=all` 的索引是 2.2MB，实测 25s 都下不完 |
+| 下载 | nju → ustc → aliyun → golang.google.cn 依次尝试，`--retry 3` + `-C -` | 断流是随机的，多源 + 续传能把单次失败变成本地重试 |
+| 校验 | `sha256sum` 与官方值比对，不符即丢弃换源 | 镜像可能返回截断包或错误页，不能盲信 |
+| 安装 | 先解到临时目录，成功后再原子替换 GOROOT | 解压中断会留下半个 GOROOT，后续 step 的报错极具误导性 |
+| 失败 | 逐源打印原因并 `exit 1` | 便于判断是「全部源都不可达」还是「某个源内容不对」 |
+
+已实测的三种路径（2026-11-27 本地 WSL）：
+
+- 正常：首源 sha256 通过，64MB 下载后安装成功，`go version go1.26.11 linux/amd64`；
+- 首源不可达：自动跳到下一源并最终成功；
+- 校验和不符（注入假期望值）：四个源全部被拒、`exit 1`、**不留下任何残缺安装**。
+
+本地单独验证脚本（不碰宿主 `/usr/local/go`）：
+
+```bash
+GO_INSTALL_ROOT=/tmp/gotest bash scripts/ci/install-go-toolchain.sh
+```
+
+#### 3.4.5 Node 工具链（CI-20）
+
+Node 侧的问题更隐蔽。2026-11-28 run #27 的日志：
+
+```text
+Run Set up Node
+with:
+  mirror: ${{ env.NODE_MIRROR || '' }}        # ← 原样回显，未被求值
+  node-version: 20
+Acquiring 20.20.2 - x64 from https://github.com/actions/node-versions/releases/...
+aborted
+...
+::error::Unable to find Node version '20' for platform linux and architecture x64.
+```
+
+`actions/setup-node` **没有 `mirror` 输入**。YAML 对不存在的输入不会报错，
+act runner 只是把它当普通字符串打印，下载始终走 `github.com/actions/node-versions`。
+所以「配了镜像」是假象：`openapi-docs` 三次 `aborted` 后失败，`frontend`
+靠第 3 次侥幸成功、单这一步耗掉约 3 分钟。
+
+`scripts/ci/install-node-toolchain.sh` 的关键设计：
+
+| 环节 | 做法 | 原因 |
+|---|---|---|
+| 版本解析 | 非 `x.y.z` 时先取 `index.json`，按主版本取最新 | 镜像上没有 `v20/` 目录，直接拼 URL 必 404（首版实测四源全 404） |
+| 取校验和 | `SHASUMS256.txt` 逐源尝试，匹配 `node-v<ver>-linux-<arch>.tar.xz` | 与压缩包同源同名，避免版本串号 |
+| 下载 | npmmirror → tuna → ustc → nodejs.org，`--retry 3` + `-C -` | 与 Go 侧同理 |
+| 校验 | `sha256sum` 比对，不符即丢弃换源 | 镜像可能返回错误页 |
+| 安装位置 | 默认 `/opt/node-toolchain`，通过 `GITHUB_PATH` 前置 | act runner 用 PATH 里的 node 执行每个 action（`docker exec cmd=[node ... dist/index.js]`），覆盖 `/usr/local/bin/node` 会伤及 harness |
+| 安装方式 | 解到 staging 再 `mv` 替换整目录 | 同上，避免半个安装 |
+| 失败 | 逐源打印原因并 `exit 1` | 便于区分故障类型 |
+
+本地实测（2026-11-28 WSL）：
+
+- `20` → 解析为 `20.20.2`，sha256 通过，安装成功；
+- `frontend/.node-version` 的 `24.16.0` 走完整版本路径，同样一次成功；
+- 二次执行命中「已存在，跳过安装」，幂等成立；
+- `/usr/local/bin/node` 未被创建或覆盖。
+
+**前端 flaky 单测的判定口径**：`packages/@core/ui-kit/form-ui` 下多个用例的断言跟在
+异步校验链路（`validateField` → 规则 async → `zod safeParseAsync` → 渲染）之后，
+`await flushPromises()` 只清空当前微任务队列，链路深度不足时断言会拿到 `undefined`
+（run #25 / #27 各失败 1 个用例，且**每次失败的用例不同**）。这类断言必须改成
+`vi.waitFor` 轮询真实定时器（`{ interval: 10, timeout: 3000 }`），不得加
+`retry` 掩盖，也不得退化为弱断言 —— 判定标准是「变异测试能抓到回归」：
+把被测行为改坏（如泄漏原始值、不 emit）后用例必须失败。
 
 **配置前置（Gitea 侧首次接入必须完成）**：
 
@@ -176,6 +425,23 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 3. 确认 runner 有 `docker` 权限（`integration` job 需要起容器）。
 
 未完成 1～3 时 `image` job 会**显式失败并打印修法**，不会静默产出半成品镜像。
+
+**出网前置（可选，但自建 runner 强烈建议）**：`image` job 要拉 `docker/dockerfile:1` 前导镜像与
+`golang` / `alpine` / `node` / `nginx` 基础镜像，全部来自 `docker.io`。自建 runner 到 docker.io
+的链路可能只有几十 KB/s 并中途 `unexpected EOF`（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后失败），
+表现为 `ERROR: failed to solve: failed to copy: … EOF`，日志里停在 `# syntax=docker/dockerfile:1`。
+
+对策：`image.yml` 在**非 GitHub 平台**把 `docker.io` 指向 Harbor 的 pull-through cache
+（默认 `harbor.xiaosu.org.cn/admin_frame`，对 docker.io 匿名可读，无需额外凭据），
+做法是在建 builder 时注入 buildkitd 配置。GitHub hosted runner 到 docker.io 通畅，保持直连。
+换地址用 Repository variable `DOCKERHUB_MIRROR` 覆盖。
+
+> 两个易踩的坑：
+> 1. **必须用 `setup-buildx` 的 `config` 注入**。`docker-container` driver 的 buildkitd 跑在
+>    独立容器里，改宿主 `/etc/docker/daemon.json` 对它完全无效（2026-11-27 实测）。
+> 2. **代理项目路径要带项目前缀**：`harbor.xiaosu.org.cn/admin_frame` 能解析 `library/alpine`，
+>    而 `harbor.xiaosu.org.cn` 裸域名会 `not found`。`DOCKERHUB_MIRROR` 的值按
+>    `mirrors = [...]` 语义填写，即 `<host>/<proxy-project>`。
 
 ### 3.5 发版镜像流水线（`.github/workflows/image.yml`）
 
@@ -323,6 +589,8 @@ persistence 门禁消失；无 CGO → 不带 `-race`；无 promtool/helm → �
 | image（Trivy 命中） | 升级依赖 / 基础镜像到修复版本（如 grpc 补丁版、`alpine` 支持期内 minor）；**禁止**放宽 severity 或加 ignore 消警；确属不可触达且无修复走 ADR 豁免（含到期日） |
 | arch 跨端引用 | 删除错误 import；端能力只通过 app/domain 共享 |
 | arch OC-03 报 `ModuleNotFoundError: No module named 'yaml'` | 按 §3.1「工具依赖」安装钉扎版 PyYAML；禁止跳过路由断言 |
+| `Set up Go` 报 `aborted` / 超时 | 自建 runner 的单一镜像断流，由 §3.4.4 的多源兜底自动接管；若兜底也失败，看日志里逐源列出的原因 |
+| 前端单测本地通过、CI 失败（同提交、同版本） | 先按 flaky 对待：**不要在断言里加 `sleep`**，改为「轮询等待条件成立」（如 `form-integration.test.ts` 的 `waitFor`）。`flushPromises()` 只清空当前微任务队列，校验链路（vee-validate `onBlurAsync` → 规则 `async` → zod `safeParseAsync` → 渲染）需要多轮，实测 blur 后 2 轮才渲染出错误 |
 | 平台 / 插件故障 | 可重跑；连续失败升级 Owner，不降低检查标准 |
 | Gitee Go 版本不足 | 换自建 Agent 或升级构建镜像，见 §3.3 |
 

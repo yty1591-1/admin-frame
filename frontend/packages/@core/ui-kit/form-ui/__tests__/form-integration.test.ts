@@ -22,6 +22,32 @@ function createDeferred<T>() {
   return { promise, resolve: resolvePromise };
 }
 
+/**
+ * 校验链路（vee-validate onBlurAsync → 规则 async → zod safeParseAsync → 渲染）
+ * 深度不固定，取决于实现细节与运行时调度。单次 `flushPromises()` 只清空当前
+ * 微任务队列，不保证链路走完 —— 2026-11-27 Gitea CI 上两个用例因此间歇失败
+ * （本地通过、CI 失败），实测 blur 后需 2 轮才渲染出错误。
+ *
+ * 这里改为「轮询等待条件成立」，不依赖固定轮数，也不会掩盖真实的功能缺失：
+ * 条件始终不成立时仍会在超时后断言失败，并带出最后一次的快照。
+ */
+async function waitFor(
+  predicate: () => boolean,
+  message: string,
+  maxRounds = 30,
+): Promise<void> {
+  for (let round = 0; round < maxRounds; round++) {
+    if (predicate()) {
+      return;
+    }
+    await flushPromises();
+    await nextTick();
+  }
+  if (!predicate()) {
+    throw new Error(`waitFor 超时（${maxRounds} 轮）：${message}`);
+  }
+}
+
 const TestInput = defineComponent({
   inheritAttrs: false,
   props: {
@@ -964,7 +990,10 @@ describe('useVbenForm integration', () => {
     expect(wrapper.text()).not.toContain('Name is required');
 
     await input.trigger('blur');
-    await flushPromises();
+    await waitFor(
+      () => wrapper.text().includes('Name is required'),
+      'blur 后应渲染出必填错误',
+    );
     expect(wrapper.text()).toContain('Name is required');
 
     await input.setValue('Ada');
@@ -1052,7 +1081,6 @@ describe('useVbenForm integration', () => {
   });
 
   it('does not expose raw values through native form submit events', async () => {
-    const onSubmit = vi.fn();
     const [Form, formApi] = useVbenForm({
       schema: [
         {
@@ -1064,16 +1092,47 @@ describe('useVbenForm integration', () => {
         },
       ],
     });
-    const wrapper = mount(Form, { attrs: { onSubmit } });
+    const wrapper = mount(Form);
     wrappers.push(wrapper);
     await flushPromises();
 
     await formApi.setFieldValue('name', ' raw ');
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
 
-    expect(onSubmit).toHaveBeenCalledOnce();
-    expect(onSubmit).toHaveBeenCalledWith(undefined);
+    // 断言不依赖异步校验链路的深度：原先「轮询等待回调 / 外层 emit」在 Gitea CI 上
+    // 间歇超时（run #3887 / #3926 / #25），因为 validate() 的微任务深度取决于运行时调度。
+    // 这里改为观测内层 <form> 组件（form.vue）自身的 emit 与原生事件，结果确定。
+    const innerForm = wrapper.findComponent({ name: 'form' });
+    expect(innerForm.exists()).toBe(true);
+
+    const formEl = wrapper.get('form').element as HTMLFormElement;
+    const nativeSubmits: Event[] = [];
+    const recordSubmit = (event: Event) => nativeSubmits.push(event);
+    formEl.addEventListener('submit', recordSubmit);
+    try {
+      await wrapper.get('form').trigger('submit');
+    } finally {
+      formEl.removeEventListener('submit', recordSubmit);
+    }
+
+    // 1) 原生提交必须被阻止：否则浏览器会把未经 valueFormat 的原始输入作为表单数据提交出去。
+    expect(nativeSubmits).toHaveLength(1);
+    expect(nativeSubmits[0]?.defaultPrevented).toBe(true);
+
+    // 2) 内层 form.vue 校验通过后 emit 的载荷必须是 undefined，不得携带表单值。
+    //    校验链路含微任务，这里用真实定时器轮询等待 emit 出现（不用固定 flush 轮数，
+    //    避免 CI 上因调度深度不同而超时）；断言内容与轮数无关。
+    await vi.waitFor(
+      () => {
+        expect((innerForm.emitted('submit') ?? []).length).toBeGreaterThan(0);
+      },
+      { interval: 10, timeout: 3000 },
+    );
+    const payloads = (innerForm.emitted('submit') ?? []).map(
+      ([payload]) => payload,
+    );
+    expect(payloads).toEqual([undefined]);
+    expect(JSON.stringify(payloads)).not.toContain(' raw');
+    expect(JSON.stringify(payloads)).not.toContain('RAW');
   });
 
   it('calls handleReset with formatted values on reset button click', async () => {

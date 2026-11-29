@@ -18,6 +18,37 @@ permissions:
 
 env:
   GOLANGCI_LINT_VERSION: v2.14.0
+  # Go module 代理与校验库：自建 runner 到 proxy.golang.org / sum.golang.org 可能
+  # 极慢并中途断开（2026-11-27 Gitea 实测：klauspost/compress、smithy-go 均
+  # `unexpected EOF`，vuln 因此报 undefined: smithy.InvalidParamsError）。
+  # 放在 workflow 级 env，覆盖所有 job（含 go install 与 services 外的裸 go 命令）；
+  # 此前只有 scripts/ci/gitee-job.sh 内部 export，integration / vuln 等未走该脚本的
+  # job 仍用官方源，是本次 7 个失败中的 3 个。GitHub 上该镜像同样可用，行为不变。
+  GOPROXY: https://goproxy.cn,direct
+  GOSUMDB: sum.golang.google.cn
+  # Go 工具链本体（goX.Y.Z.linux-amd64.tar.gz）的下载基址，setup-go 的默认值是
+  # https://go.dev/dl。这是与 module 代理完全不同的链路：即使 GOPROXY 已指向镜像，
+  # 工具链仍会从 github.com/actions/go-versions 或 go.dev 拉，两种地址在自建 runner
+  # 上都是长时间 aborted 后 context deadline exceeded（2026-11-27 实测：fmt/mod/
+  # secrets/integration 四个 job 全部因此失败，单个 job 耗掉 9~10 分钟）。
+  # golang.google.cn 是 Google 官方中国镜像，同一压缩包实测 63.9MB / 12s。
+  # 只在非 GitHub 平台生效，GitHub hosted runner 保持官方源。
+  GO_DOWNLOAD_BASE_URL: ${{ github.server_url != 'https://github.com' && 'https://golang.google.cn/dl' || '' }}
+  # Node 工具链镜像。注意：actions/setup-node 没有 `mirror` 输入 —— 2026-11-28
+  # Gitea run #27 的日志里 `mirror: ${{ env.NODE_MIRROR || '' }}` 被原样回显且未求值，
+  # 下载实际仍走 github.com/actions/node-versions/releases，自建 runner 上反复
+  # `aborted`（openapi-docs 3 次后直接失败，frontend 第 3 次才侥幸成功）。
+  # 因此改为由 scripts/ci/install-node-toolchain.sh 多源兜底，本变量仅留给该脚本。
+  NODE_MIRROR: ${{ github.server_url != 'https://github.com' && 'https://npmmirror.com/mirrors/node' || '' }}
+  # 与 GO_LOCAL_TOOLCHAIN 同理：自建 runner 直接走本地脚本，不让 setup-node 白耗时间。
+  NODE_LOCAL_TOOLCHAIN: ${{ github.server_url != 'https://github.com' && '1' || '0' }}
+  # 非 GitHub 平台（自建 runner）**直接**用本地脚本装 Go，不经过 setup-go。
+  # 早期写法是「setup-go + continue-on-error + 失败后兜底」，2026-11-28 run #29 实测
+  # 该结构不成立：setup-go 内部对 aborted 自带重试，单这一步可耗 9~10 分钟，
+  # 把 fmt/mod 这类 10 分钟预算的 job 整体拖超时（日志止于 `context deadline exceeded`），
+  # 兜底步骤根本没机会执行。改为 if 二选一后，自建 runner 上只用脚本（实测 12~40s）。
+  # 用数字而非布尔：GitHub Actions 的 if 表达式里字符串比较比布尔转换更可预期。
+  GO_LOCAL_TOOLCHAIN: ${{ github.server_url != 'https://github.com' && '1' || '0' }}
 
 jobs:
   fmt:
@@ -28,14 +59,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
+
       - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.30.0
+        run: |
+          go install golang.org/x/tools/cmd/goimports@v0.30.0
+          # go install 的产物落在 GOPATH/bin；安装步骤把该目录写进了 GITHUB_PATH，
+          # 但那是下一步才生效。这里显式补进当前 shell 的 PATH 并断言，
+          # 避免失败被推迟到 Check goimports 步骤、报成 command not found（exit 127）。
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          if ! command -v goimports >/dev/null 2>&1; then
+            echo "::error::goimports 安装后仍不在 PATH（GOPATH=$(go env GOPATH)）" >&2
+            exit 1
+          fi
 
       - name: Check gofmt
         run: |
@@ -63,12 +118,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: go mod tidy check
         run: |
           go mod tidy
@@ -82,12 +151,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -127,16 +210,30 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
       # 探测 127.0.0.1:3306：可连则注入与 service 一致的 DSN；不可连（Gitea 等
       # 不提供 services 的平台）则不注入，让用例按既有约定 t.Skip 并打印原因。
       # GitHub 必然提供 services.mysql，探不到就是真问题（如 service 没起来），
       # 置 MYSQL_REQUIRED=1 使其硬失败，防止 SQL 覆盖被静默跳过。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Resolve MySQL test DSN
         env:
           MYSQL_REQUIRED: ${{ github.server_url == 'https://github.com' && '1' || '0' }}
@@ -167,11 +264,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # 端口冲突（2026-11-26 Gitea 实测）：
       #   Bind for 127.0.0.1:3306 failed: port is already allocated
@@ -179,6 +283,13 @@ jobs:
       # （同一提交的 lint/test/vuln 等在并行跑），本 job 再用 3306 必然绑定失败。
       # run-integration-tests.sh 在 CI 环境（$CI 非空）下自动用唯一 project name +
       # 随机空闲端口，因此这里不钉死端口（钉死会让并发 workflow 互相再次撞车）。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Integration tests (MySQL + Redis + MinIO)
         run: bash scripts/ci/run-integration-tests.sh
 
@@ -190,14 +301,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          # 同 Install goimports：GOPATH/bin 在下一步才进 PATH，这里显式补上并断言。
+          export PATH="$(go env GOPATH)/bin:${PATH}"
+          if ! command -v govulncheck >/dev/null 2>&1; then
+            echo "::error::govulncheck 安装后仍不在 PATH（GOPATH=$(go env GOPATH)）" >&2
+            exit 1
+          fi
 
       - name: govulncheck
         run: bash scripts/ci/check-vuln.sh
@@ -216,11 +348,18 @@ jobs:
       # check-audit.sh 会跑 `go test ./internal/audit/...`，arch job 因此需要 Go。
       # GitHub 的 ubuntu-latest 自带 Go，Gitea 的 runner-images:ubuntu-latest 没有，
       # 2026-11-27 实测报 `ERROR: go not found; cannot run audit package tests`。
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
 
       # check-oncall.sh 的 OC-03 通过 paging_probe.py 解析 Alertmanager 路由，
       # 该脚本依赖 PyYAML；runner 系统 Python 未预装，需在此钉扎安装。
@@ -228,6 +367,13 @@ jobs:
       # 镜像）按 PEP 668 标记系统 Python 为 externally-managed，裸 pip 会被拒绝，
       # 2026-11-26 Gitea 上本 job 即因 externally-managed-environment 秒失败。
       # ci-deps.sh 会创建仓库内 .venv，check-oncall.sh 优先使用该解释器。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Install PyYAML
         run: bash scripts/ci/ci-deps.sh
 
@@ -244,12 +390,26 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Debug endpoints, gitleaks, config examples
         run: bash scripts/ci/gitee-job.sh secrets
 
@@ -263,11 +423,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
+
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      # act runner 的 setup-go 在下载慢/中断时可能被标记为 success，但 PATH 里没有 go
+      # （2026-11-27 Gitea 实测：openapi job 的 Set up Go 报 success，紧接着
+      #  `error: go not found in PATH`，日志停在 "Attempting to download 1.26.11..."）。
+      # 显式断言，避免把环境问题伪装成 openapi 门禁失败。
+      # 两个平台的安装步骤是 if 二选一，任何一边没装成都要在这里拦下来。
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::setup-go（GitHub）与多源脚本（自建 runner）都未生效：go 不在 PATH。" >&2
+            exit 1
+          fi
+          go version
 
       - name: Fetch PR base for breaking check
         if: github.event_name == 'pull_request'
@@ -289,21 +469,49 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node
+      # 两个平台二选一，理由同 Go：setup-node 的内部重试会吃掉整个 job 的预算。
+      - name: Set up Node (GitHub)
+        if: env.NODE_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+
+      - name: Set up Node (multi-source)
+        if: env.NODE_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-node-toolchain.sh "20"
+
+      - name: Verify Node toolchain
+        run: |
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::node 不在 PATH：setup-node（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          node --version
 
       # make openapi-artifacts 依赖 Go（openapi-bundle 由 go 生成规范），
       # 不能靠 runner 预装：GitHub 的 ubuntu-latest 自带 Go，Gitea Act Runner 的
       # docker.gitea.com/runner-images:ubuntu-latest 没有，2026-11-26 实测本 job
       # 直接 `error: go not found in PATH`。显式声明后两个平台行为一致。
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Fetch PR base for changelog
         if: github.event_name == 'pull_request'
         run: git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
@@ -329,12 +537,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Go
+      # 两个平台二选一：GitHub hosted runner 用 setup-go（自带缓存，行为不变）；
+      # 自建 runner 直接走本地多源脚本，避免 setup-go 的内部重试拖垮 job 超时预算。
+      - name: Set up Go (GitHub)
+        if: env.GO_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Go (multi-source)
+        if: env.GO_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-go-toolchain.sh
+
+      - name: Verify Go toolchain
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            echo "::error::go 不在 PATH：setup-go（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          go version
       - name: Build all commands
         run: |
           mkdir -p bin
@@ -385,12 +607,27 @@ jobs:
         with:
           package_json_file: frontend/package.json
 
-      - name: Set up Node
+      # 两个平台二选一，理由同 Go。注意：自建 runner 分支没有 pnpm 缓存，
+      # 由 pnpm/action-setup 之后的 store 自行承担（本地实测不影响正确性）。
+      - name: Set up Node (GitHub)
+        if: env.NODE_LOCAL_TOOLCHAIN != '1'
         uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.node-version
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Set up Node (multi-source)
+        if: env.NODE_LOCAL_TOOLCHAIN == '1'
+        run: bash scripts/ci/install-node-toolchain.sh
+
+      - name: Verify Node toolchain
+        run: |
+          if ! command -v node >/dev/null 2>&1; then
+            echo "::error::node 不在 PATH：setup-node（GitHub）与多源脚本（自建 runner）都未生效。" >&2
+            exit 1
+          fi
+          node --version
 
       # FE-B-04：check-frontend-dockerfile.sh 需要 helm 做 chart 渲染断言（缺 helm 时该段 SKIP）。
       - name: Set up Helm
