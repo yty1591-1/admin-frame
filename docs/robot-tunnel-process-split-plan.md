@@ -1,12 +1,12 @@
 # 机器人网关隧道独立进程改造执行计划（Robot Tunnel Process Split）
 
-> **状态**：待启动（v1.0 草案，2026-11-29）
+> **状态**：已完成（v1.0，2026-11-29）
 > **触发**：`RG-03` 将隧道装配进 `biz-api`，偏离原规划「新增 `cmd/internal/tunnelruntime/`（或并入 biz-api）」中的推荐项；并存在「监听失败不 fail-fast」的实现缺陷
 > **基线**：[`robot-gateway-implementation-plan.md`](./robot-gateway-implementation-plan.md)（RG-01～RG-09 已关闭，v1.0）
 > **定位**：把 mTLS 设备隧道从 `biz-api` 拆出为独立可执行进程 `cmd/robot-tunnel`，同时修正 fail-fast 语义
 > **效力**：本文件的验收标准与门禁对合入具有约束力；任务关闭须附验收命令与输出
 > **执行方式**：每条 `RT` 独立提交，验收全绿 + 相关门禁通过 + 文档回写完成，方可标记关闭
-> **最后更新**：2026-11-29（建档）
+> **最后更新**：2026-11-29（RT-01～RT-08 全部关闭）
 
 ---
 
@@ -323,10 +323,10 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 | RT-02 | 隧道装配与 fail-fast 监听 | P0 | 已完成 | `go test ./internal/robotgateway/transport/tunnel/...` |
 | RT-03 | `biz-api` 摘除隧道 | P0 | 已完成 | `go test ./cmd/biz-api/` |
 | RT-04 | 部署：新增 `robot-tunnel` workload | P0 | 已完成 | `bash scripts/ci/check-deploy.sh` |
-| RT-05 | 可观测性接入 | P1 | 待开始 | `bash scripts/ci/check-observability.sh` |
-| RT-06 | 构建与 CI 接入 | P1 | 待开始 | `make build` + 镜像构建 |
-| RT-07 | 测试补齐 | P1 | 待开始 | `go test ./cmd/robot-tunnel/...` |
-| RT-08 | 文档与基线回写 | P2 | 待开始 | `python scripts/ci/doclink_check.py docs/` |
+| RT-05 | 可观测性接入 | P1 | 已完成 | `bash scripts/ci/check-observability.sh` |
+| RT-06 | 构建与 CI 接入 | P1 | 已完成 | `make build` + 镜像构建 |
+| RT-07 | 测试补齐 | P1 | 已完成 | `go test ./cmd/robot-tunnel/...` |
+| RT-08 | 文档与基线回写 | P2 | 已完成 | `python scripts/ci/doclink_check.py docs/` |
 
 ---
 
@@ -339,3 +339,7 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 | 2026-11-29 | RT-02 | 完成；`tunnel.Server` 拆出同步 `Listen`/`Serve`；`cmd/robot-tunnel` 装配 CA→服务端证书→Listen→accept，失败即退出；`/readyz` 挂 `robotgateway_tunnel`；补服务端证书环境变量（Go 1.26 `tls.Listen` 硬要求）。验收：tunnel / runtime / secretruntime / robot-tunnel 单测通过；`rg deps.Background cmd/robot-tunnel/` 无命中 |
 | 2026-11-29 | RT-03 | 完成；删除 `startRobotGatewayTunnel` 与 `registerRoutes` 隧道分支；保留 token 签发。验收：`go test ./cmd/biz-api/` 通过；`rg TunnelEnabled\|ListenAndServe\|ResolveRobotGatewayClientCA cmd/biz-api/` 无命中 |
 | 2026-11-29 | RT-04 | 完成；新增 `workloads.tunnel`（单副本 StatefulSet、探针 :8091、设备 :9443）；biz.tunnel 强制 false；TLS Secret 挂载与 NetworkPolicy 探针放行；`check-deploy` 增加互斥断言与 9443 归属校验 |
+| 2026-11-29 | RT-05 | 完成；新增 `robotgateway_tunnel_listening` / `robotgateway_tunnel_sessions`；`check-observability` 将 `robot-tunnel`/`worker` 列为非 HTTP 入口并断言探针端点。验收：`bash scripts/ci/check-observability.sh` 通过 |
+| 2026-11-29 | RT-06 | 完成；Dockerfile/`Makefile`/`image.yml`/`release.yml`/`gitee-job` 纳入 `robot-tunnel`；`ARCHITECTURE.md` 补进程表与架构图。验收：`make build` 含 `bin/robot-tunnel` |
+| 2026-11-29 | RT-07 | 完成；装配成功/失败、密钥桩、`runWithApp` 取消退出与会话指标刷新用例。验收：`cmd/robot-tunnel` 覆盖率 72.5%；`transport/tunnel` 81.6% |
+| 2026-11-29 | RT-08 | 完成；本文件状态改为已完成；`robot-gateway-implementation-plan.md` 追加「RG-03 后续：隧道拆分为独立进程」记录；`docs/README.md` 目录项已存在无需新增 |

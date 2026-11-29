@@ -5,7 +5,7 @@
 > **定位**：把「平台侧对接 `ros-gateway` 设备 mTLS 隧道 + scoped token 签发」的差距转化为可执行、可验收、可回滚的任务包
 > **效力**：本文件的验收标准与门禁对合入具有约束力；任务关闭须附验收命令与输出
 > **执行方式**：每条 `RG` 独立提交，验收标准全绿 + 相关门禁通过 + 文档回写完成，方可标记关闭
-> **最后更新**：2026-11-29（RG-01～RG-09 全部关闭）
+> **最后更新**：2026-11-29（RG-01～RG-09 全部关闭；同日追加 RG-03 后续：隧道拆分为 `cmd/robot-tunnel`，见 [`robot-tunnel-process-split-plan.md`](./robot-tunnel-process-split-plan.md)）
 
 ---
 
@@ -116,6 +116,8 @@
 - 单测覆盖 CA 缺失、监听失败、ctx 取消三条路径
 - 本地起进程后 `openssl s_client` 无客户端证书被拒
 - `deploy/helm` 增加 9443 端口声明
+
+> **RG-03 后续（2026-11-29）**：初版实际并入 `biz-api`（经 `deps.Background`），与上文「建议独立进程」及密钥边界（签发私钥与设备 CA 同进程）冲突，且监听失败仅记日志不退出。已按 [`robot-tunnel-process-split-plan.md`](./robot-tunnel-process-split-plan.md)（RT-01～RT-08）拆为 `cmd/robot-tunnel`：`channel=internal`、同步 Listen fail-fast、`/readyz` 挂 `robotgateway_tunnel`、单副本 StatefulSet；`biz-api` 只保留 token 签发。
 
 #### RG-04 审计出口与事件登记
 
@@ -254,3 +256,4 @@ RG-01 ──► RG-02 ──► RG-03 ──► RG-04 ──► RG-05 ──► 
 | 2026-11-29 | RG-08 隧道主链路测试 | 完成。`tunnel_e2e_test.go` 自签 CA + 真实 TLS 1.3 监听，8 个用例覆盖需求 §8-1/2/3/9 与 §5.4/§6/§7；`transport/tunnel` 覆盖率 2.2% → 69.7%。修正：`auth.keys` 帧补 `version` 字段（否则 `auth.keys.ack` 无法回传版本，`MarkProvisioned` 恒失败）；`auth.keys` 帧新增 `version` 后同步更新 `provision_test.go` |
 | 2026-11-29 | RG-09 文档补齐 | 完成。需求 §10 的 4 份设备端文档在本仓库从未存在（`git log --all` 无记录），改为指向平台侧真实落地的 5 份文档，并声明「代码与文档冲突以代码+单测为准」；修正规划里 RG-02 的旧路径 |
 | 2026-11-29 | RG-06 收尾（阻断级修正） | 完成。① 隧道启用改为显式 `tunnel.enabled`：原「`listen_addr` 非空即启用」+ 通用 `Validate()` 强制 `client_ca_ref`，导致 admin-api / c-api / worker 在缺设备 CA 时全部无法启动（46 个配置测试红）；② `biz-api` 签发私钥缺失在生产 / 预发启动失败，本地降级并在 `/readyz` 暴露 `robotgateway_signing_key`；③ 新增 `cmd/biz-api/register_test.go` 覆盖三类私钥场景；④ Helm 与配置中心同步 `robotgateway.tunnel.enabled` |
+| 2026-11-29 | RG-03 后续：隧道独立进程 | 完成。按 `robot-tunnel-process-split-plan.md` 关闭 RT-01～RT-08：`cmd/robot-tunnel` 独立宿主、从 biz-api 摘除、Helm `workloads.tunnel`、可观测性与镜像矩阵、覆盖率 ≥70%。偏离原「或并入 biz-api」的落地选择，回归规划建议的独立进程 |
