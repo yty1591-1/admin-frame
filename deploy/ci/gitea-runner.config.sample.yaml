@@ -7,15 +7,18 @@
 # 注意：这是 runner 的配置文件，**不是** Gitea 的 app.ini。
 #       Gitea 1.27.3 的 `[actions] DEFAULT_ACTIONS_URL` 只接受 `github` / `self`，
 #       填 URL 会被静默回退成 `github`，因此反代只能在 runner 侧配。
+#
+# 自检：改完先跑 `scripts/ci/check-runner-proxy.sh`，确认镜像地址对
+#       runner 实际用到的两条路径（info/refs 与 archive tar.gz）都通，
+#       再重启 runner。不要靠「改了配置就以为好了」。
 
 runner:
   # 把 `uses: actions/<x>@<ref>` 解析出的 https://github.com 前缀替换为镜像地址。
   # 生效前提：Gitea 的 DEFAULT_ACTIONS_URL 保持默认值 github（不要设成 self）。
   #
-  # 2026-11-27 实测（本机 → ghfast.top）：
-  #   - 15/15 个 action 的 git 协议 info/refs 返回 200
-  #   - 15/15 个 archive 下载返回有效 gzip，字节数与直连 github.com 完全一致
-  #   - v4 等浮动 tag 解析出的 SHA 与直连一致
+  # 2026-11-29 复测（本机 → ghfast.top）：
+  #   - 10/10 个 action 的 info/refs 返回 200
+  #   - 6/6 个 archive tar.gz 返回 200 且 gzip magic 有效
   # 备选：https://gh-proxy.com/https://github.com、https://gitclone.com/github.com
   # 不可用：https://ghproxy.net/https://github.com（实测 000）
   github_mirror: https://ghfast.top/https://github.com
@@ -33,7 +36,11 @@ runner:
   #
   # 取 1 可让 Set up Go 不再超时，代价是并行度下降、总时长变长。
   # 若能接受失败 job 手动重跑，保持 2 也可（成功率已大幅提升）。
-  capacity: 2
+  #
+  # 当前取 1：2026-11-29 起 `github.com` 在本环境已完全不可达（直连必超时），
+  # 全部 action 拉取都压到反代这一条链路上，并发争抢的后果比之前更严重
+  # （之前只有部分 job 需要外网）。宁可变慢，不要成片失败。
+  capacity: 1
 
 container:
   # 基础镜像已在 image.yml 里通过 DOCKERHUB_MIRROR 交给 buildx 处理；

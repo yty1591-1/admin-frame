@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-29（CI-23：运行镜像必须 `apk upgrade` —— run #39 前端构建修好后首次真正跑到 Trivy，扫出 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 的 5 个 HIGH，而 alpine 仓库已有 `-r5`；升级后扫描 0 漏洞。CI-22：前端 Dockerfile 的 build 阶段固定 `--platform=$BUILDPLATFORM`——此前多架构构建在 QEMU 下重跑 pnpm/turbo/vite，run #38 实测卡死 36 分钟后被 45 分钟 timeout 杀掉；判据是日志里不得出现 `[linux/arm64 build N/M]`。CI-21：`trivy-action` 自带安装会 clone `github.com/aquasecurity/trivy` 源码，自建 runner 上凭据无效必 401 —— 改为本地脚本装二进制 + `skip-setup-trivy`，并补记外网出口的「第四个面」与 trivy-db 的独立拉取链路；CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
+> **最后更新**：2026-11-29（CI-24：新增 `scripts/ci/check-runner-proxy.sh` —— `github.com` 不可达时 runner 会在 `Prepare all required actions` 阶段成片 TLS 超时，该失败发生在业务代码执行前，极易被误判成「本次改动弄坏了 CI」；脚本对每个 action 验 `info/refs` 与 `archive` 双路径 + gzip magic，并补 §3.4.2.1 的判定表与排查顺序，记下 `ghproxy.net` 从 000 变为 200 的漂移与 PowerShell `$env:` 不传 bash 的坑。CI-23：运行镜像必须 `apk upgrade` —— run #39 前端构建修好后首次真正跑到 Trivy，扫出 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 的 5 个 HIGH，而 alpine 仓库已有 `-r5`；升级后扫描 0 漏洞。CI-22：前端 Dockerfile 的 build 阶段固定 `--platform=$BUILDPLATFORM`——此前多架构构建在 QEMU 下重跑 pnpm/turbo/vite，run #38 实测卡死 36 分钟后被 45 分钟 timeout 杀掉；判据是日志里不得出现 `[linux/arm64 build N/M]`）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -45,6 +45,7 @@
 | CI-21 | **禁止让 `trivy-action` 自带安装 trivy**：其 `Install Trivy` 步骤在二进制缓存未命中时会 clone `github.com/aquasecurity/trivy` 源码，而 Gitea 的 `GITHUB_TOKEN` 对 github.com 无权限，必然 `could not read Username` → exit 128。必须先用 `scripts/ci/install-trivy.sh` 装好二进制，再对 `trivy-action` 传 `skip-setup-trivy: "true"`；版本由 workflow 级 `TRIVY_VERSION` 单点定义并三处对账（env / action `version` 输入 / 脚本 `DEFAULT_VERSION`）。二进制安装必须先验官方 `checksums.txt` 的 sha256，取不到即失败——扫描器二进制不得靠体量判断完整性 | `scripts/ci/install-trivy.sh`；门禁为 `Verify Trivy`（PATH + 版本对账） |
 | CI-22 | 多架构构建中，**产物与目标架构无关的编译/打包阶段必须固定 `FROM --platform=$BUILDPLATFORM`**，否则 buildx 会用 QEMU 模拟目标架构把整个构建再跑一遍（前端 vite 构建因此在 45 分钟 job 预算内跑不完）。运行阶段不指定平台，由 buildx 按 `TARGETARCH` 解析。`$BUILDPLATFORM` 是 Dockerfile 内置自动 ARG，**不得**再写 `ARG BUILDPLATFORM`。判据：`--progress plain` 日志里 `[linux/arm64 build N/M]` 必须一条都没有 | `scripts/ci/check-frontend-dockerfile.sh`（ARG 白名单）+ 构建日志审查 |
 | CI-23 | 以 alpine 为基础的**运行镜像必须 `apk upgrade --no-cache`**：基础镜像 tag 的重发布节奏落后于 alpine 仓库的补丁节奏，不升级就会带着已知高危进生产（run #39 实测 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 命中 5 个 HIGH，而仓库已有 `-r5`）。多 target 共用基座时抽出中间阶段承载升级。**禁止**用 `apk add pkg=<精确版本>` 钉补丁号 | `image` job 的 Trivy 扫描（CRITICAL,HIGH + ignore-unfixed + exit 1）；本地复核 `docker run --rm <image> apk version -l '<'` |
+| CI-24 | 自建 runner 必须配 `github_mirror`，且**改前先用脚本实测**：`github.com` 在国内环境常常完全不可达，runner 会在 `Prepare all required actions` 阶段成片 TLS 超时——该失败发生在任何业务代码执行之前，日志里看不到构建步骤，极易被误判成「本次改动弄坏了 CI」。镜像地址写在 `deploy/ci/gitea-runner.config.sample.yaml`，判据是对 workflow 里每个 action 的 `info/refs` **与** `archive/*.tar.gz` 双路径都通且内容为 gzip，不能只看状态码。镜像可用性会漂移，**禁止照抄历史结论** | `scripts/ci/check-runner-proxy.sh`（CI-24） |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -205,8 +206,13 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 | `checkout` archive 字节数（反代 vs 直连） | 均为 `424587`，完全一致（原样透传） |
 | 连续 3 次探测稳定性 | 3/3 `200`，1.3s～1.7s |
 
-> 备选镜像地址（同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
-> `https://ghproxy.net/…` 实测返回 `000`（完全不通），**不要用**。
+> 备选镜像地址（2026-11-27 实测同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
+> **镜像可用性会漂移，必须当场实测，不要照抄结论**：`https://ghproxy.net/…` 在 2026-11-27 返回 `000`（完全不通），
+> 但 2026-11-29 复测已能返回 `200` —— 既不能因为「以前不通」永久排除，也不能因为「现在通」就跳过自检。
+> 每次改 `github_mirror` 前先跑 `bash scripts/ci/check-runner-proxy.sh`（CI-24），它会对 workflow 里
+> 实际用到的每个 action 验证 `info/refs` 与 `archive` 两条路径，并按 420s 预算中止，避免探测本身拖死。
+> 另一类坑：镜像可能对 `info/refs` 返回 200、对 `archive` 返回 404，或返回 200 但内容是 HTML 错误页 ——
+> 脚本会校验 gzip magic（`1f 8b`），不只看状态码。
 > `gitea.com` 缺 `aquasecurity/trivy-action`、`sigstore/cosign-installer`、`azure/setup-helm`，覆盖不全。
 
 **为什么不推荐 `DEFAULT_ACTIONS_URL = self`**：它要求把每个 action 镜像到本实例，
@@ -216,6 +222,50 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 
 **风险提示**：公共反代能看到全部 action 拉取流量，且其故障会直接导致 CI 全停。
 生产环境长期应收敛为内网自建镜像（`DEFAULT_ACTIONS_URL=self` + 7 个组织）。
+
+#### 3.4.2.1 如何判定「失败是出网造成的，不是我改坏的」
+
+这个误判成本很高：出网故障会让**所有 job 全红**，看起来「你这次改动把 CI 搞崩了」，
+于是回头改代码、回滚提交，白折腾。
+
+判据是**失败发生在哪个阶段**，而不是看谁负责的模块：
+
+| 特征 | 出网故障 | 代码/配置缺陷 |
+|---|---|---|
+| 失败位置 | `Prepare all required actions`（job 容器刚起、还没执行任何 `run`） | 具体步骤内部，能看到该步骤自己的输出 |
+| 错误文案 | `Get "https://github.com/<owner>/<repo>/info/refs?...": net/http: TLS handshake timeout`，且**成片出现**（十几个 action 一起） | 单点报错，文案指向具体命令/断言 |
+| 是否执行到你的改动 | **没有**。日志里搜不到你新增的步骤名 | 能搜到 |
+| 影响面 | 矩阵里**所有** job 同时失败，包括你没碰过的 | 通常只影响相关 job |
+
+2026-11-29 实测（run #41/#42/#43，改动仅涉及 `image.yml` 构建步骤）：
+
+```text
+Prepare all required actions
+##[error]Get "https://github.com/actions/checkout/info/refs?service=git-upload-pack": TLS handshake timeout
+##[error]Get "https://github.com/docker/setup-buildx-action/info/refs?...": TLS handshake timeout
+  ... 共 12 个 action
+```
+
+对照 run #40（同一 enable 流程、改动前的 commit）：无 TLS 超时、`Prepare` 成功、
+日志里能看到 `pnpm run build`。两次唯一差别是「那段时间 github.com 是否可达」。
+
+**排查顺序**（不要跳过第 1 步）：
+
+```bash
+# 1. 本机直连对照：不通就基本确定是出网问题
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 \
+  'https://github.com/actions/checkout/info/refs?service=git-upload-pack'
+
+# 2. 用样例里配置的镜像自检（CI-24）
+bash scripts/ci/check-runner-proxy.sh
+
+# 3. 确认 runner 真的读到了新配置
+#    配置只在启动时读取一次，改完不重启 = 没改。看 runner 启动日志里的 mirror 值。
+```
+
+**最容易漏的一点**：`$env:FOO=...` 在 PowerShell 里不会传给 `bash`（`bash -c 'echo ${FOO}'` 为空）。
+用环境变量给脚本传参时，要写成 `bash -c 'FOO=... bash script.sh'`，否则脚本会用文件里的默认值，
+测出来的「通过」是假绿。本项目在验证镜像时踩过这个坑。
 
 ### 3.4.3 工具链与模块代理：外网出口的第三个面
 
