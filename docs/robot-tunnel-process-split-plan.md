@@ -322,7 +322,7 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 | RT-01 | 新增 `cmd/robot-tunnel` 骨架与配置装载 | P0 | 已完成 | `go build ./cmd/robot-tunnel` |
 | RT-02 | 隧道装配与 fail-fast 监听 | P0 | 已完成 | `go test ./internal/robotgateway/transport/tunnel/...` |
 | RT-03 | `biz-api` 摘除隧道 | P0 | 已完成 | `go test ./cmd/biz-api/` |
-| RT-04 | 部署：新增 `robot-tunnel` workload | P0 | 待开始 | `bash scripts/ci/check-deploy.sh` |
+| RT-04 | 部署：新增 `robot-tunnel` workload | P0 | 已完成 | `bash scripts/ci/check-deploy.sh` |
 | RT-05 | 可观测性接入 | P1 | 待开始 | `bash scripts/ci/check-observability.sh` |
 | RT-06 | 构建与 CI 接入 | P1 | 待开始 | `make build` + 镜像构建 |
 | RT-07 | 测试补齐 | P1 | 待开始 | `go test ./cmd/robot-tunnel/...` |
@@ -338,3 +338,4 @@ RT-01 ──► RT-02 ──► RT-03 ──► RT-04 ──► RT-05 ──► 
 | 2026-11-29 | RT-01 | 完成；新增 `cmd/robot-tunnel`：`channel=internal`、`iam.mode=off`、探针 `:8091`、缺 `tunnel.enabled` 启动失败。验收：`go build` / `go vet` / 6 项单测通过；目录级 `rg` 无 `signing.private_key`/`iamruntime`/`identityruntime` 命中 |
 | 2026-11-29 | RT-02 | 完成；`tunnel.Server` 拆出同步 `Listen`/`Serve`；`cmd/robot-tunnel` 装配 CA→服务端证书→Listen→accept，失败即退出；`/readyz` 挂 `robotgateway_tunnel`；补服务端证书环境变量（Go 1.26 `tls.Listen` 硬要求）。验收：tunnel / runtime / secretruntime / robot-tunnel 单测通过；`rg deps.Background cmd/robot-tunnel/` 无命中 |
 | 2026-11-29 | RT-03 | 完成；删除 `startRobotGatewayTunnel` 与 `registerRoutes` 隧道分支；保留 token 签发。验收：`go test ./cmd/biz-api/` 通过；`rg TunnelEnabled\|ListenAndServe\|ResolveRobotGatewayClientCA cmd/biz-api/` 无命中 |
+| 2026-11-29 | RT-04 | 完成；新增 `workloads.tunnel`（单副本 StatefulSet、探针 :8091、设备 :9443）；biz.tunnel 强制 false；TLS Secret 挂载与 NetworkPolicy 探针放行；`check-deploy` 增加互斥断言与 9443 归属校验 |

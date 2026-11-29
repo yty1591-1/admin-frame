@@ -115,9 +115,39 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["admin", "biz", "c", "worker"]
+                values: ["admin", "biz", "c", "worker", "tunnel"]
       ports:
         - protocol: TCP
           port: {{ .Values.workloads.config.port | default 8085 }}
+{{- end }}
+{{- if and .Values.workloads.tunnel .Values.workloads.tunnel.enabled }}
+---
+# 允许探针与指标抓取访问 robot-tunnel 的 http 端口（设备 9443 仍走上方专用策略）。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "admin-frame.fullname" . }}-allow-tunnel-probes
+  labels:
+    {{- include "admin-frame.labels" (dict "root" . "component" "tunnel") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "admin-frame.selectorLabels" (dict "root" . "component" "tunnel") | nindent 6 }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: ["admin", "biz", "c", "worker", "config"]
+        {{- $mon := .Values.networkPolicy.monitoringNamespaceSelector | default dict }}
+        {{- if $mon.matchLabels }}
+        - namespaceSelector:
+            {{- toYaml $mon | nindent 12 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.workloads.tunnel.port | default 8091 }}
 {{- end }}
 {{- end }}

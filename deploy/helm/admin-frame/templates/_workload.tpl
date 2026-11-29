@@ -91,7 +91,8 @@ spec:
             {{- toYaml $w.resources | nindent 12 }}
           {{- $ccEnabled := and $root.Values.configCenter.enabled (ne $key "config") }}
           {{- $installTok := and (eq $key "config") $root.Values.configCenter.installSetupToken.secretName }}
-          {{- if or $root.Values.env $root.Values.identitySecrets.enabled $ccEnabled $installTok }}
+          {{- $tunnelTLS := and $w.tunnel $w.tunnel.enabled (($w.tunnel).tls).secretName }}
+          {{- if or $root.Values.env $root.Values.identitySecrets.enabled $ccEnabled $installTok $tunnelTLS }}
           env:
             {{- with $root.Values.env }}
             {{- toYaml . | nindent 12 }}
@@ -133,6 +134,12 @@ spec:
                   name: {{ $root.Values.configCenter.installSetupToken.secretName }}
                   key: {{ $root.Values.configCenter.installSetupToken.key | default "setup_token" }}
             {{- end }}
+            {{- if $tunnelTLS }}
+            - name: ROBOT_TUNNEL_TLS_CERT
+              value: {{ ($w.tunnel.tls.certPath | default "/etc/admin-frame/robot-tunnel/tls.crt") | quote }}
+            - name: ROBOT_TUNNEL_TLS_KEY
+              value: {{ ($w.tunnel.tls.keyPath | default "/etc/admin-frame/robot-tunnel/tls.key") | quote }}
+            {{- end }}
           {{- end }}
           {{- with $root.Values.envFrom }}
           envFrom:
@@ -152,6 +159,11 @@ spec:
             {{- if (($root.Values.secretMounts | default dict).enabled) }}
             - name: app-secrets
               mountPath: {{ $root.Values.secretMounts.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if $tunnelTLS }}
+            - name: robot-tunnel-tls
+              mountPath: /etc/admin-frame/robot-tunnel
               readOnly: true
             {{- end }}
             {{- if and $ccEnabled $root.Values.configCenter.cacheVolume }}
@@ -191,6 +203,17 @@ spec:
                   items:
                     {{- toYaml .items | nindent 20 }}
               {{- end }}
+        {{- end }}
+        {{- if $tunnelTLS }}
+        - name: robot-tunnel-tls
+          secret:
+            secretName: {{ $w.tunnel.tls.secretName }}
+            defaultMode: 0400
+            items:
+              - key: {{ $w.tunnel.tls.certKey | default "tls.crt" }}
+                path: tls.crt
+              - key: {{ $w.tunnel.tls.keyKey | default "tls.key" }}
+                path: tls.key
         {{- end }}
         {{- if and $ccEnabled $root.Values.configCenter.cacheVolume }}
         # ADR-0016：本地配置缓存；仅灾备，首次部署须先起 config-api。
