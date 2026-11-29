@@ -60,6 +60,9 @@
 | `slo.availability.burn_slow` | P2 | 可用性错误预算持续燃烧（1h+6h > 6x） | [slo-error-budget.md](./slo-error-budget.md) |
 | `slo.latency.p99_high` | P2 | P99 时延持续超过 1s（SLO） | [slo-error-budget.md](./slo-error-budget.md) |
 | `backup.failed` | P2 | 数据库备份 CronJob 连续失败或校验不通过，RPO 有风险 | [backup-restore.md](./backup-restore.md) |
+| `filestore.upload.error_rate_high` | P2 | 文件中心上传失败率 > 5% 持续 10m（`filestore_upload_total{result="error"}`） | [filestore.md](./filestore.md) |
+| `filestore.quota.reject_rate_high` | P2 | 配额拒绝率偏高持续 30m（`filestore_quota_rejected_total`） | [filestore.md](./filestore.md) |
+| `filestore.pending.backlog` | P2 | 待完成票据堆积 > 1000 持续 30m（`filestore_pending_tickets`） | [filestore.md](./filestore.md) |
 | `config.client_stale` | P1 | 客户端快照超过 5 分钟未成功刷新（`config_client_snapshot_age_seconds > 300`），进程继续使用上一份已验签快照 | [config-center.md](./config-center.md) |
 | `config.publish_failure` | P1 | 配置发布失败率超过 5%（`config_release_publish_total{result="fail"}`），指针 CAS 或签名链路异常 | [config-center.md](./config-center.md) |
 | `config.rollback` | P1 | 触发配置回滚（`config_release_rollback_total{result="success"}` 增长），需确认影响面与审计 | [config-center.md](./config-center.md) |

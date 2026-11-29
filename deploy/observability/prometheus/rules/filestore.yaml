@@ -1,0 +1,52 @@
+# 文件中心告警（docs/filestore.md §13.2 / FS-R08）。
+#
+# 指标来源：internal/filestore/observability。
+# 未落地项（挂账）：FilestoreStorageUnavailable（依赖 /readyz storage 探针导出）、
+# FilestoreSweepStalled（需 last-success 时间戳）、FilestoreScanBacklog（M4）。
+groups:
+  - name: admin-frame-filestore
+    rules:
+      - alert: FilestoreUploadErrorRateHigh
+        expr: |
+          (
+            sum(rate(filestore_upload_total{result="error"}[10m]))
+            / clamp_min(sum(rate(filestore_upload_total[10m])), 1e-9)
+          ) > 0.05
+          and
+          sum(rate(filestore_upload_total[10m])) > 0.1
+        for: 10m
+        labels:
+          severity: P2
+          alert_id: filestore.upload.error_rate_high
+        annotations:
+          summary: "文件中心上传失败率持续偏高"
+          description: "filestore_upload_total{result=\"error\"} 占比 > 5% 持续 10m。先查对象存储与驱动能力，再看配额/魔数拒绝是否被记成 error。"
+          runbook_url: docs/runbooks/filestore.md
+
+      - alert: FilestoreQuotaRejectRateHigh
+        expr: |
+          rate(filestore_quota_rejected_total[30m]) > 0.05
+          and
+          (
+            rate(filestore_quota_rejected_total[30m])
+            / clamp_min(sum(rate(filestore_upload_total[30m])) + rate(filestore_quota_rejected_total[30m]), 1e-9)
+          ) > 0.20
+        for: 30m
+        labels:
+          severity: P2
+          alert_id: filestore.quota.reject_rate_high
+        annotations:
+          summary: "文件中心配额拒绝率偏高"
+          description: "配额拒绝持续偏高，可能是套餐上限过低或 usage 对账漂移。按 filestore.md「配额误判」处置，勿长期关闭 quota_enforced。"
+          runbook_url: docs/runbooks/filestore.md
+
+      - alert: FilestorePendingTicketsBacklog
+        expr: filestore_pending_tickets > 1000
+        for: 30m
+        labels:
+          severity: P2
+          alert_id: filestore.pending.backlog
+        annotations:
+          summary: "文件中心待完成票据堆积"
+          description: "pending 票据 > 1000 持续 30m。检查客户端是否未 complete、worker sweep 是否停滞、multipart TTL 是否过短。"
+          runbook_url: docs/runbooks/filestore.md

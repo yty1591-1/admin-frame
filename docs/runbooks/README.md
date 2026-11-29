@@ -25,6 +25,7 @@
 | [notification-delivery.md](./notification-delivery.md) | 通知投递失败 / 回执异常 |
 | [tenant-onboarding.md](./tenant-onboarding.md) | 租户开通 |
 | [tenant-suspend.md](./tenant-suspend.md) | 租户停用 |
+| [filestore.md](./filestore.md) | 文件中心：桶不可用 / 上传失败 / 配额误判 / pending 堆积 / sweep 停滞 |
 
 ## 事故管理入口（ENT-18）
 
