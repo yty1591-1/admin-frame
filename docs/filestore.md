@@ -769,7 +769,7 @@ func (b *Boundary) Purge(ctx context.Context, tenantID string, batchSize int) (i
 | domain 单测 | 状态机全部合法/非法迁移、键构造、类型策略、文件名消毒、用量差额计算 | TEST-02（≥70%） |
 | app 单测 | ticket/complete/abort 正常与异常路径、幂等、配额预占与校正、越权 | — |
 | **越权用例** | B 商户访问 A 商户文件返回 40400；C 端仅本人；`self` 范围生效 | **TEST-03 必测，CI `-run` 点名** |
-| 仓储集成 | MySQL 真实读写、唯一约束冲突、`ON DUPLICATE KEY` 原子累加 | TEST-07（`tests/integration/filestore/`） |
+| 仓储集成 | MySQL 票据 FileID 往返；CreateTicket → Complete → Get → SoftDelete 烟测（内存 blob） | TEST-07（`tests/integration/filestore/`，需 `TEST_MYSQL_DSN`；FS-R07） |
 | 存储契约 | `storagetest.Contract`（已有）对 blob 适配层跑一遍；MinIO 集成 | `pkg/testkit.Storage`，`-tags=minio` |
 | 端到端 | 三端直传 → 下载 → 软删 → 恢复 → 回收站过期（M3） | `tests/e2e` |
 | 租户级联 | 处置后桶内该租户前缀为空、元数据归零、审计有 `file.purge` | 集成用例断言 |
@@ -786,7 +786,7 @@ func (b *Boundary) Purge(ctx context.Context, tenantID string, batchSize int) (i
 | **M1a 契约扩展** | `pkg/storage` 增 `PostPolicySigner` / `PartPresigner` / `PartLister` / `Copier` / `ListOptions.Delimiter`；s3·minio·obs 用 SDK、oss·cos 自建签名；`storagetest` 增 POLICY-01～06 契约用例 | `go build ./...`；`storagetest` 全驱动通过；四家驱动签名单测独立重算 HMAC 比对一致；MinIO 真实签名表单可直传 20 MiB |
 | **M1b 私有直传闭环** | 三表迁移、domain + app + infrastructure + transport、六端点（含 `abort`）、审计、指标、`check-filestore.sh` | `make openapi`、`make ci`、domain ≥70%、越权用例点名通过、MinIO 往返 |
 | **M1c 分片直传** | 分片票据 `mode=multipart` 全链路：`CreateMultipart` → 逐片签名 → `complete` 合并 → `Stat` 复核；`abort` 与 sweep 清理 | 1 GiB 文件经 MinIO 直传成功；超 1 GiB 在传输前被 Policy 拒绝；中断分片 24h 后被清理 |
-| **M1 偿还（FS-R）** | 见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)：R01 file_id 落库、R02 配额注入、R03 指标挂钩、R04 分片硬校验（**已关闭**）；R05～R08 文档/门禁/集成/运维 | 以 remediation 进度表与对应提交为准 |
+| **M1 偿还（FS-R）** | 见 [filestore-remediation-plan.md](./filestore-remediation-plan.md)：R01～R06 **已关闭**；R07 集成烟测、R08 运维最小集 | 以 remediation 进度表与对应提交为准 |
 | **M2 多桶与临时桶** | `Copier` 落地临时桶转正、多桶策略、`ListOptions.Delimiter` 目录浏览 | 跨桶复制用例；`make vuln` / `check-license` 无新增风险 |
 | **M3 治理** | 配额三步全链路、回收站、sweep 四任务、租户 Boundary、`usage` 端点 | 配额超限 42900 用例；租户处置后桶内归零（集成断言）；`check-tenant` 通过 |
 | **M4 内容安全** | 魔数校验、ClamAV / 云审核接入、`quarantined` 全链路 | EICAR 样本被拒且**对外 40400**；`file.scan_result` 审计 |
