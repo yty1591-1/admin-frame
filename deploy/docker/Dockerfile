@@ -6,6 +6,13 @@
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine3.24 AS builder
 WORKDIR /src
 RUN apk add --no-cache ca-certificates git
+# 模块代理在 builder 里默认走官方源，国内/受限网络会成片
+# `Get "https://proxy.golang.org/...": unexpected EOF`（2026-11-30 本地 ci-full
+# 镜像扫描阶段实测），与仓库其他位置统一改用 goproxy.cn。构建时可覆盖：
+#   docker build --build-arg GOPROXY=https://proxy.golang.org,direct ...
+# 多阶段间不继承 ENV，故用 ARG + ENV 只作用于本阶段。
+ARG GOPROXY=https://goproxy.cn,direct
+ENV GOPROXY=${GOPROXY}
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
@@ -21,7 +28,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
 
 FROM alpine:3.24 AS runtime
 RUN adduser -D -u 10001 appuser \
-  && apk add --no-cache ca-certificates tzdata wget \
+  && apk add --no-cache ca-certificates tzdata wget curl \
   && mkdir -p /app/configs
 WORKDIR /app
 COPY --from=builder /out/app /app/app

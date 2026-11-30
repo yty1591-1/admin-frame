@@ -166,18 +166,23 @@ else
 fi
 
 echo "==> LB-05: load tests must not enter the default gate"
-CI_LINE="$(awk '/^ci:/{print; exit}' Makefile)"
-if [[ -z "${CI_LINE}" ]]; then
-  fail "cannot locate 'ci:' target in Makefile"
+# 门禁清单在 ci-gates（make ci 只是 CI_STRICT=1 的严格入口，转发到 ci-gates）。
+# 兼容两种写法：优先读 ci-gates，缺失时退回 ci。
+GATE_LINE="$(awk '/^ci-gates:/{print; exit}' Makefile)"
+if [[ -z "${GATE_LINE}" ]]; then
+  GATE_LINE="$(awk '/^ci:/{print; exit}' Makefile)"
+fi
+if [[ -z "${GATE_LINE}" ]]; then
+  fail "cannot locate 'ci-gates:' or 'ci:' target in Makefile"
 else
   # 按「独立 target 词」匹配：check-load-baseline 是登记门禁，不能因此误判。
   for token in "load-baseline" "check-e2e" "k6"; do
-    if printf '%s\n' "${CI_LINE}" | grep -Eq "(^|[[:space:]])${token}([[:space:]]|$)"; then
-      fail "ci target must not run '${token}' (PERF-06: load tests are not merge gates)"
+    if printf '%s\n' "${GATE_LINE}" | grep -Eq "(^|[[:space:]])${token}([[:space:]]|$)"; then
+      fail "gate target must not run '${token}' (PERF-06: load tests are not merge gates)"
     fi
   done
-  if [[ "${CI_LINE}" != *"check-load-baseline"* ]]; then
-    fail "ci target must include check-load-baseline (registry consistency only)"
+  if [[ "${GATE_LINE}" != *"check-load-baseline"* ]]; then
+    fail "gate target (ci-gates / ci) must include check-load-baseline (registry consistency only)"
   fi
 fi
 

@@ -252,6 +252,9 @@ docker build --target admin-api \
 - 扫描失败**不得**通过「放宽 severity / 加 ignore 文件」解决；须先升级依赖或基础镜像。确属不可触达且无修复时，按 DEPENDENCY_STANDARDS §5 走 ADR 豁免（含到期日）。  
 - 与 `govulncheck` 口径差异见 `docs/standards/dependency-standards.md` §5：`govulncheck` 按源码可达性判定，Trivy 按镜像实际内容判定，后者可能更严格。  
 - 镜像非 root 运行；不含 `.git` 与源码树（多阶段构建）。  
+- builder 阶段拉模块必须显式给 `GOPROXY`（本仓库默认 `https://goproxy.cn,direct`）。容器内的
+  `go mod download` 不会继承宿主或 workflow 的 `GOPROXY`，构建镜像时曾出现成片
+  `Get "https://proxy.golang.org/…": unexpected EOF`（2026-11-30 本地 `ci-full` 镜像扫描实测）。
 - **SBOM（RELS-13）**：每个镜像按**推送后的 digest** 生成 CycloneDX（Trivy `--format cyclonedx`），作为 `sbom-<cmd>` artifact 上传（保留 90 天），并以 `cosign attest --type cyclonedx` 附加到同一 digest。按 tag 生成 SBOM 会把「被扫描的镜像」与「被部署的镜像」解耦，禁止。
 - **签名（RELS-13）**：`cosign sign` 的对象必须是 digest（`<image>@sha256:...`），使用 **keyless**（OIDC → Fulcio 短期证书，`id-token: write`），不引入长期私钥 secret；签 tag 等于没签。
 - **部署前验签（RELS-14）**：`release.yml` 的 `verify` job 在第一次 `helm upgrade` 之前调用 `scripts/ci/verify-supply-chain.sh`，逐个校验 7 个镜像（后端 5 + `web-admin`/`web-biz`）的签名与 SBOM，失败即中止（`staging` 把 `verify` 列入 `needs`，没有「跳过继续」的路径）。
@@ -378,7 +381,7 @@ make ci
 
 | 工具 / 文件 | 作用 |
 |-------------|------|
-| `deploy/docker/Dockerfile` | 多 stage；版本 ARG；HEALTHCHECK；`BUILDPLATFORM` 交叉编译 |
+| `deploy/docker/Dockerfile` | 多 stage；版本 ARG；HEALTHCHECK；`BUILDPLATFORM` 交叉编译；builder 默认 `GOPROXY=https://goproxy.cn,direct`（可用 `--build-arg GOPROXY=` 覆盖） |
 | `.github/workflows/image.yml` | 发版镜像：多架构构建 + 推送 + Trivy 扫描 + CycloneDX SBOM + cosign keyless 签名/attestation |
 | `.github/workflows/release.yml` | 发布：迁移门禁 → **验签** → staging → **promote_image** → 金丝雀 → 放量 → 回滚 |
 | `scripts/ci/promote-image.sh` | RELS-17：`cosign copy` + 断言目标 digest/`.sig`/`.att` |

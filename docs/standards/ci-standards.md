@@ -4,7 +4,7 @@
 > **效力**：与 `docs/architecture/overview.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-29（CI-24：新增 `scripts/ci/check-runner-proxy.sh` —— `github.com` 不可达时 runner 会在 `Prepare all required actions` 阶段成片 TLS 超时，该失败发生在业务代码执行前，极易被误判成「本次改动弄坏了 CI」；脚本对每个 action 验 `info/refs` 与 `archive` 双路径 + gzip magic，并补 §3.4.2.1 的判定表与排查顺序，记下 `ghproxy.net` 从 000 变为 200 的漂移与 PowerShell `$env:` 不传 bash 的坑。CI-23：运行镜像必须 `apk upgrade` —— run #39 前端构建修好后首次真正跑到 Trivy，扫出 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 的 5 个 HIGH，而 alpine 仓库已有 `-r5`；升级后扫描 0 漏洞。CI-22：前端 Dockerfile 的 build 阶段固定 `--platform=$BUILDPLATFORM`——此前多架构构建在 QEMU 下重跑 pnpm/turbo/vite，run #38 实测卡死 36 分钟后被 45 分钟 timeout 杀掉；判据是日志里不得出现 `[linux/arm64 build N/M]`）
+> **最后更新**：2026-11-30（§3.4.3 补漏洞库出口：`govulncheck` 拉 `vuln.go.dev` 与 `GOPROXY` 无关，2026-11-30 本地 `make ci-full` 实测 `unexpected EOF`，同刻 `curl` 连续 `200` 但耗时 5.2～8.7s，判为传输抖动；`check-vuln.sh` 增加仅针对传输错误的指数退避重试（`VULN_FETCH_RETRIES` / `VULN_FETCH_DELAY`）并支持 `GOVULNDB`，判定口径与白名单不变。§5.1 补 `ci-full` 必须注入 `MIGRATE_DSN` 才能让 MG-07 真正执行，以及 `$(go env GOPATH)/bin` 未在 PATH 时 `golangci-lint` 报 `No such file or directory` 的环境坑。CI-24：新增 `scripts/ci/check-runner-proxy.sh` —— `github.com` 不可达时 runner 会在 `Prepare all required actions` 阶段成片 TLS 超时，该失败发生在业务代码执行前，极易被误判成「本次改动弄坏了 CI」；脚本对每个 action 验 `info/refs` 与 `archive` 双路径 + gzip magic，并补 §3.4.2.1 的判定表与排查顺序，记下 `ghproxy.net` 从 000 变为 200 的漂移与 PowerShell `$env:` 不传 bash 的坑）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -583,6 +583,25 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 >    而 `harbor.xiaosu.org.cn` 裸域名会 `not found`。`DOCKERHUB_MIRROR` 的值按
 >    `mirrors = [...]` 语义填写，即 `<host>/<proxy-project>`。
 
+**漏洞库出口（`vuln` job / `make vuln`）**：`govulncheck` 直连 `vuln.go.dev` 拉取漏洞库
+（`index/modules.json` 约 566KB，再按下标逐个拉 `ID/<OSV>.json.gz`）。这条链路与
+`GOPROXY` **无关**，`GOPROXY` 指向国内镜像也不会加速它。2026-11-30 本地 `make ci-full`
+实测：`Get "https://vuln.go.dev/ID/GO-2025-4007.json.gz": unexpected EOF`，
+同一时刻用 `curl` 探测 `index/modules.json` 连续三次 `200`、耗时 5.2～8.7s ——
+链路可用但吞吐低、易断流，属**传输层抖动**。
+
+处置口径（`scripts/ci/check-vuln.sh`）：
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `VULN_FETCH_RETRIES` | `3` | 仅对传输类错误重试；`exit 3`（真发现漏洞）与解析失败不重试 |
+| `VULN_FETCH_DELAY` | `5` | 首次退避秒数，逐次翻倍（5 → 10 → 20） |
+| `GOVULNDB` | 官方 | 指向可用镜像的漏洞库地址（govulncheck 原生支持） |
+
+判定口径不变：重试耗尽仍失败会**显式**报「属环境问题而非漏洞发现」，并提示改用
+`GOVULNDB`；白名单 `deps/vuln-allowlist.txt` 与到期日校验照旧。**不要**把这类失败
+登记成跳过豁免（CI-17），也不要关掉扫描。
+
 ### 3.5 发版镜像流水线（`.github/workflows/image.yml`）
 
 | 项 | 约定 |
@@ -762,17 +781,36 @@ make ci
 | 命令 | 覆盖 | 用途 |
 |------|------|------|
 | `make ci` | 必跑门禁 + 严格模式（任何跳过即失败；需 `IAM_TEST_MYSQL_DSN`） | 日常 / 提交前 |
-| `make ci-full` | 拉起 MySQL/Redis/MinIO + 严格 `ci-gates` + `tests/integration/...` + `-race` + 镜像 Trivy | 合并前 / 改 CI、依赖、覆盖率相关代码时 |
+| `make ci-full` | 拉起 MySQL/Redis/RustFS + 严格 `ci-gates` + `tests/integration/...` + `-race` + 镜像 Trivy | 合并前 / 改 CI、依赖、覆盖率相关代码时 |
 
 `make ci-strict` 是 `make ci` 的别名（保留兼容）。`make ci-full` 需要 docker + compose v2；
 `--skip-race` / `--skip-image` 仅用于排障，合并前不得作为「全绿」依据。
 `scripts/ci/ci-run.sh` 的 `ALLOW` 表必须保持为空——缺依赖时补齐环境，不得登记豁免。
+
+**`ci-full` 必须把 compose 的依赖真正接进门禁**（2026-11-30 实测踩到）：
+
+| 依赖 | 变量 | 不传的后果 |
+|---|---|---|
+| MySQL | `IAM_TEST_MYSQL_DSN` 等域 DSN | `check-iam-coverage.sh` 硬失败（已生效） |
+| MySQL | `MIGRATE_DSN` | `check-migration-gate.sh` 的 **MG-07** 只打印 `skipped`，严格模式下整轮失败——库起了却没用上 |
+| RustFS | `TEST_S3_*` | 存储相关集成用例静默不跑 |
+
+`ci-full` 现在把这些变量在调用 `ci-gates` 时一并注入（`MIGRATE_DSN` 默认复用
+`admin_frame_test` 的 DSN），所以本地与远端跑的是同一组断言，不是「本地更宽松」。
+
+**工具必须在 PATH**：`golangci-lint` / `govulncheck` / `goimports` / `gosec` 由
+`go install` 落在 `$(go env GOPATH)/bin`，而 WSL 与 Git Bash 默认不含该目录，
+表现为 `golangci-lint: No such file or directory`（环境缺失，不是门禁结论）。
+`ci-run.sh` 与 `gitee-job.sh` 已在执行前统一补齐 PATH；缺工具仍会硬失败。
 
 典型红绿不一致的成因与对策：
 
 | 现象 | 成因 | 对策 |
 |------|------|------|
 | 本地 `test-ci` 报 `IAM_TEST_MYSQL_DSN is required` | 未注入测试库 DSN（现已禁止跳过） | `make ci-full`，或 export 与远端一致的 DSN |
+| 报 `MG-07: skipped` 后严格失败 | 未传 `MIGRATE_DSN`，schema 探测没跑 | `make ci-full`（已自动注入） |
+| 报 `golangci-lint: No such file or directory` | `$(go env GOPATH)/bin` 不在 PATH | 重新执行 `make ci`（`ci-run.sh` 已补齐）或 `export PATH="$HOME/go/bin:$PATH"` |
+| `govulncheck` 报 `unexpected EOF` | `vuln.go.dev` 传输抖动，非漏洞 | 重试已内置（§3.4.3）；仍失败则设 `GOVULNDB` |
 | `image` job 报 HIGH CVE，本地 `make vuln` 绿 | govulncheck 看代码可达性，Trivy 扫二进制模块 + OS 包 | `make image-scan` / `make ci-full` |
 | `integration` job 红，本地只跑了 `make ci` | `tests/integration/...` 在 `ci-full` 步骤 3 | `make ci-full`，或 `make test-integration` |
 | 新增 job 本地没有对应命令 | job 与 make 目标各自演进 | `make check-ci-parity`（CI-16） |
@@ -866,7 +904,7 @@ make ci
 | `.github/workflows/image.yml` | 发版镜像构建 / 推送 / Trivy 扫描（§3.5） |
 | `.workflow/*.yml` | Gitee Go 强制执行 |
 | `scripts/ci/gitee-job.sh` | Gitee 与本地可复用的 job 实现 |
-| `scripts/ci/check-vuln.sh` | `vuln` job：govulncheck + `deps/vuln-allowlist.txt` 受控例外（带到期日） |
+| `scripts/ci/check-vuln.sh` | `vuln` job：govulncheck + `deps/vuln-allowlist.txt` 受控例外（带到期日）；漏洞库传输层抖动有界重试（`VULN_FETCH_RETRIES` / `VULN_FETCH_DELAY` / `GOVULNDB`） |
 | `scripts/ci/check-transport-imports.sh` | CI-09 |
 | `scripts/ci/check-ci-paths.sh` | CI-15 |
 | `scripts/ci/check-ci-parity.sh` | CI-16：workflow job ↔ 本地入口一致性 |
@@ -874,8 +912,8 @@ make ci
 | `scripts/ci/check-frontend-security.sh` | FE-S-01：XSS 出口巡检（v-html/innerHTML/eval/new Function/window.open 缺 noopener），例外见 `frontend-security-allowlist.txt`（带到期日；由 `frontend-check.sh` 第 4 步调用） |
 | `scripts/ci/check-frontend-gates.sh` | FE-G-06：apps 冒烟用例存在性 + `v-access`/`pageMap` 覆盖断言（由 `frontend-check.sh` 第 10 步调用） |
 | `frontend/.node-version` / `frontend/pnpm-lock.yaml` | 前端工具链钉扎（Node 24.16.0 + pnpm 11.16.0） |
-| `scripts/ci/ci-run.sh` | CI-17：跳过项汇总；默认严格（被 `make ci` 调用），不允许豁免跳过 |
-| `scripts/ci/ci-full.sh` | CI-17：本地判定等价（service 容器 + integration + `-race` + 镜像扫描） |
+| `scripts/ci/ci-run.sh` | CI-17：跳过项汇总；默认严格（被 `make ci` 调用），不允许豁免跳过；执行前补齐 `$(go env GOPATH)/bin` |
+| `scripts/ci/ci-full.sh` | CI-17：本地判定等价（service 容器 + integration + `-race` + 镜像扫描），并注入 `MIGRATE_DSN` 等依赖变量 |
 | `scripts/ci/run-race-tests.sh` | 容器内 `-race`（补足本地无 CGO 的降级） |
 | `scripts/ci/check-image-scan.sh` | 本地复现 `image` job 的 Trivy 扫描 |
 | `scripts/ci/check-openapi.sh` | API-01/07/08 |

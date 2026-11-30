@@ -20,6 +20,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
+# 与 scripts/ci/gitee-job.sh 一致：Go 安装的工具（golangci-lint / govulncheck /
+# goimports / gosec）落在 $(go env GOPATH)/bin，而 WSL 与 Git Bash 默认不把该目录
+# 放进 PATH，`make ci` 会以 `golangci-lint: No such file or directory` 失败——
+# 这是环境缺失，不是门禁结论。这里补齐后再执行，缺工具仍会硬失败（不豁免）。
+if command -v go >/dev/null 2>&1; then
+  go_bin="$(go env GOPATH 2>/dev/null || true)/bin"
+  if [[ -n "${go_bin}" && -d "${go_bin}" ]]; then
+    case ":${PATH}:" in
+      *":${go_bin}:"*) ;;
+      *) export PATH="${go_bin}:${PATH}" ;;
+    esac
+  fi
+fi
+
 LOG_DIR="${CI_LOG_DIR:-tmp/ci}"
 mkdir -p "${LOG_DIR}"
 log="${LOG_DIR}/ci-$(date +%Y%m%d-%H%M%S).log"

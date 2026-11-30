@@ -87,6 +87,9 @@ MYSQL_DSN="app:app@tcp(127.0.0.1:${MYSQL_PORT})/admin_frame_test?parseTime=true&
 REDIS_ADDR="127.0.0.1:${REDIS_PORT}"
 S3_ENDPOINT="http://127.0.0.1:${RUSTFS_PORT}"
 S3_BUCKET="admin-frame"
+# MG-07（迁移 schema 探测）需要真实 MySQL；compose 已起库，这里必须传，
+# 否则门禁只会打印「skipped」，与远端判定不等价（CI-17）。
+MIGRATE_DSN="${MIGRATE_DSN:-${MYSQL_DSN}}"
 
 # 变更行覆盖率（P1-5）只有在拿到 base ref 时才运行，这里补上，避免它变成永久 SKIP。
 for base in origin/main main; do
@@ -103,6 +106,7 @@ IAM_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   NOTIFY_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   FEATUREFLAG_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   CONFIGCENTER_TEST_MYSQL_DSN="${MYSQL_DSN}" \
+  MIGRATE_DSN="${MIGRATE_DSN}" \
   CI_STRICT=1 bash scripts/ci/ci-run.sh ci-gates
 
 if [[ "${SKIP_INTEGRATION}" -eq 0 ]]; then
