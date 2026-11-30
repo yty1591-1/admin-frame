@@ -168,7 +168,7 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
 | OIDC / cosign keyless | 有 Fulcio | 无 | GitHub 走 keyless；其它平台用 `COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY`（RELS-18） |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
-| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **四个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉、**action 内部还会再 clone 第三方仓库或拉 release 资产**（Trivy / cosign 这类工具型 action） | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3）；工具型 action 一律 `skip-*-setup` + 本地脚本装（见 §3.4.6） |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **四个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉、**action 内部还会再 clone 第三方仓库或拉 release 资产**（Trivy / cosign 这类工具型 action） | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧默认 `docker.1ms.run`（`DOCKERHUB_MIRROR` 可覆盖，设 `-` 强制直连）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3）；工具型 action 一律 `skip-*-setup` + 本地脚本装（见 §3.4.6） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
@@ -571,17 +571,16 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 的链路可能只有几十 KB/s 并中途 `unexpected EOF`（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后失败），
 表现为 `ERROR: failed to solve: failed to copy: … EOF`，日志里停在 `# syntax=docker/dockerfile:1`。
 
-对策：`image.yml` 在**非 GitHub 平台**把 `docker.io` 指向 Harbor 的 pull-through cache
-（默认 `harbor.xiaosu.org.cn/admin_frame`，对 docker.io 匿名可读，无需额外凭据），
-做法是在建 builder 时注入 buildkitd 配置。GitHub hosted runner 到 docker.io 通畅，保持直连。
-换地址用 Repository variable `DOCKERHUB_MIRROR` 覆盖。
+对策：`image.yml` 默认把 `docker.io` 指向公共加速代理 `docker.1ms.run`
+（buildkitd `[registry."docker.io"].mirrors`），无需额外凭据。
+换地址用 Repository variable `DOCKERHUB_MIRROR`；设为 `-` 强制直连 docker.io。
+若改回 Harbor pull-through，值需带项目前缀（如 `harbor.xiaosu.org.cn/admin_frame`）。
 
 > 两个易踩的坑：
 > 1. **必须用 `setup-buildx` 的 `config` 注入**。`docker-container` driver 的 buildkitd 跑在
 >    独立容器里，改宿主 `/etc/docker/daemon.json` 对它完全无效（2026-11-27 实测）。
-> 2. **代理项目路径要带项目前缀**：`harbor.xiaosu.org.cn/admin_frame` 能解析 `library/alpine`，
->    而 `harbor.xiaosu.org.cn` 裸域名会 `not found`。`DOCKERHUB_MIRROR` 的值按
->    `mirrors = [...]` 语义填写，即 `<host>/<proxy-project>`。
+> 2. **Harbor 类代理要带项目前缀**：`harbor.xiaosu.org.cn/admin_frame` 能解析
+>    `library/alpine`，裸域名会 `not found`。公共代理（如 `docker.1ms.run`）一般只需 host。
 
 **漏洞库出口（`vuln` job / `make vuln`）**：`govulncheck` 直连 `vuln.go.dev` 拉取漏洞库
 （`index/modules.json` 约 566KB，再按下标逐个拉 `ID/<OSV>.json.gz`）。这条链路与

@@ -64,12 +64,10 @@ env:
   # scripts/ci/check-image-scan.sh 已统一用它 —— 两边同源，扫出的结论才可比。
   TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
   TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
-  # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。自建 runner 到 docker.io
-  # 的链路可能极慢甚至中断（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后 EOF），
-  # 非 GitHub 平台统一走 Harbor 的 pull-through cache（对 docker.io 匿名可读）。
-  # GitHub hosted runner 到 docker.io 通畅，保持直连，避免多一跳内网依赖。
-  # 覆盖方式：设 Repository variable DOCKERHUB_MIRROR（设为空字符串可强制直连）。
-  DOCKERHUB_MIRROR: ${{ vars.DOCKERHUB_MIRROR || (github.server_url != 'https://github.com' && 'harbor.xiaosu.org.cn/admin_frame' || '') }}
+  # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。默认走公共加速代理
+  # docker.1ms.run；自建 runner / GitHub hosted 均适用。换地址或强制直连：
+  # 设 Repository variable DOCKERHUB_MIRROR（设为 "-" 表示直连 docker.io）。
+  DOCKERHUB_MIRROR: ${{ vars.DOCKERHUB_MIRROR || 'docker.1ms.run' }}
 
 jobs:
   image:
@@ -166,8 +164,9 @@ jobs:
           MIRROR: ${{ env.DOCKERHUB_MIRROR }}
         run: |
           set -euo pipefail
-          if [[ -z "${MIRROR}" ]]; then
-            echo "未配置 DOCKERHUB_MIRROR，buildkit 将直连 docker.io"
+          # "-" 显式直连；空串也按直连处理（兼容旧「清空变量」口径）。
+          if [[ -z "${MIRROR}" || "${MIRROR}" == "-" ]]; then
+            echo "DOCKERHUB_MIRROR 为空或 '-'，buildkit 将直连 docker.io"
             exit 0
           fi
           cfg="${RUNNER_TEMP:-/tmp}/buildkitd.toml"
