@@ -7,7 +7,7 @@ import (
 	storagepkg "github.com/admin-frame/admin-frame/pkg/storage"
 )
 
-// 对象键规范（docs/filestore.md §4.1）：
+// 对象键规范（docs/design/filestore/filestore.md §4.1）：
 //
 //	{env}/{category}/{tenant_id}/{yyyy}/{mm}/{file_id}.{ext}
 //

@@ -14,7 +14,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/crypto"
 )
 
-// 默认锁定策略，与 docs/identity-authn.md §10 一致。
+// 默认锁定策略，与 docs/design/identity/identity-authn.md §10 一致。
 const (
 	// DefaultLockoutMaxFailures 窗口内最大失败次数。
 	DefaultLockoutMaxFailures = 5

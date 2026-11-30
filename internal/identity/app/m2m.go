@@ -1,6 +1,6 @@
 package app
 
-// 本文件实现 M2M 机器身份用例（docs/identity-authn.md §21.2）。
+// 本文件实现 M2M 机器身份用例（docs/design/identity/identity-authn.md §21.2）。
 //
 // 边界：
 //   - 只做 client_credentials；不签发 refresh token，不支持 token exchange / on-behalf-of；

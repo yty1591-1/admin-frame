@@ -3,7 +3,7 @@
 // 本包只承载纯类型与 context 辅助函数，不放缓存、数据库或业务判定：
 // 快照由 internal/iam/app 实现 security.SnapshotLoader 加载，由 AuthZ 中间件
 // 写入请求 context，业务 app 再读取 authz.Snapshot.Scopes 落实数据范围
-// （docs/rbac-iam.md §6.3 / §8.2）。
+// （docs/design/iam/rbac-iam.md §6.3 / §8.2）。
 //
 // 依赖方向：authz 只依赖标准库；不得 import 任何业务域。
 package authz

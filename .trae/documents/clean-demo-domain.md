@@ -61,13 +61,13 @@
 ### 6. 文档同步
 
 - [README.md](file:///d:/MyDocument/admin-frame/README.md)：worker 描述改为“后台任务骨架（异步运行时待 ENT-03）”；删除 C 端下单 curl 示例，改为健康检查/IAM 调用示例；目录树改为 `internal/iam`、`internal/platform` 等实际结构。
-- [docs/TESTING_STANDARDS.md](file:///d:/MyDocument/admin-frame/docs/TESTING_STANDARDS.md#L51-L56)：TEST-03 表格改为 B 端 IAM 隔离用例；注明 C 端当前仅 probe，首个 C 端资源落地时恢复 `TestUserOwnership`；同步第 127 行示例路径。
-- [docs/PERFORMANCE_STANDARDS.md](file:///d:/MyDocument/admin-frame/docs/PERFORMANCE_STANDARDS.md#L43)：示例行改为 `iam.authorize.CacheHit`；第 57 行命令改为 `BenchmarkAuthorize_CacheHit`。
+- [docs/standards/testing-standards.md](file:///d:/MyDocument/admin-frame/docs/TESTING_STANDARDS.md#L51-L56)：TEST-03 表格改为 B 端 IAM 隔离用例；注明 C 端当前仅 probe，首个 C 端资源落地时恢复 `TestUserOwnership`；同步第 127 行示例路径。
+- [docs/standards/performance-standards.md](file:///d:/MyDocument/admin-frame/docs/PERFORMANCE_STANDARDS.md#L43)：示例行改为 `iam.authorize.CacheHit`；第 57 行命令改为 `BenchmarkAuthorize_CacheHit`。
 - [docs/perf/BASELINES.md](file:///d:/MyDocument/admin-frame/docs/perf/BASELINES.md)：删除 `order.domain.NewOrder` 行（其余 5 个 benchmark 已存在，`check-perf.sh` 仍通过）。
-- [docs/CODE_STYLE.md](file:///d:/MyDocument/admin-frame/docs/CODE_STYLE.md#L86)：import 示例改 `internal/iam/domain`。
+- [docs/standards/code-style.md](file:///d:/MyDocument/admin-frame/docs/CODE_STYLE.md#L86)：import 示例改 `internal/iam/domain`。
 - [.mockery.yaml](file:///d:/MyDocument/admin-frame/.mockery.yaml)：注释示例改 `internal/iam/app`。
-- [docs/storage-s3-oss.md](file:///d:/MyDocument/admin-frame/docs/storage-s3-oss.md)：标注“files 演示 API 已随演示域移除”，保留 `pkg/storage` 能力说明。
-- [docs/rbac-iam.md](file:///d:/MyDocument/admin-frame/docs/rbac-iam.md)：权限常量来源改为 `internal/iam/perm.go`（演示权限标注 deprecated）；第 1361/1585 行的必测函数改为新名称；角色授权示例改为平台权限。
+- [docs/design/storage/storage-s3-oss.md](file:///d:/MyDocument/admin-frame/docs/storage-s3-oss.md)：标注“files 演示 API 已随演示域移除”，保留 `pkg/storage` 能力说明。
+- [docs/design/iam/rbac-iam.md](file:///d:/MyDocument/admin-frame/docs/rbac-iam.md)：权限常量来源改为 `internal/iam/perm.go`（演示权限标注 deprecated）；第 1361/1585 行的必测函数改为新名称；角色授权示例改为平台权限。
 - [docs/platform-remediation-plan.md](file:///d:/MyDocument/admin-frame/docs/platform-remediation-plan.md)：顶部加“历史整改记录，文中演示域路径已移除”状态说明，不改写历史 AC。
 - [docs/production-readiness-gaps.md](file:///d:/MyDocument/admin-frame/docs/production-readiness-gaps.md)：更新“演示域处理”措辞、执行记录、状态跟踪与附录 C（由“移除清单”改为“已移除清单/完成情况”）。
 

@@ -23,7 +23,7 @@ const (
 	IdentitySMSDriverAliyun = "aliyun"
 )
 
-// IdentityConfig 是身份域认证参数（docs/identity-authn.md §10）。
+// IdentityConfig 是身份域认证参数（docs/design/identity/identity-authn.md §10）。
 //
 // 默认 enabled=false：未显式开启时保持「只有验签」的既有行为，升级不改变鉴权来源。
 type IdentityConfig struct {
@@ -123,7 +123,7 @@ func (s IdentitySubjectConfig) DecodeKeys() (map[string][]byte, error) {
 	return keys, nil
 }
 
-// IdentitySMSConfig 是 C 端短信验证码参数（docs/identity-authn.md §8.1 / §10）。
+// IdentitySMSConfig 是 C 端短信验证码参数（docs/design/identity/identity-authn.md §8.1 / §10）。
 type IdentitySMSConfig struct {
 	// Enabled 是否启用短信验证码发送端点；仅 C 端允许开启。
 	Enabled bool `yaml:"enabled"`
@@ -158,7 +158,7 @@ type IdentitySMSConfig struct {
 	BreakerTimeout time.Duration `yaml:"breaker_timeout"`
 }
 
-// IdentityOAuthConfig 是 C 端 OAuth 授权码登录参数（docs/identity-authn.md §8.2 / §10）。
+// IdentityOAuthConfig 是 C 端 OAuth 授权码登录参数（docs/design/identity/identity-authn.md §8.2 / §10）。
 type IdentityOAuthConfig struct {
 	// AutoProvision 未映射身份是否自动建号；默认关闭（失败关闭）。
 	AutoProvision bool `yaml:"auto_provision"`
@@ -214,7 +214,7 @@ type IdentityOAuthProviderConfig struct {
 	IDTokenLeeway time.Duration `yaml:"id_token_leeway"`
 }
 
-// IdentitySAMLConfig 是 C 端 SAML 2.0 SP-initiated SSO 参数（docs/identity-authn.md §8.3 / §10）。
+// IdentitySAMLConfig 是 C 端 SAML 2.0 SP-initiated SSO 参数（docs/design/identity/identity-authn.md §8.3 / §10）。
 type IdentitySAMLConfig struct {
 	// Enabled 是否启用 SAML 登录；关闭时不注册任何 SAML 路由。
 	Enabled bool `yaml:"enabled"`
@@ -272,7 +272,7 @@ type IdentitySAMLProviderConfig struct {
 	MetadataXML string `yaml:"metadata_xml"`
 }
 
-// IdentityM2MConfig 是 M2M 机器身份参数（docs/identity-authn.md §21.2 / §10.1）。
+// IdentityM2MConfig 是 M2M 机器身份参数（docs/design/identity/identity-authn.md §21.2 / §10.1）。
 //
 // 默认关闭：enabled=false 时三个 /{端}/v1/auth/token 路由均不注册（404），
 // 不读表、不参与健康检查；开启但配置非法必须启动失败。
@@ -307,7 +307,7 @@ func (m IdentityM2MConfig) ScopeAllowed(scope string) bool {
 	return false
 }
 
-// IdentitySCIMConfig 是 SCIM 2.0 目录同步参数（docs/identity-authn.md §21.1 / §10.1）。
+// IdentitySCIMConfig 是 SCIM 2.0 目录同步参数（docs/design/identity/identity-authn.md §21.1 / §10.1）。
 //
 // 默认关闭：enabled=false 时不注册 /admin/scim/v2 路由，不读 SCIM 表、不参与健康检查；
 // 仅 admin-api 允许开启，biz-api / c-api 出现 enabled=true 直接启动失败。
@@ -348,7 +348,7 @@ func (s IdentitySCIMConfig) AutoProvision() bool {
 	return s.AutoProvisionPtr == nil || *s.AutoProvisionPtr
 }
 
-// IdentityMFAConfig 是 A 端多因素认证参数（docs/identity-authn.md §10）。
+// IdentityMFAConfig 是 A 端多因素认证参数（docs/design/identity/identity-authn.md §10）。
 type IdentityMFAConfig struct {
 	// AdminRequired 表示 A 端密码登录后必须完成 TOTP 才能获得管理令牌；生产强制开启。
 	AdminRequired bool `yaml:"admin_required"`

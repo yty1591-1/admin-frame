@@ -2,7 +2,7 @@
 
 > 状态：待评审
 > 范围：`frontend/apps/web-admin` 登录链路 + 后端 identity 域新增 `GET /admin/v1/me` + A 端 OpenAPI
-> 关联：`docs/FRONTEND_INTEGRATION_REVIEW.md`（FEINT-01 ~ FEINT-05）、`docs/API_STANDARDS.md` §4.5
+> 关联：`docs/FRONTEND_INTEGRATION_REVIEW.md`（FEINT-01 ~ FEINT-05）、`docs/standards/api-standards.md` §4.5
 > 决策：仅覆盖 web-admin；补齐 `/admin/v1/me`；MFA 做「两步校验 + 强制绑定」完整闭环
 
 ---

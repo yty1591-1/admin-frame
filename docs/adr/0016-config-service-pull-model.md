@@ -2,7 +2,7 @@
 
 - 状态：Accepted（已接受，2026-11-16）
 - 日期：2026-11-16
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)（被本 ADR 取代决策 4 / 10）、[ADR-0014](0014-secret-management-envelope-encryption.md)、[ADR-0015](0015-config-hot-reload-whitelist.md)、[`../ARCHITECTURE.md`](../ARCHITECTURE.md) §4.4 / §5.6 / §17、[`../CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md)
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)（被本 ADR 取代决策 4 / 10）、[ADR-0014](0014-secret-management-envelope-encryption.md)、[ADR-0015](0015-config-hot-reload-whitelist.md)、[`../ARCHITECTURE.md`](../architecture/overview.md) §4.4 / §5.6 / §17、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md)
 
 ## 背景
 

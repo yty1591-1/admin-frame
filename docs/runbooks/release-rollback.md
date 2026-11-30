@@ -78,6 +78,6 @@ bash scripts/ci/release-smoke.sh https://admin.example.com <期望版本>
 ## 相关链接
 
 - [ALERTS.md](./ALERTS.md)
-- [RELEASE_STANDARDS.md](../RELEASE_STANDARDS.md)
-- [DATA_STANDARDS.md](../DATA_STANDARDS.md)
+- [RELEASE_STANDARDS.md](../standards/release-standards.md)
+- [DATA_STANDARDS.md](../standards/data-standards.md)
 - [docs/release/CHECKLIST.md](../release/CHECKLIST.md)

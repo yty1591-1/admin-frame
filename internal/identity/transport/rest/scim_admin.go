@@ -1,6 +1,6 @@
 package rest
 
-// 本文件实现 SCIM 2.0 的 A 端管理端点（docs/identity-authn.md §21.1.6）：
+// 本文件实现 SCIM 2.0 的 A 端管理端点（docs/design/identity/identity-authn.md §21.1.6）：
 //   - GET    /admin/v1/auth/scim/tokens       列出令牌指纹与状态
 //   - POST   /admin/v1/auth/scim/tokens       签发令牌（返回一次原文）
 //   - DELETE /admin/v1/auth/scim/tokens/{id}  吊销令牌

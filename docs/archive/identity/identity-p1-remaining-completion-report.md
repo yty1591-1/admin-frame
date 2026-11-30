@@ -153,7 +153,7 @@ go test ./internal/identity/infrastructure/persistence/... PASS
   - password/reset、mfa/reset → `credential`；
   - DELETE account → `delete`；
   - 单会话撤销 / revoke-all → `session`。
-- 文档同步：[PERMISSIONS.md](../../../docs/iam/PERMISSIONS.md)、[identity-authn.md](../.././identity-authn.md)、OpenAPI `paths/admin/auth.yaml`。
+- 文档同步：[PERMISSIONS.md](../../../docs/iam/PERMISSIONS.md)、[identity-authn.md](../../design/identity/identity-authn.md)、OpenAPI `paths/admin/auth.yaml`。
 
 ### 5.2 验证
 

@@ -10,7 +10,7 @@
 #   kind create cluster --name af-verify --image kindest/node:v1.34.3
 #   helm install prometheus-operator-crds prometheus-community/prometheus-operator-crds -n monitoring --create-namespace
 #   kubectl create ns admin-frame
-#   # MySQL / Redis / Secret 见 docs/deploy-kind-verify.md
+#   # MySQL / Redis / Secret 见 docs/guides/deploy-kind-verify.md
 #
 # 镜像：镜像需先 `kind load docker-image` 或导入节点（本地构建 tag=verify）。
 image:

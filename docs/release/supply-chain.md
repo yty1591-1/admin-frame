@@ -1,7 +1,7 @@
 # 供应链安全：SBOM、签名与部署前验签（ENT-19）
 
 > **状态**：已落地（2026-11-05，静态门禁 + 本地等价演练通过；keyless 首次真跑挂账）
-> **上游**：[`RELEASE_STANDARDS.md`](../RELEASE_STANDARDS.md) RELS-13 / RELS-14、[`CI_STANDARDS.md`](../CI_STANDARDS.md) §3.5
+> **上游**：[`RELEASE_STANDARDS.md`](../standards/release-standards.md) RELS-13 / RELS-14、[`CI_STANDARDS.md`](../standards/ci-standards.md) §3.5
 > **门禁**：`make check-sbom`（SB-01～SB-11）；演练：`bash scripts/ci/supply-chain-rehearsal.sh`
 
 ## 1. 要解决的问题

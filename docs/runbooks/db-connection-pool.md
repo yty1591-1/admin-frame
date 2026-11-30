@@ -46,6 +46,6 @@
 ## 相关链接
 
 - [ALERTS.md](./ALERTS.md)
-- [DATA_STANDARDS.md](../DATA_STANDARDS.md)
-- [CONFIG_STANDARDS.md](../CONFIG_STANDARDS.md)
+- [DATA_STANDARDS.md](../standards/data-standards.md)
+- [CONFIG_STANDARDS.md](../standards/config-standards.md)
 - 故障注入演练记录：[alert-drill-ent06.md](../archive/verify/alert-drill-ent06.md)

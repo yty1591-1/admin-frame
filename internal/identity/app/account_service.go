@@ -39,7 +39,7 @@ const (
 	maxAdminLockDuration = 7 * 24 * time.Hour
 )
 
-// AccountService 是 A 端账号生命周期用例门面（docs/identity-authn.md §9、IDN-P0-02）。
+// AccountService 是 A 端账号生命周期用例门面（docs/design/identity/identity-authn.md §9、IDN-P0-02）。
 //
 // 复用 AuthService 的事务、审计与撤销失效设施，保证账号状态变更、会话撤销与审计
 // 在同一事务内完成；快照失效在提交后执行，失败只告警不影响业务结果。

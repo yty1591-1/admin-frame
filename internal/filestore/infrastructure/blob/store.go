@@ -224,7 +224,7 @@ func (s *Store) AbortMultipart(ctx context.Context, _, key, uploadID string) err
 // translate 把库层错误翻译为领域哨兵错误。
 //
 // 不保留原始错误文本：`storage: ...` 属于基础设施措辞，泄漏到 transport
-// 会让客户端看到内部依赖名（docs/filestore.md §7.3）。
+// 会让客户端看到内部依赖名（docs/design/filestore/filestore.md §7.3）。
 func translate(err error) error {
 	if err == nil {
 		return nil

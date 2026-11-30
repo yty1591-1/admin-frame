@@ -15,7 +15,7 @@ import (
 // UsageRepository 落 file_tenant_usage 表。
 //
 // 所有写路径都是单条原子 SQL，绝不「先 SELECT 再 UPDATE」：
-// 并发签票据时读-改-写会集体穿透限额（docs/filestore.md §6.2）。
+// 并发签票据时读-改-写会集体穿透限额（docs/design/filestore/filestore.md §6.2）。
 type UsageRepository struct {
 	db *sql.DB
 }
@@ -50,7 +50,7 @@ func (r *UsageRepository) Get(ctx context.Context, tenantID string) (domain.Usag
 
 // Reserve 实现 domain.UsageRepository。
 //
-// 两步在同一事务内完成（docs/filestore.md §6.2）：
+// 两步在同一事务内完成（docs/design/filestore/filestore.md §6.2）：
 //  1. INSERT ... ON DUPLICATE KEY UPDATE used_bytes = used_bytes + ?（原子累加）
 //  2. SELECT used_bytes ... FOR UPDATE 回读，超限则 ROLLBACK 使累加失效
 //

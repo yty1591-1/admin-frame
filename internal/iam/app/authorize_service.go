@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	// DefaultLoadTimeout 是回源 DB 的默认超时（docs/rbac-iam.md §8.2）。
+	// DefaultLoadTimeout 是回源 DB 的默认超时（docs/design/iam/rbac-iam.md §8.2）。
 	DefaultLoadTimeout = 300 * time.Millisecond
 	// DefaultMaxRoles 是单主体快照允许的最大角色数（iam.limits.max_roles_per_subject）。
 	DefaultMaxRoles = 20

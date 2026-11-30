@@ -43,7 +43,7 @@ grep -q "幂等吸收" internal/notification/app/receipt.go \
   || fail "receipt service must document idempotent absorption"
 grep -q "Transition" internal/notification/app/receipt.go \
   || fail "receipt must advance via domain state machine"
-grep -q "### 5.1 第三方回调接入模板" docs/RELIABILITY_STANDARDS.md \
+grep -q "### 5.1 第三方回调接入模板" docs/standards/reliability-standards.md \
   || fail "callback template section missing in RELIABILITY_STANDARDS.md"
 if [[ $FAIL -eq 0 ]]; then echo "    OK: callback template present (webhook verify + idempotent + state machine)"; fi
 

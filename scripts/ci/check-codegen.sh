@@ -10,7 +10,7 @@ FAIL=0
 MANIFEST="docs/codegen/MANIFEST.md"
 
 echo "==> GEN-01: manifest and standards"
-for f in "${MANIFEST}" docs/CODEGEN_STANDARDS.md .mockery.yaml; do
+for f in "${MANIFEST}" docs/standards/codegen-standards.md .mockery.yaml; do
   if [[ ! -f "${f}" ]]; then
     echo "ERROR: missing ${f}" >&2
     FAIL=1

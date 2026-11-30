@@ -52,7 +52,7 @@ func (p Principal) normalized() (Principal, error) {
 	return out, nil
 }
 
-// translate 把领域错误翻译为对外错误码（docs/filestore.md §7.3）。
+// translate 把领域错误翻译为对外错误码（docs/design/filestore/filestore.md §7.3）。
 //
 // 已经是业务错误（*apperr.AppError）的原样返回，避免二次包装成 50000。
 func translate(err error) error {

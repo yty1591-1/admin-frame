@@ -4,7 +4,7 @@ import (
 	"time"
 )
 
-// IAMConfig 是 RBAC 权限管理（IAM）运行参数（docs/rbac-iam.md §12.1）。
+// IAMConfig 是 RBAC 权限管理（IAM）运行参数（docs/design/iam/rbac-iam.md §12.1）。
 //
 // 默认 mode=off：未显式启用时保持历史静态权限表行为，避免升级即切换鉴权来源。
 type IAMConfig struct {
@@ -123,7 +123,7 @@ func (c IAMConfig) Enabled() bool {
 	return c.Mode == IAMModeShadow || c.Mode == IAMModeEnforce
 }
 
-// 鉴权数据来源模式（iam.mode，docs/rbac-iam.md §15.1）。
+// 鉴权数据来源模式（iam.mode，docs/design/iam/rbac-iam.md §15.1）。
 const (
 	// IAMModeOff 使用装配期静态角色表（回滚位）。
 	IAMModeOff = "off"

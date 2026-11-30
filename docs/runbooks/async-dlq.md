@@ -178,6 +178,6 @@ LIMIT 5;
 ## 相关链接
 
 - 告警目录：[ALERTS.md](./ALERTS.md)
-- 配置说明：[CONFIG_STANDARDS.md](../CONFIG_STANDARDS.md)（`async.*`）
-- 指标说明：[OBSERVABILITY_STANDARDS.md](../OBSERVABILITY_STANDARDS.md)（`async_*`）
-- 实施计划：[ENT-03](../production-readiness-implementation-plan.md#ent-03)
+- 配置说明：[CONFIG_STANDARDS.md](../standards/config-standards.md)（`async.*`）
+- 指标说明：[OBSERVABILITY_STANDARDS.md](../standards/observability-standards.md)（`async_*`）
+- 实施计划：[ENT-03](../plans/platform/production-readiness-implementation-plan.md#ent-03)

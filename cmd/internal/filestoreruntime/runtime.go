@@ -1,4 +1,4 @@
-// Package filestoreruntime 装配文件中心运行时（docs/filestore.md §9.2）。
+// Package filestoreruntime 装配文件中心运行时（docs/design/filestore/filestore.md §9.2）。
 //
 // 装配语义：
 //   - filestore.enabled=false → Handler / Sweeper 均为 nil，路由不注册（404）；

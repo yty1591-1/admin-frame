@@ -133,7 +133,7 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 	if err := registerRobotGateway(deps, mux); err != nil {
 		deps.Logger.Warn("robotgateway admin runtime unavailable, robot management disabled", "error", err)
 	}
-	// 文件中心（docs/filestore.md）：未启用时 Handler 为 nil，路由不注册（404）。
+	// 文件中心（docs/design/filestore/filestore.md）：未启用时 Handler 为 nil，路由不注册（404）。
 	if err := registerFilestore(deps, mux, appCfg); err != nil {
 		deps.Logger.Warn("filestore admin runtime unavailable, file management disabled", "error", err)
 	}

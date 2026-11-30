@@ -10,7 +10,7 @@ import (
 )
 
 // excludedKeys 是明确不进入配置中心的平台键及原因。
-// 理由须对齐 docs/CONFIG_STANDARDS.md §3.1.1；禁止「M1 暂不支持」等过时表述（CC-R-18）。
+// 理由须对齐 docs/standards/config-standards.md §3.1.1；禁止「M1 暂不支持」等过时表述（CC-R-18）。
 //
 //nolint:gosec // 仅为排除清单，不包含任何凭据值
 var excludedKeys = map[string]string{

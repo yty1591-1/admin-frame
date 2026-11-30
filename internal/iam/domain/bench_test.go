@@ -19,7 +19,7 @@ func benchPermissionSet(prefix string, n int) domain.PermissionSet {
 
 // BenchmarkReplaceRolePermissions_Diff 测量 200 权限整体替换时的差量计算成本。
 //
-// 对应 docs/rbac-iam.md §13.3「角色权限替换（200 权限）≤ 50ms（不含审计投递）」：
+// 对应 docs/design/iam/rbac-iam.md §13.3「角色权限替换（200 权限）≤ 50ms（不含审计投递）」：
 // 每次迭代都是「全量换掉」的最坏情况（200 新增 + 200 撤销），并包含结果排序。
 func BenchmarkReplaceRolePermissions_Diff(b *testing.B) {
 	current := benchPermissionSet("current", 200)

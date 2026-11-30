@@ -1,6 +1,6 @@
 package rest
 
-// 本文件实现 M2M 机器身份的两组 HTTP 端点（docs/identity-authn.md §21.2.2 / §21.2.4）：
+// 本文件实现 M2M 机器身份的两组 HTTP 端点（docs/design/identity/identity-authn.md §21.2.2 / §21.2.4）：
 //   - POST /{端}/v1/auth/token           协议端点，错误体按 RFC 6749 §5.2；
 //   - POST /admin/v1/auth/m2m/clients... 管理端点，沿用统一信封 {code,message,trace_id}。
 //

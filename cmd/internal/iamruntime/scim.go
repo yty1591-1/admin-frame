@@ -1,4 +1,4 @@
-// SCIM 组 → IAM 角色投影的装配实现（docs/identity-authn.md §21.1.3「角色投影」）。
+// SCIM 组 → IAM 角色投影的装配实现（docs/design/identity/identity-authn.md §21.1.3「角色投影」）。
 //
 // 依赖方向：身份域只定义 ScimRoleProvisioner 端口，本文件在 cmd 层实现它，
 // 身份域不 import IAM（§13.1）。绑定写入复用 BindingService，

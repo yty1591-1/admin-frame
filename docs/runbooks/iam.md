@@ -98,7 +98,7 @@
 ## 演练与验证
 
 - 本节承诺的降级行为已固化为可执行测试（`internal/iam/app/fault_injection_test.go`，随 `make test-ci` 运行，
-  矩阵见 [docs/rbac-iam.md §13.7](../rbac-iam.md)）：
+  矩阵见 [docs/design/iam/rbac-iam.md §13.7](../design/iam/rbac-iam.md)）：
   - Redis 不可用 → 回源 DB 仍可鉴权（`TestAuthorizeServiceDegradesWhenL2Unavailable`）；
   - 缓存失效失败 → 授权写入仍成功，由 TTL 兜底（`TestRoleServiceWriteSurvivesInvalidationFailure`）；
   - 审计出口抖动 → 积压可见并在退避后自动追平（`TestOutboxRelayDrainsBacklogAfterTransientFailure`）。
@@ -110,7 +110,7 @@
 - **范围**：`iam_permission`、`iam_role`、`iam_role_permission`、`iam_role_binding`、`iam_role_data_scope`、
   `iam_change_request`，以及平台异步表 `async_outbox`、`async_dlq`、`async_consumed` 和迁移历史表
   `schema_migrations`（ENT-03 起 IAM 审计 / 缓存事件写入 `async_outbox`）。备份频率、保留期与演练要求遵循
-  [DATA_STANDARDS §5](../DATA_STANDARDS.md)（DATA-07：每日全量、保留 ≥ 7 天、恢复演练 ≥ 每 6 个月一次）。
+  [DATA_STANDARDS §5](../standards/data-standards.md)（DATA-07：每日全量、保留 ≥ 7 天、恢复演练 ≥ 每 6 个月一次）。
 - **备份**：优先随业务库整库备份；单独备份 IAM 表时必须在停写窗口执行并记录备份点：
 
   ```bash
@@ -196,7 +196,7 @@
 ## 相关链接
 
 - 告警目录：[ALERTS.md](./ALERTS.md)
-- 专文：[docs/rbac-iam.md](../rbac-iam.md)（§8 鉴权决策、§11 可观测性、§15 发布与回滚）
+- 专文：[docs/design/iam/rbac-iam.md](../design/iam/rbac-iam.md)（§8 鉴权决策、§11 可观测性、§15 发布与回滚）
 - ADR：[docs/adr/0004-rbac-iam-domain.md](../adr/0004-rbac-iam-domain.md)
 - 权限目录：[docs/iam/PERMISSIONS.md](../iam/PERMISSIONS.md)
 - 发版回滚：[release-rollback.md](./release-rollback.md)

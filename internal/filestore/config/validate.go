@@ -9,7 +9,7 @@ import (
 	storagepkg "github.com/admin-frame/admin-frame/pkg/storage"
 )
 
-// 校验区间的边界值（docs/filestore.md §9.1）。
+// 校验区间的边界值（docs/design/filestore/filestore.md §9.1）。
 //
 // 区间是业务与协议共同决定的，不是随手取值：
 //   - 票据 / 下载 TTL 上限 1h：再长就等于「长期可用 URL」，与「不返回永久 URL」
@@ -34,7 +34,7 @@ const (
 	MaxCategoryLength = 32
 )
 
-// Validate 校验本域配置的跨字段关系（docs/filestore.md §9.1）。
+// Validate 校验本域配置的跨字段关系（docs/design/filestore/filestore.md §9.1）。
 //
 // env 与 storageMaxObjectBytes 由装配层显式传入：域包不反向依赖 platform，
 // 也不读环境变量（CFG-03 / LAYER-02）。

@@ -2,7 +2,7 @@ package config
 
 import "time"
 
-// 文件中心默认值（docs/filestore.md §9.1）。
+// 文件中心默认值（docs/design/filestore/filestore.md §9.1）。
 //
 // 这些常量与 internal/configcenter/spec 的 filestore 键默认值必须逐项一致：
 // 首装播种写入的就是这里经 ApplyDefaults 得到的值，两处漂移会导致

@@ -40,6 +40,6 @@
 ## 相关链接
 
 - [ALERTS.md](./ALERTS.md)
-- [RELIABILITY_STANDARDS.md](../RELIABILITY_STANDARDS.md)
-- [OBSERVABILITY_STANDARDS.md](../OBSERVABILITY_STANDARDS.md)
-- [RELEASE_STANDARDS.md](../RELEASE_STANDARDS.md)
+- [RELIABILITY_STANDARDS.md](../standards/reliability-standards.md)
+- [OBSERVABILITY_STANDARDS.md](../standards/observability-standards.md)
+- [RELEASE_STANDARDS.md](../standards/release-standards.md)

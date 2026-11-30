@@ -3,11 +3,11 @@
 > **历史文档（部分已被取代）**：文中的 `iam.outbox.*`、`iamruntime.NewOutboxTask` 与 API 内发布器已于
 > ENT-03 T8 迁移到平台 `async.*` + `cmd/worker` 的 `AsyncRuntime`（实现见
 > [ENT-03-async-infrastructure-implementation.md](./ENT-03-async-infrastructure-implementation.md)）。
-> 当前配置与装配以 `docs/rbac-iam.md` §12 与 `docs/CONFIG_STANDARDS.md` 为准。
+> 当前配置与装配以 `docs/design/iam/rbac-iam.md` §12 与 `docs/standards/config-standards.md` 为准。
 
 ## Context
 
-Wave 0（集成基座 + 门禁骨架）已提交（`df422e3`）。当前 `docs/production-readiness-implementation-plan.md` 中 ENT-02 仍为「待做」，实际缺口：
+Wave 0（集成基座 + 门禁骨架）已提交（`df422e3`）。当前 `docs/plans/platform/production-readiness-implementation-plan.md` 中 ENT-02 仍为「待做」，实际缺口：
 
 - `cmd/internal/iamruntime/runtime.go:103` 固定 `NodeID: 1`，多副本会生成重复 ID；`internal/iam/app` 四个用例构造器在未注入 `IDs` 时也回退到固定节点号。
 - `internal/platform/pipeline.go` 的限流只使用进程内 `ratelimit.Keyed`，多副本配额被放大；`pkg/idempotency` 已有 Store/中间件但没有平台级挂载点，也没有 Redis 实现。
@@ -91,7 +91,7 @@ Wave 0（集成基座 + 门禁骨架）已提交（`df422e3`）。当前 `docs/p
   - 两个 `RedisStore` 实例：同 key 同指纹跨实例命中、异指纹 `ErrConflict`、Complete 后回放；
   - 两个 `RedisKeyed` 实例共享配额，超限 `Allowed=false`；
   - MySQL outbox：发布 → 模拟重启 → 再次发布，断言无丢失、无重复投递。
-- 文档回写：[docs/CONFIG_STANDARDS.md](file:///d:/MyDocument/admin-frame/docs/CONFIG_STANDARDS.md)（新字段、环境变量、生产强制项）、`docs/production-readiness-implementation-plan.md` 与 `docs/production-readiness-gaps.md` 的 ENT-02 状态与 AC 勾选。
+- 文档回写：[docs/standards/config-standards.md](file:///d:/MyDocument/admin-frame/docs/CONFIG_STANDARDS.md)（新字段、环境变量、生产强制项）、`docs/plans/platform/production-readiness-implementation-plan.md` 与 `docs/production-readiness-gaps.md` 的 ENT-02 状态与 AC 勾选。
 
 ## 验证
 

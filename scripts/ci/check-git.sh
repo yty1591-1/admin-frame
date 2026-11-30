@@ -52,10 +52,10 @@ else
 fi
 
 echo "==> GIT: standards doc present"
-if [[ -f docs/GIT_STANDARDS.md ]]; then
-  echo "    OK: docs/GIT_STANDARDS.md"
+if [[ -f docs/standards/git-standards.md ]]; then
+  echo "    OK: docs/standards/git-standards.md"
 else
-  echo "ERROR: missing docs/GIT_STANDARDS.md" >&2
+  echo "ERROR: missing docs/standards/git-standards.md" >&2
   FAIL=1
 fi
 

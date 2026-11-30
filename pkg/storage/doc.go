@@ -30,5 +30,5 @@
 //	store, err := storage.Open(ctx, storage.Config{Driver: "oss", S3: storage.S3Config{...}})
 //	info, err := store.Put(ctx, storage.MustJoin("m1", "a.pdf"), body, storage.PutOptions{})
 //
-// 云驱动规划见 docs/storage-s3-oss.md；直传设计见 docs/adr/0020。
+// 云驱动规划见 docs/design/storage/storage-s3-oss.md；直传设计见 docs/adr/0020。
 package storage

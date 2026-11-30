@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// AuditConfig 是审计存储、查询、导出与保留策略（docs/AUDIT_STANDARDS.md）。
+// AuditConfig 是审计存储、查询、导出与保留策略（docs/standards/audit-standards.md）。
 //
 // 默认 store=auto，按 db.driver 自动选择出口：持久库写审计表，内存库只写日志。
 // 生产（env=prod）必须落库，否则审计不可查询、不可导出，违反 ENT-04 关闭判据。

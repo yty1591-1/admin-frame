@@ -296,6 +296,6 @@ dump 头部注释，并另存 `<备份文件>.pos`（含 `BINLOG_FILE` / `BINLOG
 - 部署：[`deploy/backup/cronjob.yaml`](../../deploy/backup/cronjob.yaml)（全量备份 + binlog 归档两个 CronJob）
 - 运维镜像：[`deploy/backup/Dockerfile`](../../deploy/backup/Dockerfile)（含 `mysqlbinlog` / `aws cli`，PITR 与归档共用）
 - binlog 归档脚本：[`scripts/backup/binlog-archive.sh`](../../scripts/backup/binlog-archive.sh)
-- 迁移：[`docs/migration-guide.md`](../migration-guide.md)
+- 迁移：[`docs/guides/migration-guide.md`](../guides/migration-guide.md)
 - 发布回滚：[`release-rollback.md`](./release-rollback.md)
-- 数据规范：[`docs/DATA_STANDARDS.md`](../DATA_STANDARDS.md)
+- 数据规范：[`docs/standards/data-standards.md`](../standards/data-standards.md)

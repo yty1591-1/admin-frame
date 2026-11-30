@@ -1,4 +1,4 @@
-# 与 docs/COMMENT_STANDARDS.md、docs/CODE_STYLE.md、docs/ARCHITECTURE.md §8.6/§8.7 对齐。
+# 与 docs/standards/comment-standards.md、docs/standards/code-style.md、docs/architecture/overview.md §8.6/§8.7 对齐。
 # 硬门禁：注释（exported/package-comments/nolintlint）+ 风格（gofmt/goimports/revive/...）。
 
 run:

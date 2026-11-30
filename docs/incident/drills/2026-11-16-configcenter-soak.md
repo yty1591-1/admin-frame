@@ -7,7 +7,7 @@
 | 执行窗口 | 2026-11-16 |
 | 参与角色 | 研发（执行）+ 项目负责人（授权） |
 | 当前状态 | **已执行并通过**：`D1`～`D4` 通过；**7 天日历 soak 按负责人授权放行**；**T4 非密钥基线收缩已完成**（§7） |
-| 关联 | [`runbooks/config-center.md`](../../runbooks/config-center.md)、[`config-center-plan.md`](../../config-center-plan.md) §5.8 / §8.1、`AC-CC-11` / `AC-CC-06` / `AC-CC-13` |
+| 关联 | [`runbooks/config-center.md`](../../runbooks/config-center.md)、[`config-center-plan.md`](../../plans/configcenter/config-center-plan.md) §5.8 / §8.1、`AC-CC-11` / `AC-CC-06` / `AC-CC-13` |
 | 取证 | [`artifacts/2026-11-16-configcenter/evidence.json`](./artifacts/2026-11-16-configcenter/evidence.json)、[`platform.snapshot.json`](./artifacts/2026-11-16-configcenter/platform.snapshot.json) |
 
 ## 1. 覆盖的验收项

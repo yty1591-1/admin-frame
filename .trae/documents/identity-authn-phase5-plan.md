@@ -2,7 +2,7 @@
 
 ## 摘要
 
-阶段 4（C 端登录）已合入。本阶段按 `docs/identity-authn.md` §11 / §15 / §16 / §18 与 `.trae/documents/ent-01-identity-authn-plan.md` 完成 T9（审计接入）与 T10 收口，交付四块内容：
+阶段 4（C 端登录）已合入。本阶段按 `docs/design/identity/identity-authn.md` §11 / §15 / §16 / §18 与 `.trae/documents/ent-01-identity-authn-plan.md` 完成 T9（审计接入）与 T10 收口，交付四块内容：
 
 1. **事务化审计**：身份域复用 IAM 的 UnitOfWork + `async_outbox` 模式，审计与账号 / 会话写入同事务；审计失败回滚关键写入；
 2. **审计目录补齐**：`auth.account.locked`（active）与 `auth.account.disabled`（planned），同步 `actions.go` 与 `docs/audit/EVENTS.md`；
@@ -186,8 +186,8 @@ func (s *AuthService) loginFlow(...) (LoginResult, error) {
 
 ### p5-9 文档状态回写
 
-- `docs/identity-authn.md` §18 状态表：阶段 5 → `已完成`。
-- `docs/production-readiness-implementation-plan.md`：ENT-01 章节状态行与「十二、状态跟踪」中 ENT-01 行更新为「已完成（2026-10-23，阶段 1–5）」；T9/T10 标记完成。
+- `docs/design/identity/identity-authn.md` §18 状态表：阶段 5 → `已完成`。
+- `docs/plans/platform/production-readiness-implementation-plan.md`：ENT-01 章节状态行与「十二、状态跟踪」中 ENT-01 行更新为「已完成（2026-10-23，阶段 1–5）」；T9/T10 标记完成。
 - `docs/production-readiness-gaps.md`：`AC-ENT-01-1`～`5` 勾选；ENT-01 状态行更新为「已完成」。
 - `docs/audit/EVENTS.md`：按 p5-4 更新。
 

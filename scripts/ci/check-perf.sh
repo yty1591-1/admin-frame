@@ -12,7 +12,7 @@ BENCHTIME="${PERF_BENCHTIME:-50ms}"
 ROW_COUNT=0
 
 echo "==> PERF-01: baselines and standards"
-for f in "${BASELINES}" docs/PERFORMANCE_STANDARDS.md; do
+for f in "${BASELINES}" docs/standards/performance-standards.md; do
   if [[ ! -f "${f}" ]]; then
     echo "ERROR: missing ${f}" >&2
     FAIL=1

@@ -2,7 +2,7 @@
 
 > 状态：已实施（2026-10-28，验收结果见 §10）
 > 范围：`frontend/apps/web-admin` 全量 IAM 页面 + 契约补齐（角色模板）+ 菜单种子迁移
-> 关联：`docs/FRONTEND_INTEGRATION_REVIEW.md` FEINT-06 ~ FEINT-13、GAP-04 ~ GAP-08；`docs/rbac-iam.md`
+> 关联：`docs/FRONTEND_INTEGRATION_REVIEW.md` FEINT-06 ~ FEINT-13、GAP-04 ~ GAP-08；`docs/design/iam/rbac-iam.md`
 > 已确认决策：仅 A 端（web-admin）；全量 IAM；允许新增迁移启用 `iam.*` 菜单
 
 ---

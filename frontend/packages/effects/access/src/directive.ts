@@ -6,7 +6,7 @@
  * @Example v-access:code.all="['iam:role:write', 'iam:role:grant']" 全部命中才显示（交集）
  *
  * 仅做展示控制，不是安全边界：隐藏按钮不阻止直接调接口，服务端必须用
- * `perm()` 兜底（见 docs/FRONTEND_STANDARDS.md §4）。
+ * `perm()` 兜底（见 docs/standards/frontend-standards.md §4）。
  *
  * 不满足时通过 `display: none` 隐藏而非移除 DOM，这样权限快照在登录后
  * 异步刷新（mounted 之后才拿到 accessCodes）时 `updated` 能即时恢复显示。

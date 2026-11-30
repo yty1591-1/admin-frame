@@ -1,6 +1,6 @@
 package domain
 
-// 本文件定义 SCIM 2.0 服务端资源（docs/identity-authn.md §21.1）。
+// 本文件定义 SCIM 2.0 服务端资源（docs/design/identity/identity-authn.md §21.1）。
 //
 // 边界：
 //   - 只做服务端：IdP 推送 User / Group，本平台不反向拉取；

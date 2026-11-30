@@ -1,4 +1,4 @@
-// Package app 是文件中心的用例层（docs/filestore.md §5）。
+// Package app 是文件中心的用例层（docs/design/filestore/filestore.md §5）。
 //
 // 职责：编排「票据签发 → 客户端直传 → 确认登记 → 下载 → 删除 → 恢复」，
 // 并在此层落实三件领域层做不到的事：

@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-11-06
-- 关联：[DEPENDENCY_STANDARDS §5](../DEPENDENCY_STANDARDS.md)、[CI_STANDARDS §10.3](../CI_STANDARDS.md)、[deps/vuln-allowlist.txt](../../deps/vuln-allowlist.txt)、[scripts/ci/check-vuln.sh](../../scripts/ci/check-vuln.sh)
+- 关联：[DEPENDENCY_STANDARDS §5](../standards/dependency-standards.md)、[CI_STANDARDS §10.3](../standards/ci-standards.md)、[deps/vuln-allowlist.txt](../../deps/vuln-allowlist.txt)、[scripts/ci/check-vuln.sh](../../scripts/ci/check-vuln.sh)
 
 ## 背景
 

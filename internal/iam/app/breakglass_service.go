@@ -17,7 +17,7 @@ import (
 
 // BreakglassService 是破玻璃（限时超级权限）用例。
 //
-// 设计要点（docs/rbac-iam.md §8.5）：
+// 设计要点（docs/design/iam/rbac-iam.md §8.5）：
 //   - 申请只是一张 action=breakglass_request 的审批单，本身不产生任何授权；
 //   - 审批人与申请人默认必须不同（复用 ChangeRequest 的 SoD）；system_admin 可自批并记 sod_bypass；
 //     审批通过后立即应用：创建一条 expires_at ≤ 2h 的绑定到系统 breakglass 角色；

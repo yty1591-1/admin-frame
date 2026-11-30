@@ -1,4 +1,4 @@
-// Package oauth 适配 OAuth2 授权码 + PKCE 登录（docs/identity-authn.md §8.2）。
+// Package oauth 适配 OAuth2 授权码 + PKCE 登录（docs/design/identity/identity-authn.md §8.2）。
 package oauth
 
 import (

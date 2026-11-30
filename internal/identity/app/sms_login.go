@@ -18,7 +18,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/crypto"
 )
 
-// 短信验证码参数（docs/identity-authn.md §8.1）。
+// 短信验证码参数（docs/design/identity/identity-authn.md §8.1）。
 const (
 	// smsCodeLength 验证码位数。
 	smsCodeLength = 6
@@ -154,7 +154,7 @@ type SMSLoginInput struct {
 	TraceID string
 }
 
-// SMSLoginService 编排验证码发送、防刷校验与短信登录（docs/identity-authn.md §8.1）。
+// SMSLoginService 编排验证码发送、防刷校验与短信登录（docs/design/identity/identity-authn.md §8.1）。
 type SMSLoginService struct {
 	accounts       domain.AccountRepository
 	guard          *LoginGuard

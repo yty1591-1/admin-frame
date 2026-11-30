@@ -6,7 +6,7 @@
 
 | 执行器 | 目标环境 | 压什么 | 运行方式 |
 |---|---|---|---|
-| [`identity_login.js`](./identity_login.js) | staging（生产同规格） | 登录 / 刷新 / MFA 的时延 SLO（`docs/identity-slo.md` §1） | `k6 run tests/load/identity_login.js -e BASE_URL=... -e ACCOUNTS_FILE=/data/accounts.csv -e PASSWORD=...`（或 `LOGIN_SUBJECTS` + `TOTP_SECRET`）；`-e SCENARIO=login\|refresh\|mfa`、`-e ARTIFACT=tests/load/artifacts/<name>.json` |
+| [`identity_login.js`](./identity_login.js) | staging（生产同规格） | 登录 / 刷新 / MFA 的时延 SLO（`docs/design/identity/identity-slo.md` §1） | `k6 run tests/load/identity_login.js -e BASE_URL=... -e ACCOUNTS_FILE=/data/accounts.csv -e PASSWORD=...`（或 `LOGIN_SUBJECTS` + `TOTP_SECRET`）；`-e SCENARIO=login\|refresh\|mfa`、`-e ARTIFACT=tests/load/artifacts/<name>.json` |
 | [`../e2e/load_baseline_test.go`](../e2e/load_baseline_test.go) | 本机（真实二进制 × MySQL × Redis） | 已认证读路径（鉴权 + 权限快照 + SQL + 序列化） | `make load-baseline` |
 | [`scim_sync.js`](./scim_sync.js) | staging（生产同规格） | SCIM 2.0 目录同步吞吐与错误率（AC-P16-SCIM-1：10k 用户 + 50 组 ≤ 30 min） | `k6 run tests/load/scim_sync.js -e BASE_URL=... -e SCIM_TOKEN=...`；`-e USERS=10000 -e GROUPS=50 -e PER_GROUP=200` 可调，`-e ARTIFACT=tests/load/artifacts/scim-sync-10k.json` 让脚本按登记表结构落产物（不传则只打印摘要） |
 

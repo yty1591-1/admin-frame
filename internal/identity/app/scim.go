@@ -1,6 +1,6 @@
 package app
 
-// 本文件实现 SCIM 2.0 服务端用例的核心部分（docs/identity-authn.md §21.1）。
+// 本文件实现 SCIM 2.0 服务端用例的核心部分（docs/design/identity/identity-authn.md §21.1）。
 //
 // 边界：
 //   - 只做服务端：IdP 推送 User / Group；

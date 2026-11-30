@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-11-07
-- 关联：[ARCHITECTURE §5.6](../ARCHITECTURE.md)、[架构评审报告](../archive/reviews/platform-architecture-review.md)、[check-layering.sh](../../scripts/ci/check-layering.sh)
+- 关联：[ARCHITECTURE §5.6](../architecture/overview.md)、[架构评审报告](../archive/reviews/platform-architecture-review.md)、[check-layering.sh](../../scripts/ci/check-layering.sh)
 
 ## 背景
 

@@ -2,7 +2,7 @@
 
 ## Context
 
-`docs/production-readiness-implementation-plan.md` 已批准，Wave 0 的目标是先让后续任务「可验证」：本地一条命令拉起 MySQL / Redis / MinIO，集成测试可运行，新增门禁可空跑且不阻塞 `make ci`。
+`docs/plans/platform/production-readiness-implementation-plan.md` 已批准，Wave 0 的目标是先让后续任务「可验证」：本地一条命令拉起 MySQL / Redis / MinIO，集成测试可运行，新增门禁可空跑且不阻塞 `make ci`。
 
 已确认现状：
 

@@ -5,11 +5,11 @@ import (
 	"strings"
 )
 
-// Category 是文件业务分类（docs/filestore.md §4.4）。
+// Category 是文件业务分类（docs/design/filestore/filestore.md §4.4）。
 //
 // 类别不是自由文本：它决定单文件上限、扩展名白名单与前端展示分组，
 // 因此必须是封闭枚举。新增类别必须同时改这里、配置默认白名单
-// （filestore.allowed_categories）、docs/filestore.md §4.4 与迁移注释。
+// （filestore.allowed_categories）、docs/design/filestore/filestore.md §4.4 与迁移注释。
 type Category string
 
 // 类别取值。

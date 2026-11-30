@@ -1,17 +1,17 @@
 > **归档**：本记录已于 2026-11-11 闭环并归档，只读不再维护；安全结论已沉淀到
-> [`identity-authn.md`](../../identity-authn.md) §21 与 [`SECURITY_STANDARDS.md`](../../SECURITY_STANDARDS.md)，归档索引见 [`archive/README.md`](../../README.md)。
+> [`identity-authn.md`](../../design/identity/identity-authn.md) §21 与 [`SECURITY_STANDARDS.md`](../../standards/security-standards.md)，归档索引见 [`archive/README.md`](../../README.md)。
 
 # S6-1 身份域安全评审记录（2026-11-10）
 
 | 字段 | 内容 |
 |---|---|
-| 评审对象 | [`identity-authn.md`](../../identity-authn.md) §7.3 / §8.2.1 / §21 + [`threat-model.md`](../../identity/threat-model.md) |
+| 评审对象 | [`identity-authn.md`](../../design/identity/identity-authn.md) §7.3 / §8.2.1 / §21 + [`threat-model.md`](../../design/identity/threat-model.md) |
 | 评审类型 | `S6-1` 协议与安全设计评审（威胁建模、错误码与配置项冻结） |
 | 组织者 | IAM 工程组 |
 | 计划评审日期 | 2026-11-10 |
 | 评审结论 | **通过（2026-11-11）**：设计与实现一致，未发现高危/严重问题；`SEC-F-01` / `SEC-F-02` 已修复，`C1`～`C3` 三项条件全部闭环 |
 | 当前状态 | **已闭环**：§3 清单已逐条核对、§4 决议已记录、§6 已签字；`C1`～`C3` 均已完成（`C2` / `C3` 本地 kind 实测，`C1` 以 kind `af-verify` / `STG-EQ-01` 等价环境证据放行），本记录已归档 |
-| 关联 | [`iam-p1-5-7-engineering-plan.md`](../plans/iam-p1-5-7-engineering-plan.md) §3.3 `S6-1`；[`SECURITY_STANDARDS.md`](../../SECURITY_STANDARDS.md) §9 |
+| 关联 | [`iam-p1-5-7-engineering-plan.md`](../plans/iam-p1-5-7-engineering-plan.md) §3.3 `S6-1`；[`SECURITY_STANDARDS.md`](../../standards/security-standards.md) §9 |
 
 ## 1. 评审范围
 
@@ -22,7 +22,7 @@
 | SCIM 2.0 | §21.1，代码已交付、默认关闭 |
 | M2M client credentials | §21.2，代码已交付、默认关闭 |
 | 共用机制 | 令牌声明与撤销（§4.1 / §6）、审计事件（§11.1）、密钥与配置校验（§10） |
-| 威胁与残留风险 | [`threat-model.md`](../../identity/threat-model.md) §3（32 条）与 §4（`RR-01`～`RR-06`） |
+| 威胁与残留风险 | [`threat-model.md`](../../design/identity/threat-model.md) §3（32 条）与 §4（`RR-01`～`RR-06`） |
 
 不在范围：密码与 MFA 的既有实现、基础设施（Redis / MySQL / K8s）基线、IAM 权限模型本身。
 
@@ -30,8 +30,8 @@
 
 | 材料 | 位置 |
 |---|---|
-| 设计正文 | [`identity-authn.md`](../../identity-authn.md) |
-| 威胁建模与残留风险 | [`threat-model.md`](../../identity/threat-model.md) |
+| 设计正文 | [`identity-authn.md`](../../design/identity/identity-authn.md) |
+| 威胁建模与残留风险 | [`threat-model.md`](../../design/identity/threat-model.md) |
 | 关键实现 | `internal/identity/{app,transport/scim,transport/rest,infrastructure/oauth,infrastructure/saml}` |
 | 门禁 | [`check-authn.sh`](../../../scripts/ci/check-authn.sh)、`make lint`（gosec）、`make secrets`、`make vuln` |
 | 端到端用例 | `tests/integration/identity/{scim_sync_test.go,m2m_test.go}` |
@@ -130,7 +130,7 @@
 
 ## 8. 通过后的文档动作
 
-1. ✅ 已执行（2026-11-10）：[`threat-model.md`](../../identity/threat-model.md) §6 已填评审日期、结论、整改项；2026-11-11 条件闭环后，威胁建模状态已改为「已评审并通过」。
+1. ✅ 已执行（2026-11-10）：[`threat-model.md`](../../design/identity/threat-model.md) §6 已填评审日期、结论、整改项；2026-11-11 条件闭环后，威胁建模状态已改为「已评审并通过」。
 2. ✅ 已执行（2026-11-10）：计划 §3.3 `S6-1` 行改为「已完成」，版本升 v1.8，§13.2 补安全评审结论与 `C1`～`C3` 条件。
 3. 不适用：`D3` 决议维持 `enabled=false`，无需修改 [`identity-federation-onboarding.md`](../../runbooks/identity-federation-onboarding.md) 的启用前置。
 4. 不适用：`SEC-F-01` / `SEC-F-02` 已完成并在 §7 记录；`C1`～`C3` 是 M6 前提条件，统一在 §7 跟踪，不再重复登记 [`ACTION_ITEMS.md`](../../incident/ACTION_ITEMS.md)，避免双台账。
@@ -143,9 +143,9 @@
 
 ## 相关链接
 
-- [身份域威胁建模](../../identity/threat-model.md)
-- [身份认证设计](../../identity-authn.md)
-- [安全基线](../../SECURITY_STANDARDS.md)
+- [身份域威胁建模](../../design/identity/threat-model.md)
+- [身份认证设计](../../design/identity/identity-authn.md)
+- [安全基线](../../standards/security-standards.md)
 - [IAM 生产化整改工程规划](../plans/iam-p1-5-7-engineering-plan.md)
 - [M0 立项会签单](./m0-signoff-record-2026-11-10.md)
 - [文档地图](../../README.md)

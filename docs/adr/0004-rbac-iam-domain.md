@@ -3,7 +3,7 @@
 - 状态：已接受
 - 日期：2026-10-21
 - 决策人：架构 Owner、安全 Owner
-- 关联：[`docs/rbac-iam.md`](../rbac-iam.md)、ADR-0002（模块化单体多 cmd）、ADR-0003（三端隔离）、[`SECURITY_STANDARDS.md`](../SECURITY_STANDARDS.md) SEC-14、[`API_STANDARDS.md`](../API_STANDARDS.md) API-04
+- 关联：[`docs/design/iam/rbac-iam.md`](../design/iam/rbac-iam.md)、ADR-0002（模块化单体多 cmd）、ADR-0003（三端隔离）、[`SECURITY_STANDARDS.md`](../standards/security-standards.md) SEC-14、[`API_STANDARDS.md`](../standards/api-standards.md) API-04
 
 ## 背景
 

@@ -1,6 +1,6 @@
 # Runbook：特性开关与灰度（feature-flag）
 
-> 关联：[`../feature-flag-plan.md`](../archive/plans/feature-flag-plan.md)、[`adr/0009-featureflag-inprocess-evaluation.md`](../adr/0009-featureflag-inprocess-evaluation.md)、[`RUNBOOK_STANDARDS.md`](../RUNBOOK_STANDARDS.md)。
+> 关联：[`../feature-flag-plan.md`](../archive/plans/feature-flag-plan.md)、[`adr/0009-featureflag-inprocess-evaluation.md`](../adr/0009-featureflag-inprocess-evaluation.md)、[`RUNBOOK_STANDARDS.md`](../standards/runbook-standards.md)。
 
 ## 症状与告警
 

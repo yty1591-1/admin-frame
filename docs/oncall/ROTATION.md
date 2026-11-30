@@ -1,7 +1,7 @@
 # 值班排班与交接（on-call）
 
 > **状态**：生效中（Normative）  
-> **效力**：与 `docs/RUNBOOK_STANDARDS.md` §5 一致；排班入口缺失视为值班不可用  
+> **效力**：与 `docs/standards/runbook-standards.md` §5 一致；排班入口缺失视为值班不可用  
 > **执行方式**：`check-oncall.sh`（OC-06）+ 交接记录抽查  
 > **最后更新**：2026-11-12
 

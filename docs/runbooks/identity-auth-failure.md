@@ -148,7 +148,7 @@ SAML 侧对称：`identity_saml_authorize_total` 与 `identity_saml_acs_total` �
 | `rate_limited` | 回调被限流 | 查限流阈值与来源 IP 分布，判断是否被刷 | 不要直接放开限流 |
 | `oauth_failed` | 其他 | 取审计事件 `auth.oauth.callback` 的 reason 原文与 `trace_id` | 不要凭现象猜原因 |
 
-SAML 额外三项（来自 2026-11-06 真实 Keycloak 联调的实测结论，见 [identity-authn.md](../identity-authn.md) §8.2.1）：
+SAML 额外三项（来自 2026-11-06 真实 Keycloak 联调的实测结论，见 [identity-authn.md](../design/identity/identity-authn.md) §8.2.1）：
 
 - IdP 侧 XML Encryption 必须用 CBC 模式（`AES-256-CBC` 等），**AES-256-GCM 不支持**；Keycloak 26 默认的 XML Encryption 1.1（`rsa-oaep` = RSA-OAEP-256 + `xmlenc#sha256`）需 SP 侧注册，已在 `internal/identity/infrastructure/saml/keys.go` 补上，回滚到旧版本会重新失败；
 - IdP 证书轮换后必须同步更新 `identity.saml.idp.certificate`，否则验签全失败且表现为 100% ACS 失败；
@@ -211,8 +211,8 @@ SAML 额外三项（来自 2026-11-06 真实 Keycloak 联调的实测结论，�
 ## 相关链接
 
 - 告警目录：[ALERTS.md](./ALERTS.md)
-- 身份域设计：[identity-authn.md](../identity-authn.md)
-- SLO 与容量基线：[identity-slo.md](../identity-slo.md)
+- 身份域设计：[identity-authn.md](../design/identity/identity-authn.md)
+- SLO 与容量基线：[identity-slo.md](../design/identity/identity-slo.md)
 - 短信通道：[identity-sms-balance.md](./identity-sms-balance.md)
 - IAM / 破玻璃：[iam.md](./iam.md)
 - 审计积压与死信：[async-dlq.md](./async-dlq.md)

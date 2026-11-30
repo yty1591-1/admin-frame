@@ -5,7 +5,7 @@
 //   - 回源由 internal/iam/app.AuthorizeService 负责（含 singleflight 与超时）；
 //   - L1 / L2 均为 pkg/cache.Store，便于测试注入与本地单层运行。
 //
-// 失败策略（docs/rbac-iam.md §8.4）：
+// 失败策略（docs/design/iam/rbac-iam.md §8.4）：
 //   - L2 读错误不阻断，降级回源 DB；
 //   - 反序列化失败视为 miss 并删除坏 key，绝不 panic，也绝不放行；
 //   - 删除失败必须可观测（Observer），由 L1 3s / L2 5m 过期兜底。

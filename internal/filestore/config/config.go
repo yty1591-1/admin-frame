@@ -2,7 +2,7 @@ package config
 
 import "time"
 
-// Config 是文件中心域配置（ADR-0020 / docs/filestore.md §9.1）。
+// Config 是文件中心域配置（ADR-0020 / docs/design/filestore/filestore.md §9.1）。
 //
 // 字段与 internal/configcenter/spec 中 filestore 命名空间的 13 个键一一对应，
 // yaml 路径必须逐段同名——配置中心快照按 yaml 路径覆盖，命名不一致会让

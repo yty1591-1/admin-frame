@@ -16,7 +16,7 @@ import (
 
 // SnapshotInvalidator 在授权变更后主动失效主体快照。
 //
-// 失效失败不阻断业务（L1/L2 TTL 兜底），但必须记日志与指标（docs/rbac-iam.md §8.4）。
+// 失效失败不阻断业务（L1/L2 TTL 兜底），但必须记日志与指标（docs/design/iam/rbac-iam.md §8.4）。
 type SnapshotInvalidator interface {
 	InvalidateSubject(ctx context.Context, channel, merchantID, subjectType, subjectID string) error
 }

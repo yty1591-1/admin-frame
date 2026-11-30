@@ -10,7 +10,7 @@ import (
 
 // resolveExecutor 解析当前请求应使用的 SQL 执行器。
 //
-// 契约（docs/rbac-iam.md M4.5）：平台与用例把 *sql.Tx 放进 context，
+// 契约（docs/design/iam/rbac-iam.md M4.5）：平台与用例把 *sql.Tx 放进 context，
 // 仓储一律通过本函数取执行器，从而让「业务写入 + 审计 Outbox」共享同一事务。
 // 未开启事务时返回连接池，行为与改造前一致。
 func resolveExecutor(ctx context.Context, sqlDB *sql.DB) db.Querier {

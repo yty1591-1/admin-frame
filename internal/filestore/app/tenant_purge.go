@@ -18,7 +18,7 @@ import (
 // 审计聚合由 tenant 域的 PurgeService 负责——本边界不得自行决定「能不能删」，
 // 否则会出现「文件域认为可以删、租户域认为证据不全」的双重判定。
 //
-// Name 固定为 file_object（docs/filestore.md §12 与 tenant-data-lifecycle.md
+// Name 固定为 file_object（docs/design/filestore/filestore.md §12 与 tenant-data-lifecycle.md
 // 的边界表按此名对账，check-filestore.sh FS-06 会校验）。
 type TenantPurgeBoundary struct {
 	objects domain.ObjectRepository

@@ -73,7 +73,7 @@ type TokenPair struct {
 
 // TokenService 负责 Access JWT 与一次性刷新令牌的生成。
 //
-// 约束（docs/identity-authn.md §4）：
+// 约束（docs/design/identity/identity-authn.md §4）：
 //   - exp - iat 固定等于 access_ttl，不接受调用方指定；
 //   - 令牌不携带 roles，避免 IAM 撤权滞后；
 //   - 刷新令牌只出现一次，库内只存 SHA-256 摘要。
@@ -145,7 +145,7 @@ func WithTokenParser(parser TokenParser) TokenServiceOption {
 	}
 }
 
-// WithClientTokenTTL 设置 M2M 机器令牌有效期（docs/identity-authn.md §21.2.3）。
+// WithClientTokenTTL 设置 M2M 机器令牌有效期（docs/design/identity/identity-authn.md §21.2.3）。
 //
 // 未设置时回退 access_ttl；调用方不能为单次签发指定 TTL，
 // 保证 exp - iat 恒等于配置值。
@@ -249,7 +249,7 @@ func (s *TokenService) signAccessToken(account *domain.Account, sessionID, curre
 	return access, nil
 }
 
-// IssueClientToken 为 M2M 客户端签发机器令牌（docs/identity-authn.md §21.2.3）。
+// IssueClientToken 为 M2M 客户端签发机器令牌（docs/design/identity/identity-authn.md §21.2.3）。
 //
 // 声明约束：
 //   - sub = "client:<client_id>"，与用户主体命名空间隔离；

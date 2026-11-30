@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 文件中心门禁（docs/filestore.md §16）。
+# 文件中心门禁（docs/design/filestore/filestore.md §16）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -65,7 +65,7 @@ for pair in "${PAIRS[@]}"; do
   else
     echo "    OK: ${code}"
   fi
-  # 迁移种子四处同步（docs/filestore.md §16 / FS-R06）。
+  # 迁移种子四处同步（docs/design/filestore/filestore.md §16 / FS-R06）。
   if ! grep -q "${code}" migrations/000045_seed_filestore_permissions.up.sql 2>/dev/null; then
     echo "    ERROR: ${code} missing in migrations/000045_seed_filestore_permissions.up.sql" >&2
     FAIL=1
@@ -143,8 +143,8 @@ if [[ -n "${RUN_FILTER}" ]] && command -v go >/dev/null 2>&1; then
 fi
 
 echo "==> FS-06: tenant lifecycle boundary file_object"
-if ! grep -q 'file_object' docs/tenant-data-lifecycle.md; then
-  echo "    ERROR: docs/tenant-data-lifecycle.md missing file_object boundary" >&2
+if ! grep -q 'file_object' docs/design/tenant/tenant-data-lifecycle.md; then
+  echo "    ERROR: docs/design/tenant/tenant-data-lifecycle.md missing file_object boundary" >&2
   FAIL=1
 else
   echo "    OK: tenant-data-lifecycle mentions file_object"
@@ -169,8 +169,8 @@ else
 fi
 
 echo "==> FS-08: non-goals + ADR-0020 Accepted"
-if grep -A30 -E '^## .*非目标|^### .*非目标' docs/filestore.md | grep -qiE '提供 CDN|交付变体|thumbnail CDN'; then
-  echo "    ERROR: docs/filestore.md non-goals must not promise CDN/variant delivery" >&2
+if grep -A30 -E '^## .*非目标|^### .*非目标' docs/design/filestore/filestore.md | grep -qiE '提供 CDN|交付变体|thumbnail CDN'; then
+  echo "    ERROR: docs/design/filestore/filestore.md non-goals must not promise CDN/variant delivery" >&2
   FAIL=1
 else
   echo "    OK: non-goals do not promise CDN/variant"

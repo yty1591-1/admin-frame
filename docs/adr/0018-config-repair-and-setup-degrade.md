@@ -2,7 +2,7 @@
 
 - 状态：Proposed（草案，待评审，2026-11-21）
 - 日期：2026-11-21
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)（本 ADR 修订其「dev 自动播种」）、[`../CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md) §4、[`../config-center-plan.md`](../config-center-plan.md) D16
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)（本 ADR 修订其「dev 自动播种」）、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
 
 ## 背景
 
@@ -245,7 +245,7 @@ POST /internal/v1/install/complete {owner}
 
 ## 同步文档
 
-- [`../CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md) §4：补「缺键阻塞 → setup-only → repair」链路；CFG-09 改为全环境安装向导。
+- [`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4：补「缺键阻塞 → setup-only → repair」链路；CFG-09 改为全环境安装向导。
 - [`../runbooks/config-center.md`](../runbooks/config-center.md)：补 repair 值班流程与告警处置；P5 增「gaps 为空但进程起不来」的 `declared_keys` 操作步骤。
-- [`../local-development.md`](../local-development.md)：dev 启动流程补安装向导步骤与 `CONFIG_INSTALL_SETUP_TOKEN`。
-- [`../config-center-plan.md`](../config-center-plan.md)：增补 D17（repair 与降级），D16 标注被 ADR-0018 部分修订。
+- [`../local-development.md`](../guides/local-development.md)：dev 启动流程补安装向导步骤与 `CONFIG_INSTALL_SETUP_TOKEN`。
+- [`../config-center-plan.md`](../plans/configcenter/config-center-plan.md)：增补 D17（repair 与降级），D16 标注被 ADR-0018 部分修订。

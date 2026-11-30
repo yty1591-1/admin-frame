@@ -27,7 +27,7 @@ const (
 // shared 契约，而不必 import internal/platform（ARCHITECTURE §6.1）。
 type PermissionMiddleware func(permission string) func(http.Handler) http.Handler
 
-// token_use 声明取值（docs/identity-authn.md §4.1 / §21.2.3）。
+// token_use 声明取值（docs/design/identity/identity-authn.md §4.1 / §21.2.3）。
 const (
 	// TokenUseUser 人工用户令牌；缺省该声明时按用户令牌兼容处理。
 	TokenUseUser = "user"

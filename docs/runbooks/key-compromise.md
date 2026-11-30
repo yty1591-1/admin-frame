@@ -72,7 +72,7 @@
 
 - 计划内轮换：[key-rotation.md](./key-rotation.md)
 - 告警目录：[ALERTS.md](./ALERTS.md)
-- 身份域设计：[identity-authn.md](../identity-authn.md)
+- 身份域设计：[identity-authn.md](../design/identity/identity-authn.md)
 - 审计事件与保留：[docs/audit/EVENTS.md](../audit/EVENTS.md)
-- 安全硬约束：[SECURITY_STANDARDS.md](../SECURITY_STANDARDS.md)
+- 安全硬约束：[SECURITY_STANDARDS.md](../standards/security-standards.md)
 - IAM 破玻璃：[iam.md](./iam.md)

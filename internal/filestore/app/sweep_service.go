@@ -25,7 +25,7 @@ type SweepDependencies struct {
 	Logger  *slog.Logger
 }
 
-// SweepService 执行四类清理（docs/filestore.md §5.4）。
+// SweepService 执行四类清理（docs/design/filestore/filestore.md §5.4）。
 //
 // 只在 worker 注册（与审计保留、导出同宿主）：多副本 API 同时扫描会重复
 // 删除对象并重复释放配额，账与桶同时错乱。

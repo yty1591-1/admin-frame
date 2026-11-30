@@ -1,6 +1,6 @@
 // 身份域压测脚本（MNT-04 / R-02）：密码登录、刷新、MFA 两步校验。
 //
-// 用途：在 staging（生产同规格 DB/Redis）验证 docs/identity-slo.md §1 的时延 SLO。
+// 用途：在 staging（生产同规格 DB/Redis）验证 docs/design/identity/identity-slo.md §1 的时延 SLO。
 //
 // 运行前准备（staging 执行清单）：
 //   1. 预置压测账号：LOGIN_SUBJECTS 中的主体均已激活，且 PASSWORD 为其当前密码；
@@ -9,7 +9,7 @@
 //      identity.login_rate_limit.rps/burst 与端点限流按目标 QPS 调整。
 //   3. 采样 10 分钟/档，记录 k6 摘要 + Prometheus 的 identity_* 直方图。
 //   4. 每档结束检查：5xx=0、`identity_token_reuse_total` 仅在重放用例增长、
-//      DB 连接池无等待、Redis RTT 正常（见 docs/identity-slo.md §3）。
+//      DB 连接池无等待、Redis RTT 正常（见 docs/design/identity/identity-slo.md §3）。
 //   5. 通过标准：login p95<=300ms / p99<=800ms；refresh p95<=500ms；mfa p95<=500ms；
 //      业务失败仅来自预期的错误密码 / 不存在账号 / 重放用例。
 //

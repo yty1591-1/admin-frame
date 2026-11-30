@@ -1,5 +1,5 @@
 > **归档**：本报告已于 2026-11-11 完成双评审签字并归档，只读不再维护；验收结论已沉淀到
-> [`iam-p1-5-7-engineering-plan.md`](../plans/iam-p1-5-7-engineering-plan.md) §13.3 与 [`rbac-iam.md`](../../rbac-iam.md) §10.3，归档索引见 [`archive/README.md`](../../README.md)。
+> [`iam-p1-5-7-engineering-plan.md`](../plans/iam-p1-5-7-engineering-plan.md) §13.3 与 [`rbac-iam.md`](../../design/iam/rbac-iam.md) §10.3，归档索引见 [`archive/README.md`](../../README.md)。
 
 # P1-7 访问复核验收报告（S7-5）
 

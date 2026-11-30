@@ -211,7 +211,7 @@ func buildGuards(deps *Deps, opts Options) error {
 
 // buildAuthN 组装鉴权中间件：撤销检查 → AuthMW → 守卫链（顺序由 buildGuards 决定）。
 //
-// 撤销检查必须在 AuthMW 前注入（docs/identity-authn.md §13.2）；
+// 撤销检查必须在 AuthMW 前注入（docs/design/identity/identity-authn.md §13.2）；
 // 守卫包在 AuthMW 内层：鉴权先写入 Principal，守卫再读 merchant_id。
 func buildAuthN(deps *Deps, opts Options) error {
 	if deps.Config == nil {

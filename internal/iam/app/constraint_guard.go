@@ -43,7 +43,7 @@ func ParseConstraintMode(value string) (ConstraintMode, error) {
 //
 // kind 为检查类别（bind / hierarchy / delete）或违规类型（sod_conflict 等）；
 // result 为 pass / mode 值（shadow / enforce）/ error。禁止携带 role_id、
-// subject_id 等高基数标签（docs/rbac-iam.md §11.2）。
+// subject_id 等高基数标签（docs/design/iam/rbac-iam.md §11.2）。
 type ConstraintObserver interface {
 	OnConstraintCheck(ctx context.Context, kind, result string)
 }

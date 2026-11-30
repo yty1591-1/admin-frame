@@ -11,7 +11,7 @@ import (
 //
 // 为什么不用 pkg/id 的雪花 ID 做 file_id：雪花 ID 是十进制且连续，客户端可以
 // 逐号试探他人文件；ULID 后 80 位来自 crypto/rand，不可枚举。前 48 位有序，
-// 便于按时间做局部性较好的索引（docs/filestore.md §3.1 不变量 1）。
+// 便于按时间做局部性较好的索引（docs/design/filestore/filestore.md §3.1 不变量 1）。
 //
 // 注入的 ID 生成器仍用于数据库主键与审计事件 ID——它们是内部标识、不对外
 // 暴露，雪花 ID 的可读性更利于排障。

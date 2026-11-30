@@ -26,7 +26,7 @@ var (
 	ErrInvalidPasswordPolicy = errors.New("invalid password policy")
 )
 
-// 默认密码策略，与 docs/identity-authn.md §10 一致。
+// 默认密码策略，与 docs/design/identity/identity-authn.md §10 一致。
 const (
 	// DefaultPasswordMinLength 默认最小长度（字符数）。
 	DefaultPasswordMinLength = 12

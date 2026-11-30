@@ -8,7 +8,7 @@ import (
 // BreakglassRoleCode 是系统内置破玻璃角色编码（A 端平台级）。
 //
 // 该角色由迁移 000004 播种，role_type=breakglass，且不持有任何权限点：
-// 超级权限只在有效审批绑定存在时由快照动态展开为 "*"（docs/rbac-iam.md §8.5）。
+// 超级权限只在有效审批绑定存在时由快照动态展开为 "*"（docs/design/iam/rbac-iam.md §8.5）。
 const BreakglassRoleCode = "breakglass_admin"
 
 // NewBreakglassGrantParams 是申请破玻璃授权的入参。

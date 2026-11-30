@@ -4,8 +4,8 @@ info:
   version: 9.7.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
-    并按 `docs/API_STANDARDS.md` 走弃用与发布说明。
-    9.7.0：新增文件中心端点（docs/filestore.md，纯增量）——`/admin/v1/files*` 列表 /
+    并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    9.7.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/admin/v1/files*` 列表 /
     元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复，以及
     `/admin/v1/files/storage/usage` 租户用量报表；权限点 `storage:object:read|write|delete`、
     `storage:quota:read`。
@@ -61,10 +61,10 @@ info:
     （消息携带当前版本）；租户详情与成功写入响应带 `ETag` 头（纯增量）。
     补录：7.5.0 邀请端点的 5 个路径已挂载到本文件 paths 段（7.5.0 时漏挂，
     由 T-17 域门禁的路由 ↔ OpenAPI 双向对账发现）。
-    8.3.0：M2M 机器身份（docs/identity-authn.md 21.2）——新增 `POST /admin/v1/auth/token`
+    8.3.0：M2M 机器身份（docs/design/identity/identity-authn.md 21.2）——新增 `POST /admin/v1/auth/token`
     与客户端生命周期六个端点；协议端点错误体为统一信封的显式例外（RFC 6749 5.2），
     `client_secret` 仅在创建 / 轮换响应出现一次（纯增量）。
-    8.4.0：SCIM 2.0 目录同步（docs/identity-authn.md 21.1）——新增 `/admin/scim/v2/*`
+    8.4.0：SCIM 2.0 目录同步（docs/design/identity/identity-authn.md 21.1）——新增 `/admin/scim/v2/*`
     协议端点与三个管理端点；SCIM 响应体按 RFC 7643 / 7644，是统一信封的显式例外，
     链路 ID 经响应头 `X-Trace-Id` 返回（纯增量）。
     8.5.0：配置中心管理面（M1-3）——新增 `/admin/v1/configs/*` 十四个端点
@@ -116,7 +116,7 @@ tags:
       `value_hash`。指针与版本冲突返回 40900。
   - name: file
     description: |
-      文件中心（docs/filestore.md）。客户端直传对象存储：本服务只签票据与预签名地址，
+      文件中心（docs/design/filestore/filestore.md）。客户端直传对象存储：本服务只签票据与预签名地址，
       字节不经过 API 进程。读 `storage:object:read`、写 `storage:object:write`、
       删除恢复 `storage:object:delete`、容量报表 `storage:quota:read`。
       越权与不存在同为 40400；配额超限 42900 且不签票据。
@@ -453,5 +453,5 @@ components:
     scimBearerAuth:
       type: http
       scheme: bearer
-      description: "SCIM 目录同步令牌（Bearer scim_<32B base64url>）。只能访问 /admin/scim/v2/*，不能调用任何 /{端}/v1/* 业务端点；A 端账号 JWT 也不能调用 SCIM（docs/identity-authn.md 21.1.2）。"
+      description: "SCIM 目录同步令牌（Bearer scim_<32B base64url>）。只能访问 /admin/scim/v2/*，不能调用任何 /{端}/v1/* 业务端点；A 端账号 JWT 也不能调用 SCIM（docs/design/identity/identity-authn.md 21.1.2）。"
 

@@ -1,4 +1,4 @@
-# 文件中心 B 端路径（docs/filestore.md §7.1）。
+# 文件中心 B 端路径（docs/design/filestore/filestore.md §7.1）。
 #
 # 隔离约束：租户恒取令牌的 `current_tenant`，请求体与查询参数都**不接受** `tenant_id`。
 # 权限点与 A 端同名（`storage:object:*`），但数据范围由 authz 快照收紧到本商户；

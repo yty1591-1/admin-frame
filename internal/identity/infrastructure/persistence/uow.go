@@ -11,7 +11,7 @@ import (
 
 // resolveExecutor 解析当前请求应使用的 SQL 执行器。
 //
-// 契约与 IAM 一致（docs/identity-authn.md §11.2）：用例把 *sql.Tx 放进 context，
+// 契约与 IAM 一致（docs/design/identity/identity-authn.md §11.2）：用例把 *sql.Tx 放进 context，
 // 仓储一律通过本函数取执行器，让「账号 / 会话写入 + 审计 Outbox」共享同一事务。
 // 未开启事务时返回连接池，行为与改造前一致。
 func resolveExecutor(ctx context.Context, sqlDB *sql.DB) db.Querier {

@@ -25,7 +25,7 @@ const (
 	RevocationFailOpen = "fail_open"
 )
 
-// 账号撤销快照的陈旧度边界（docs/identity-authn.md §6.1）。
+// 账号撤销快照的陈旧度边界（docs/design/identity/identity-authn.md §6.1）。
 //
 // 数据库是唯一事实源，Redis 只是加速层：快照的 FetchedAt 超过 state_ttl 即强制回源，
 // 因此账号禁用 / 改密 / 登出全部的最长可见延迟不超过 MaxAccountStateTTL。
@@ -248,7 +248,7 @@ const (
 	revocationTokenCacheSweep = 4096
 )
 
-// RevocationChecker 实现 internal/security.RevocationChecker（docs/identity-authn.md §6.2）。
+// RevocationChecker 实现 internal/security.RevocationChecker（docs/design/identity/identity-authn.md §6.2）。
 //
 // 校验顺序：账号状态 → token_version → 会话状态（sid）→ jti 黑名单。
 // 账号 / 会话快照读取失败时回退数据库；jti 黑名单无数据库事实源，仍按

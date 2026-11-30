@@ -41,7 +41,7 @@ fi
 export MSYS_NO_PATHCONV=1
 
 # 容器默认 GOPROXY=proxy.golang.org；国内/受限网络会 dial refused。
-# 与 docs/CI_STANDARDS.md、gitee-job.sh 对齐，默认 goproxy.cn，可被环境覆盖。
+# 与 docs/standards/ci-standards.md、gitee-job.sh 对齐，默认 goproxy.cn，可被环境覆盖。
 goproxy="${GOPROXY:-https://goproxy.cn,direct}"
 gosumdb="${GOSUMDB:-sum.golang.google.cn}"
 modcache="$(go env GOMODCACHE)"

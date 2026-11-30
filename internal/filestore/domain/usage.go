@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// QuotaResource 是存储类配额的统一资源键（docs/filestore.md §6.1）。
+// QuotaResource 是存储类配额的统一资源键（docs/design/filestore/filestore.md §6.1）。
 //
 // 用字节而不是 MB：与 file_object.size_bytes 同单位，套餐物化后不会
 // 产生换算与对账误差。禁止两种键并存。
@@ -18,7 +18,7 @@ const QuotaUnlimited int64 = -1
 // Usage 是租户存储用量聚合（file_tenant_usage）。
 //
 // 与 tenant_quota 分表：配额表只定义「上限是多少」，每次上传都变的
-// 用量混进去会让缓存与审计同时失效（docs/filestore.md §11.3）。
+// 用量混进去会让缓存与审计同时失效（docs/design/filestore/filestore.md §11.3）。
 type Usage struct {
 	// TenantID 租户标识。
 	TenantID string
@@ -61,7 +61,7 @@ func (u Usage) Validate() error {
 
 // QuotaCheck 判定「预占后是否超限」。
 //
-// 语义（docs/filestore.md §6.2 三步）：预留 = used + declared；
+// 语义（docs/design/filestore/filestore.md §6.2 三步）：预留 = used + declared；
 //   - limit 为 QuotaUnlimited 时永不超限；
 //   - limit <= 0（含未配置）时按 0 处理——未设上限不等于无限，
 //     而是「没有余量」，这是 fail-closed 的选择（对齐 ENT-14）。

@@ -2,7 +2,7 @@
 
 > **归档区是只读的。** 这里存放的是「某段时间做了什么」的过程产物（批次台账、完成报告、修复日志、执行报告、已实施计划、一次性评审）。
 >
-> **这些文档不构成任何约束**，结论已沉淀到 `docs/*_STANDARDS.md`、`docs/ARCHITECTURE.md` 或 `docs/identity-authn.md` 等生效文档中。
+> **这些文档不构成任何约束**，结论已沉淀到 `docs/standards/`、`docs/architecture/overview.md` 或 `docs/design/identity/identity-authn.md` 等生效文档中。
 > 保留目的只有一个：**追溯当时的判断依据与验证证据**。
 >
 > 返回文档地图：[`../README.md`](../README.md)
@@ -13,15 +13,15 @@
 
 1. **进入条件**（三条同时满足）：事项已闭环；结论已回写 L1/L2；不再作为排期或验收依据。
 2. **放置规则**：`archive/<领域>/`，命名沿用原文件名，不重命名（便于从旧提交、旧 Issue、旧 MR 反查）。
-3. **不删除、不改写**：移动一律用 `git mv` 保留历史；仅在文首追加一行归档状态说明，正文不改。
-4. **失效链接属预期**：历史文档引用的是当时的代码路径（如已被合并的迁移 `000010`～`000012`、已删除的 `cmd/identity-maintenance`），这些链接不再修复。
-5. **重新启用前须先决策**：若某项结论需要重新推进，应新建 L3 计划文档并在 `docs/README.md` 登记，而不是把归档文件搬回根目录。
+3. **保留历史**：归档时保留正文和当时的结论。允许补充归档状态、版本定位和修正导航链接。
+4. **历史引用**：目标已删除时，保留原路径并标明可查阅的版本或提交。目标仅搬迁时，更新相对链接。
+5. **重启事项**：需要重新推进的事项新建计划，并在[活跃计划](../plans/README.md)登记。
 
 ---
 
 ## 二、identity 领域（16 份）
 
-identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完成报告」四轮，全部闭环。**现行结论以 [`identity-authn.md`](../identity-authn.md)、[`identity-slo.md`](../identity-slo.md) 与各 `*_STANDARDS.md` 为准。**
+identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完成报告」四轮，全部闭环。**现行结论以 [`identity-authn.md`](../design/identity/identity-authn.md)、[`identity-slo.md`](../design/identity/identity-slo.md) 与各 `*_STANDARDS.md` 为准。**
 
 ### 2.1 差距评审（基线来源，已被后续评审取代）
 
@@ -58,10 +58,10 @@ identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完�
 |------|----------|
 | [platform-remediation-plan.md](./platform/platform-remediation-plan.md) | `internal/platform` 整改计划，2026-10-20 已实施；约束条目已并入 `CONFIG/RELIABILITY/OBSERVABILITY/SECURITY/TESTING` 各专文与 `ARCHITECTURE.md` §5.6/§6.1 |
 | [iam-permission-kind-removal-plan.md](./platform/iam-permission-kind-removal-plan.md) | IAM 权限模型精简与菜单资源改造，已按清单落地（`iam_menu` 建表、`action` 列删除、`resource` 改生成列） |
-| [production-readiness-gaps.md](./platform/production-readiness-gaps.md) | 平台级能力差距评估（v0.2，2026-10-22，基线 `dad8fc0`），2026-11-09 归档；`ENT-01`～`ENT-19` 已全部关闭，`ENT-20`～`ENT-25` 的状态、触发条件与现状证据已并入 [`production-readiness-implementation-plan.md`](../production-readiness-implementation-plan.md) §六 / §十二 |
+| [production-readiness-gaps.md](./platform/production-readiness-gaps.md) | 平台级能力差距评估（v0.2，2026-10-22，基线 `dad8fc0`），2026-11-09 归档；`ENT-01`～`ENT-19` 已全部关闭，`ENT-20`～`ENT-25` 的状态、触发条件与现状证据已并入 [`production-readiness-implementation-plan.md`](../plans/platform/production-readiness-implementation-plan.md) §六 / §十二 |
 
 > 注意：前两份计划仍有 2 处指向 `platform-remediation-plan.md` 的引用来自活跃计划
-> [`production-readiness-implementation-plan.md`](../production-readiness-implementation-plan.md)，
+> [`production-readiness-implementation-plan.md`](../plans/platform/production-readiness-implementation-plan.md)，
 > 链接已更新为 `../archive/platform/...`。
 > 第三份（差距评估）的上游关系已反转：实施计划 §1.1 的「差距评估」输入链接已改指本归档路径，
 > 排期与验收一律以实施计划 §十二 为准。
@@ -80,8 +80,8 @@ identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完�
 | [s6-1-security-review-record-2026-11-10.md](./reviews/s6-1-security-review-record-2026-11-10.md) | 身份域安全评审（S6-1），2026-11-11 由「有条件通过」转「通过」；`C1`～`C3` 闭环，staging 项按 `STG-EQ-01` 等价环境放行 | 无（结论已回写 `identity-authn.md` §21 与计划 §13.2） |
 | [p1-7-acceptance-report.md](./reviews/p1-7-acceptance-report.md) | P1-7 访问复核验收（S7-5），2026-11-11 安全 / 平台双评审签字通过；ADR-0012 评审 Accept，staging 实战按等价环境放行 | 无（结论已回写 `rbac-iam.md` §10.3 与计划 §13.3） |
 
-> **重要**：前两份前端评审里的未闭环 GAP 已由 [`../frontend-remediation-plan.md`](../frontend-remediation-plan.md)（L3 活跃计划，2026-11-21 立项）跟踪，
-> 并在 `docs/README.md` §3.2 登记；GAP 条目按 `FE-*` 任务包逐条承接验收；**不要**直接修改归档文件里的清单。
+> **重要**：前两份前端评审里的未闭环 GAP 已由 [`../frontend-remediation-plan.md`](../plans/frontend/frontend-remediation-plan.md)（L3 活跃计划，2026-11-21 立项）跟踪，
+> 并在[活跃计划](../plans/README.md)登记。GAP 条目按 `FE-*` 任务包逐条承接验收。
 >
 > 后两份平台评审的整改动作已全部落地，归档只保留「当时如何判定」的依据。
 
@@ -108,9 +108,9 @@ identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完�
 | 文档 | 归档理由 | 结论去向 |
 |------|----------|----------|
 | [feature-flag-plan.md](./plans/feature-flag-plan.md) | ENT-11 特性开关规划（FF-01～FF-08 全部落地） | [`adr/0009`](../adr/0009-featureflag-inprocess-evaluation.md)（进程内评估决策）、`ARCHITECTURE.md` §17.3（flag 硬约束）、`check-featureflag.sh` |
-| [notification-center-plan.md](./plans/notification-center-plan.md) | ENT-10 通知中心规划（NT-01～NT-10 全部落地） | [`adr/0008`](../adr/0008-notification-event-driven.md)（编排决策）、[`notification-channels.md`](../notification-channels.md)（渠道驱动契约）、`check-notification.sh` |
+| [notification-center-plan.md](./plans/notification-center-plan.md) | ENT-10 通知中心规划（NT-01～NT-10 全部落地） | [`adr/0008`](../adr/0008-notification-event-driven.md)（编排决策）、[`notification-channels.md`](../design/notification/notification-channels.md)（渠道驱动契约）、`check-notification.sh` |
 | [iam-p1-5-7-engineering-plan.md](./plans/iam-p1-5-7-engineering-plan.md) | IAM P1-5/6/7 生产化整改执行基线（M0～M6 全部完成，2026-11-11 关闭） | [`adr/0012`](../adr/0012-certification-export-limit.md)（容量与导出口径）、`identity-authn.md` §21（SCIM / M2M 契约）、`rbac-iam.md` §10.3（访问复核）、`runbooks/identity-federation-onboarding.md`、`check-iam-coverage.sh` / `check-authn.sh` |
-| [config-center-remediation-plan.md](./plans/config-center-remediation-plan.md) | 配置中心缺口修复（CC-R-01～18，Wave 0～3，2026-11-17 关闭并会签） | [`CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md) §3.1.1、[`config-center-plan.md`](../config-center-plan.md) §6.8、ADR-0014/0015/0016、`check-configcenter.sh` CC-15、`runbooks/secret-management.md` |
+| [config-center-remediation-plan.md](./plans/config-center-remediation-plan.md) | 配置中心缺口修复（CC-R-01～18，Wave 0～3，2026-11-17 关闭并会签） | [`CONFIG_STANDARDS.md`](../standards/config-standards.md) §3.1.1、[`config-center-plan.md`](../plans/configcenter/config-center-plan.md) §6.8、ADR-0014/0015/0016、`check-configcenter.sh` CC-15、`runbooks/secret-management.md` |
 
 > 两份计划的「生产渠道驱动装配」仍依赖渠道凭据，属环境配置项，不构成计划未闭环；
 > 若后续要改编排语义，按规则 §一.5 新建 L3 计划，不要搬回归档文件。
@@ -123,8 +123,14 @@ identity 域整改走完了「差距评审 → 计划 → 批次台账 → 完�
 
 | 文档 | 归档理由 | 结论去向 |
 |------|----------|----------|
-| [tenant-enterprise-review.md](./tenant/tenant-enterprise-review.md) | 租户域企业级差距评审 + B1～B4 分批计划，2026-11-05 全部收口（评审时的 3 个 P0 缺陷已修复，6 项文档回写清单全部落地） | `ENT-09` 状态（[`production-readiness-implementation-plan.md`](../production-readiness-implementation-plan.md) §十二）、[`tenant-data-lifecycle.md`](../tenant-data-lifecycle.md)、[`adr/0006`](../adr/0006-tenant-as-isolation-boundary.md) / [`adr/0007`](../adr/0007-tenant-member-iam-binding.md)、`scripts/ci/check-tenant.sh` |
-| [iam-audit-report-2026-11-05.md](./iam/iam-audit-report-2026-11-05.md) | 2026-11-05 一次性 IAM 审计（总覆盖率 57.2%、门禁与架构评估），结论已被下游引用 | [`iam-p1-5-7-engineering-plan.md`](./plans/iam-p1-5-7-engineering-plan.md)（P1-5/6/7 的输入依据）、[`rbac-iam.md`](../rbac-iam.md) |
+| [tenant-enterprise-review.md](./tenant/tenant-enterprise-review.md) | 租户域企业级差距评审 + B1～B4 分批计划，2026-11-05 全部收口（评审时的 3 个 P0 缺陷已修复，6 项文档回写清单全部落地） | `ENT-09` 状态（[`production-readiness-implementation-plan.md`](../plans/platform/production-readiness-implementation-plan.md) §十二）、[`tenant-data-lifecycle.md`](../design/tenant/tenant-data-lifecycle.md)、[`adr/0006`](../adr/0006-tenant-as-isolation-boundary.md) / [`adr/0007`](../adr/0007-tenant-member-iam-binding.md)、`scripts/ci/check-tenant.sh` |
+| [iam-audit-report-2026-11-05.md](./iam/iam-audit-report-2026-11-05.md) | 2026-11-05 一次性 IAM 审计（总覆盖率 57.2%、门禁与架构评估），结论已被下游引用 | [`iam-p1-5-7-engineering-plan.md`](./plans/iam-p1-5-7-engineering-plan.md)（P1-5/6/7 的输入依据）、[`rbac-iam.md`](../design/iam/rbac-iam.md) |
 
 > 租户评审的 B1～B4 执行记录留在归档正文 §6.2～§6.4；若租户域再起整改，按 §一.5 新建 L3 计划并在
-> [`docs/README.md`](../README.md) §3.2 登记，不要搬回本目录。
+> [活跃计划](../plans/README.md)登记。
+
+## 八、机器人网关
+
+- [接入实施规划](./robotgateway/robot-gateway-implementation-plan.md)记录 `RG-01`～`RG-09` 的交付与验收。
+- [隧道独立进程改造](./robotgateway/robot-tunnel-process-split-plan.md)记录 `RT-01`～`RT-08` 的交付与验收。
+- 现行说明见[后端接入需求基线](../design/robotgateway/backend-integration-requirements.md)与[架构总纲](../architecture/overview.md)。

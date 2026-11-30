@@ -1,6 +1,6 @@
 package app
 
-// SCIM Group 用例与角色投影（docs/identity-authn.md §21.1.3「角色投影」）。
+// SCIM Group 用例与角色投影（docs/design/identity/identity-authn.md §21.1.3「角色投影」）。
 //
 // 投影规则：
 //   - 组展示名经 group_role_map 映射为 A 端角色 code；未映射组只同步成员关系；

@@ -1,7 +1,7 @@
 # 可观测性交付物（ENT-06）
 
 > 覆盖三条链路：追踪后端（Collector → Tempo/Jaeger）、告警规则与 SLO、看板。
-> 指标契约见 [`docs/OBSERVABILITY_STANDARDS.md`](../../docs/OBSERVABILITY_STANDARDS.md)；
+> 指标契约见 [`docs/standards/observability-standards.md`](../../docs/standards/observability-standards.md)；
 > 告警 ↔ runbook 目录见 [`docs/runbooks/ALERTS.md`](../../docs/runbooks/ALERTS.md)。
 
 ## 1. 目录

@@ -8,8 +8,8 @@ alwaysApply: true
 
 > 本文件是 `.trae/rules/git-commit-message.md` 的镜像，供 Cursor 规则生效；修改须同时提交两处，内容保持一致。
 > 适用范围：本仓库全部提交（含 AI 生成、机器人提交）。
-> 效力：与 `docs/GIT_STANDARDS.md` §4 同级；冲突时以 `commitlint.config.cjs` 的机器可校验项为准，并同步修订两者。
-> 关联：`docs/GIT_STANDARDS.md`（GIT-05）、`commitlint.config.cjs`、`scripts/ci/check-git.sh`、PR 模板「Git 自检」。
+> 效力：与 `docs/standards/git-standards.md` §4 同级；冲突时以 `commitlint.config.cjs` 的机器可校验项为准，并同步修订两者。
+> 关联：`docs/standards/git-standards.md`（GIT-05）、`commitlint.config.cjs`、`scripts/ci/check-git.sh`、PR 模板「Git 自检」。
 
 ---
 
@@ -198,7 +198,7 @@ Refs: API-07
 - 一个提交只回答一个问题；能被一句话描述清楚的才是合格提交。
 - 必须拆分的组合：功能 + 无关重构、格式化 + 逻辑变更、依赖升级 + 业务修改、多个不相关 scope、生成代码 + 与生成无关的手改。
 - 允许合并的组合：实现 + 其对应测试 + 其对应文档片段（同一变更闭环），但需在同一 scope 内。
-- 生成产物必须与源变更同提交（依据 `docs/CODEGEN_STANDARDS.md`），不得单独提交「重新生成」。
+- 生成产物必须与源变更同提交（依据 `docs/standards/codegen-standards.md`），不得单独提交「重新生成」。
 - 临时调试文件、覆盖率产物、本地可执行文件不得入库；提交前先 `git status` 复核。
 
 ---

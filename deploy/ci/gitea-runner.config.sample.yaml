@@ -1,7 +1,7 @@
 # gitea-runner 配置样例（仅列与本仓库 CI 相关的项，其余沿用 `gitea-runner config init` 的默认值）
 #
 # 用途：让自建 runner 在拉取 action 时走反代，绕开 `github.com` 不可达导致的
-#       `Prepare all required actions` 阶段成片失败（详见 docs/CI_STANDARDS.md §3.4.2）。
+#       `Prepare all required actions` 阶段成片失败（详见 docs/standards/ci-standards.md §3.4.2）。
 #
 # 生效方式：改完 **重启 runner 进程**（配置只在启动时读取一次）。
 # 注意：这是 runner 的配置文件，**不是** Gitea 的 app.ini。

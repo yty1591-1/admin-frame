@@ -23,7 +23,7 @@ var errSnapshotMismatch = stderrors.New("security: snapshot subject mismatch")
 //     权限构造 rbac.Subject。shadow 仅记录差异并仍按静态表放行；enforce 以快照为
 //     唯一真相，加载失败一律失败关闭（503 / 50300）。
 //
-// 本包不 import internal/iam；具体 loader 由 cmd 注入（S-07 / docs/rbac-iam.md §6.2）。
+// 本包不 import internal/iam；具体 loader 由 cmd 注入（S-07 / docs/design/iam/rbac-iam.md §6.2）。
 type Authorizer struct {
 	// checker 是装配期静态角色表，同时作为 shadow 模式的放行依据。
 	checker *rbac.Checker

@@ -58,7 +58,7 @@
 - [secret-management.md](./secret-management.md)
 - [ALERTS.md](./ALERTS.md)
 - [ADR-0014](../adr/0014-secret-management-envelope-encryption.md)
-- [CONFIG_STANDARDS.md](../CONFIG_STANDARDS.md)
+- [CONFIG_STANDARDS.md](../standards/config-standards.md)
 
 ## 检查清单
 

@@ -1,4 +1,4 @@
-# 文件中心 A 端路径（docs/filestore.md §7.1）。
+# 文件中心 A 端路径（docs/design/filestore/filestore.md §7.1）。
 #
 # 权限点：读用 `storage:object:read`，写/上传用 `storage:object:write`，
 # 删除与恢复用 `storage:object:delete`，容量报表用 `storage:quota:read`。
@@ -335,7 +335,7 @@ admin-v1-files-storage-usage:
     summary: 查询租户存储用量
     description: |
       需要 `storage:quota:read`。**直接读用量表**，不实时列举桶（管理页反复刷新会打爆对象存储）。
-      `used_bytes` 是派生数据，允许与真实值偏离；对账与修正流程见 `docs/filestore.md` §6.3
+      `used_bytes` 是派生数据，允许与真实值偏离；对账与修正流程见 `docs/design/filestore/filestore.md` §6.3
       与 `scripts/ops/filestore-reconcile.sh`。
     operationId: adminListStorageUsage
     security:

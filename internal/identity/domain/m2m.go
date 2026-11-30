@@ -72,7 +72,7 @@ func (s M2MSecretStatus) Validate() error {
 // String 返回状态字面量。
 func (s M2MSecretStatus) String() string { return string(s) }
 
-// M2MClient 是服务间机器身份聚合根（docs/identity-authn.md §21.2）。
+// M2MClient 是服务间机器身份聚合根（docs/design/identity/identity-authn.md §21.2）。
 //
 // 不变量：
 //   - client_id 全局唯一且软删后不可复用；

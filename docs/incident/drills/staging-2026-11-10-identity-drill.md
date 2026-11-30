@@ -141,10 +141,10 @@
 ## 8. 演练后动作
 
 1. 本文件改名为实测记录（`staging-<日期>-identity-drill.md`），补齐 §7 与证据链接。
-2. 回滚耗时写入发布单与 [`RELEASE_STANDARDS.md`](../../RELEASE_STANDARDS.md) 相关判定；实测值异常则触发流程修订。
+2. 回滚耗时写入发布单与 [`RELEASE_STANDARDS.md`](../../standards/release-standards.md) 相关判定；实测值异常则触发流程修订。
 3. `D2` / `D3` 的偏差回写 [`identity-auth-failure.md`](../../runbooks/identity-auth-failure.md)；严重到「值班按现 runbook 处置不了」的程度时，同步修订 runbook。
 4. 缺陷与整改项登记 [`ACTION_ITEMS.md`](../ACTION_ITEMS.md)，与 `S6-1` 评审整改项合并跟踪。
-5. `D5` 结果用于确认 `T-M2M-05` 的缓解是否成立；不成立则更新 [`threat-model.md`](../../identity/threat-model.md) 对应行。
+5. `D5` 结果用于确认 `T-M2M-05` 的缓解是否成立；不成立则更新 [`threat-model.md`](../../design/identity/threat-model.md) 对应行。
 
 ## 9. 执行记录（2026-11-10 本地 kind 实测，2026-11-11 判定通过）
 
@@ -200,5 +200,5 @@
 - [企业身份接入运维手册](../../runbooks/identity-federation-onboarding.md)
 - [异步死信处置](../../runbooks/async-dlq.md)
 - [事故定级矩阵](../SEVERITY_MATRIX.md)
-- [身份域威胁建模](../../identity/threat-model.md)
+- [身份域威胁建模](../../design/identity/threat-model.md)
 - [S6-1 安全评审记录](../../archive/reviews/s6-1-security-review-record-2026-11-10.md)

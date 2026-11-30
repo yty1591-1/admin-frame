@@ -11,7 +11,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
 
-// snapshotPermissionSQL 是权限快照查询（docs/rbac-iam.md §8.3）。
+// snapshotPermissionSQL 是权限快照查询（docs/design/iam/rbac-iam.md §8.3）。
 //
 // RBAC1：先用递归 CTE 从绑定角色沿 parent_id 向上展开角色链，再一次性 join 角色权限，
 // 仍然保持单条 SQL、禁止按角色循环查询（N+1）。链上任何一环停用 / 软删都不会被展开；
@@ -54,7 +54,7 @@ LEFT JOIN iam_permission p
 	AND p.channel IN (?, 'both')
 WHERE (p.code IS NOT NULL OR c.role_type = 'breakglass')`
 
-// snapshotScopeSQL 是数据范围快照查询（docs/rbac-iam.md §8.3）。
+// snapshotScopeSQL 是数据范围快照查询（docs/design/iam/rbac-iam.md §8.3）。
 //
 // 角色链展开方式与权限查询一致；父角色的数据范围与子角色按资源取并集（最宽者胜出）。
 const snapshotScopeSQL = `

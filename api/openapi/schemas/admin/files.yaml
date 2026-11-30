@@ -1,4 +1,4 @@
-# 文件中心 A 端 Schema（docs/filestore.md §7.2）。
+# 文件中心 A 端 Schema（docs/design/filestore/filestore.md §7.2）。
 #
 # A 端是运营治理视图：可含 tenant_id / owner_id，并提供容量报表（usage）。
 # 注意本文件**不定义**存储配额调整端点——复用

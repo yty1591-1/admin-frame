@@ -591,7 +591,7 @@ components:
           description: 下一页游标；省略表示没有更多设备
     M2MClient:
       type: object
-      description: M2M 机器客户端视图；不含任何密钥材料（docs/identity-authn.md 21.2.4）
+      description: M2M 机器客户端视图；不含任何密钥材料（docs/design/identity/identity-authn.md 21.2.4）
       required: [id, client_id, name, status, allowed_channels, allowed_scopes, token_version]
       properties:
         id: {type: string}

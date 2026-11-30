@@ -22,7 +22,7 @@
 1. `git mv internal/shared/httpx internal/shared/apiresp`；四个文件（`doc.go`、`response.go`、`trace.go`、`response_test.go`）包声明改为 `apiresp` / `apiresp_test`，doc 改为说明「apperr → 统一响应信封适配层，原语见 pkg/httpx」。
 2. 全仓 Go 文件替换 import 路径 `internal/shared/httpx` → `internal/shared/apiresp`，并把引用该包的文件中标识符 `httpx.` → `apiresp.`。必须用带边界的替换（负向断言），避免误伤 `pkghttpx.` / `sharedhttpx.`；`notification`、`featureflag` 两处显式别名 `sharedhttpx` 一并去掉。
 3. 代表性调用点：[pipeline.go](file:///d:/MyDocument/admin-frame/internal/platform/httpserver/pipeline.go)、[identity c handler](file:///d:/MyDocument/admin-frame/internal/identity/transport/c/handler.go)、[iam handler](file:///d:/MyDocument/admin-frame/internal/iam/transport/rest/handler.go)。
-4. 更新文档引用：`docs/API_STANDARDS.md`、`docs/pkg-roadmap.md`、`docs/rbac-iam.md`、`docs/archive/reviews/platform-architecture-review.md`（仅替换路径，不改语义）。
+4. 更新文档引用：`docs/standards/api-standards.md`、`docs/plans/platform/pkg-roadmap.md`、`docs/design/iam/rbac-iam.md`、`docs/archive/reviews/platform-architecture-review.md`（仅替换路径，不改语义）。
 
 验证：`go build ./...`、`go test ./internal/shared/apiresp ./internal/platform/httpserver ./internal/identity/... ./internal/iam/...`、`bash scripts/ci/check-layering.sh`。
 

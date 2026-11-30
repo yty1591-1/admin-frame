@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """校验 docs/ 与 README.md 中的相对 Markdown 链接是否指向真实文件。
 
-只检查以 ./ 或 ../ 开头的相对链接；http(s)、mailto、纯锚点跳过。
+检查相对文件链接（含未显式以 ./ 开头的路径）；URL 与纯锚点跳过。
 用法：
     python3 scripts/ci/doclink_check.py            # 检查全库
     python3 scripts/ci/doclink_check.py docs/adr   # 只检查指定目录
@@ -11,11 +11,12 @@
 import pathlib
 import re
 import sys
+from urllib.parse import unquote, urlsplit
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 # 用字符类与显式字符拼接，避免依赖反斜杠转义。
-LINK = re.compile(r"\]\((\./|\.\./)([^)#]+)(#[^)]*)?\)")
+LINK = re.compile(r"\]\((?:<([^>]+)>|([^\s)]+))(?:\s+[\"'][^\n]*?[\"'])?\)")
 
 
 def collect(targets):
@@ -36,7 +37,11 @@ def check(files):
         text = f.read_text(encoding="utf-8")
         for lineno, line in enumerate(text.splitlines(), 1):
             for m in LINK.finditer(line):
-                rel = m.group(1) + m.group(2)
+                target = m.group(1) or m.group(2)
+                parts = urlsplit(target)
+                if parts.scheme or parts.netloc or not parts.path:
+                    continue
+                rel = unquote(parts.path)
                 count += 1
                 if not (f.parent / rel).resolve().exists():
                     broken.append((f, lineno, rel))

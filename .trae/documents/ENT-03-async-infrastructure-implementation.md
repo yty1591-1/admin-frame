@@ -1,6 +1,6 @@
 # ENT-03 通用异步基础设施实施计划
 
-> **来源**：`docs/production-readiness-implementation-plan.md` §ENT-03（T1～T8）
+> **来源**：`docs/plans/platform/production-readiness-implementation-plan.md` §ENT-03（T1～T8）
 > **前置**：ENT-02 已关闭（多实例 ID / 幂等 / 限流 / worker 发布器）
 > **本轮决策**：T7 仅预留 broker 接口（不引入 NATS/Kafka）；T8 将 IAM Outbox 完整迁移到通用实现；按两阶段交付
 > **最后更新**：2026-10-22
@@ -90,7 +90,7 @@ async:
     retry_backoff: exponential   # exponential|fixed
 ```
 
-- 默认值、环境变量覆盖、`configs/{admin,biz,c,worker}.yaml.example`、`docs/CONFIG_STANDARDS.md` 同步。
+- 默认值、环境变量覆盖、`configs/{admin,biz,c,worker}.yaml.example`、`docs/standards/config-standards.md` 同步。
 - `Validate`：枚举/范围；`async.enabled=true` 时 `db.driver != memory`；prod/staging + enforce 时 `async.enabled=true`、`driver=db`、`publish_in_api=false`。
 - 删除 `iam.outbox.*` 配置（完整迁移），替换为 `async.outbox.*`；同步更新 ENT-02 相关测试与文档。
 
@@ -160,4 +160,4 @@ bash scripts/ci/run-integration-tests.sh
 
 1. 阶段一：T1 → T2（interface + memory）→ T2（MySQL + 迁移）→ T3 → 指标/门禁 → 阶段一验证。
 2. 阶段二：T4 → T5 → T6（通用 worker 装配）→ T7（接口预留）→ T8（IAM 迁移）→ 集成测试 → 文档回写 → 全量门禁。
-3. 每阶段结束更新 `docs/production-readiness-implementation-plan.md`「状态跟踪」；不自行 commit。
+3. 每阶段结束更新 `docs/plans/platform/production-readiness-implementation-plan.md`「状态跟踪」；不自行 commit。

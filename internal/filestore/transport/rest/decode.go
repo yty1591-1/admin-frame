@@ -23,7 +23,7 @@ func decodeOptionalJSON(r *http.Request, dst any) error {
 // decodeBody 统一处理大小限制、未知字段与尾随垃圾。
 //
 // DisallowUnknownFields 是越权防护：客户端塞 tenant_id / bucket / object_key
-// 必须被拒绝，不能静默忽略（docs/filestore.md §4.1）。
+// 必须被拒绝，不能静默忽略（docs/design/filestore/filestore.md §4.1）。
 func decodeBody(r *http.Request, dst any, required bool) error {
 	if r.Body == nil {
 		if required {

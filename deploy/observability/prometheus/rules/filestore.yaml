@@ -1,4 +1,4 @@
-# 文件中心告警（docs/filestore.md §13.2 / FS-R08）。
+# 文件中心告警（docs/design/filestore/filestore.md §13.2 / FS-R08）。
 #
 # 指标来源：internal/filestore/observability。
 # 未落地项（挂账）：FilestoreStorageUnavailable（依赖 /readyz storage 探针导出）、

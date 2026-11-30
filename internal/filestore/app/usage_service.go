@@ -42,7 +42,7 @@ type UsageListQuery struct {
 
 // List 按租户游标分页返回用量。
 //
-// 不做实时桶列举：管理页反复刷新会打爆对象存储（docs/filestore.md §6.3）。
+// 不做实时桶列举：管理页反复刷新会打爆对象存储（docs/design/filestore/filestore.md §6.3）。
 // 数据范围：调用方（transport）已用权限点挡住；逐行再过 ENT-12 会让
 // merchant_set 运营看不到集合外租户——在 app 层统一过滤。
 func (s *UsageService) List(ctx context.Context, p Principal, query UsageListQuery) ([]domain.Usage, error) {

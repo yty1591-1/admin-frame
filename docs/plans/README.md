@@ -1,0 +1,18 @@
+# 活跃计划
+
+返回[工程文档](../README.md)。本页按领域提供入口，状态、范围、负责人和验收证据以各计划正文为准。已关闭并完成回写的计划见[历史归档](../archive/README.md)。
+
+## 平台与配置中心
+
+- [生产就绪实施计划](./platform/production-readiness-implementation-plan.md)维护平台能力缺口、触发条件与验收状态。
+- [公共能力包路线图](./platform/pkg-roadmap.md)登记 `pkg/` 能力与按需补齐项。
+- [配置中心规划与评审](./configcenter/config-center-plan.md)同时记录已评审的设计基线与后续里程碑。
+
+## 前端
+
+- [前端规范与门禁整改](./frontend/frontend-remediation-plan.md)记录前端工程治理任务及验收条件。
+- [公共内核立项](./frontend/frontend-app-kernel-brief.md)与[迁移清单](./frontend/frontend-app-kernel-migration.md)分别维护立项边界、迁移差异和回归矩阵。
+
+## 文件存储
+
+- [文件存储整改计划](./filestore/filestore-remediation-plan.md)记录已关闭的整改项和剩余运维挂账。

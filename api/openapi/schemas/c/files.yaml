@@ -1,4 +1,4 @@
-# 文件中心 C 端 Schema（docs/filestore.md §7.2）。
+# 文件中心 C 端 Schema（docs/design/filestore/filestore.md §7.2）。
 #
 # C 端是字段最小化视图（API-10）：不返回 `tenant_id` / `owner_id` / `bucket` /
 # `object_key` / `sha256`，只保留「我能看到并下载自己的文件」所需的最小集合。

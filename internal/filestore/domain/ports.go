@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 端口定义（docs/filestore.md §2.1）。
+// 端口定义（docs/design/filestore/filestore.md §2.1）。
 //
 // 本包只声明接口，实现落在 infrastructure/（MySQL 仓储、pkg/storage 适配）。
 // app 层只依赖这里的接口，因此可以在没有 MySQL 与对象存储的情况下测试
@@ -46,7 +46,7 @@ type ObjectPage struct {
 // ObjectRepository 是文件对象仓储。
 //
 // 所有方法都必须带 tenant 过滤：跨租户读取不是「查全量再过滤」，
-// 而是查询条件本身就不允许越界（docs/filestore.md §8.2 第三层）。
+// 而是查询条件本身就不允许越界（docs/design/filestore/filestore.md §8.2 第三层）。
 type ObjectRepository interface {
 	// Create 写入新对象；file_id 或 (bucket, object_key) 冲突返回 ErrConflict。
 	Create(ctx context.Context, object FileObject) error
@@ -81,7 +81,7 @@ type TicketRepository interface {
 // UsageRepository 是租户用量仓储。
 //
 // Reserve / Adjust 必须是单条原子 SQL：并发签票据时「读-改-写」会集体
-// 穿透限额（docs/filestore.md §6.2）。内存实现用互斥锁表达同样的原子性。
+// 穿透限额（docs/design/filestore/filestore.md §6.2）。内存实现用互斥锁表达同样的原子性。
 type UsageRepository interface {
 	// Get 读取用量；行不存在时返回零值用量而非错误（新租户尚未上传）。
 	Get(ctx context.Context, tenantID string) (Usage, error)

@@ -19,7 +19,7 @@ type SnapshotLoader interface {
 	LoadSnapshot(ctx context.Context, p auth.Principal) (authz.Snapshot, error)
 }
 
-// Mode 是鉴权数据来源模式（docs/rbac-iam.md §15.1）。
+// Mode 是鉴权数据来源模式（docs/design/iam/rbac-iam.md §15.1）。
 type Mode string
 
 const (

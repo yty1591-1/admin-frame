@@ -1,7 +1,7 @@
 // 全链路压测基线执行器（ENT-16 收尾：压测基线登记）。
 //
 // 与 k6 脚本（tests/load/identity_login.js）的分工：
-//   - k6 脚本面向 staging，验证 docs/identity-slo.md 的登录 / 刷新 / MFA 时延 SLO；
+//   - k6 脚本面向 staging，验证 docs/design/identity/identity-slo.md 的登录 / 刷新 / MFA 时延 SLO；
 //   - 本执行器面向「同一台机器可复现」：拉真实二进制 + MySQL + Redis，
 //     压**已认证读路径**（鉴权中间件 → 权限快照 → 仓储 SQL → 序列化），
 //     产出与本机硬件绑定的分位值，登记在 docs/perf/LOAD_BASELINES.md。

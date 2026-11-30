@@ -44,5 +44,5 @@
 
 - 配置：[`collector.yaml`](../../deploy/observability/otel/collector.yaml)
 - 代码：[`pkg/tracing`](../../pkg/tracing)、[`internal/platform/bootstrap.go`](../../internal/platform/bootstrap.go)
-- 规范：[`docs/OBSERVABILITY_STANDARDS.md`](../OBSERVABILITY_STANDARDS.md)
+- 规范：[`docs/standards/observability-standards.md`](../standards/observability-standards.md)
 - 看板：Grafana `Admin Frame / RED 总览`

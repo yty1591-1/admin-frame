@@ -1,6 +1,6 @@
 # ENT-01 阶段 4：C 端登录实施计划
 
-> 依据：[`docs/identity-authn.md`](../docs/identity-authn.md) §8 / §10 / §11 / §12 / §18、[`ent-01-identity-authn-plan.md`](./ent-01-identity-authn-plan.md)
+> 依据：[`docs/design/identity/identity-authn.md`](../docs/identity-authn.md) §8 / §10 / §11 / §12 / §18、[`ent-01-identity-authn-plan.md`](./ent-01-identity-authn-plan.md)
 > 阶段目标：短信验证码登录 + 防刷、OAuth 授权码回调、OIDC 预留；出口标准「C 端登录与限流用例通过」
 > 本轮已确认：OAuth 做完整回调链、手机号账号用摘要定位、短信接入 `pkg/sms`
 
@@ -357,12 +357,12 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
   - `info.version` 3.0.0 → 3.1.0（新增路径，向后兼容）。
   - 新增 `auth` tag 与 6 条路径（login / sms/send / oauth authorize / oauth callback / refresh / logout），复用 `./components.yaml` 的 `Envelope`、`TokenPair`、`RefreshRequest` 与标准错误响应。
   - `bearerAuth` 描述改为 C 端独立 JWT（去掉演示 Token 文案）。
-- `docs/identity-authn.md`：
+- `docs/design/identity/identity-authn.md`：
   - §8 补手机号摘要 subject、`authorize` 端点、短信驱动与限流键。
   - §10 配置示例补 `sms.driver/template_id/sign_name/locale` 与 `oauth.providers[].userinfo_url/redirect_uri/subject_field`。
   - §12 端点表增加 `POST /c/v1/auth/oauth/{provider}/authorize`。
   - §18 阶段 4 状态改为「已完成」。
-- `docs/production-readiness-implementation-plan.md`：ENT-01 阶段 4 状态同步为已完成。
+- `docs/plans/platform/production-readiness-implementation-plan.md`：ENT-01 阶段 4 状态同步为已完成。
 - 不新增审计 action，故 `docs/audit/EVENTS.md` 与 `internal/shared/audit/actions.go` 不改。
 
 ### 4.11 测试清单（表驱动，与现有风格一致）

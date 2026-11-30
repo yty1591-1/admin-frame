@@ -26,7 +26,7 @@ const (
 // identityDefaultMFAIssuer 与 internal/identity/app.DefaultMFAIssuer 保持一致。
 const identityDefaultMFAIssuer = "AdminFrame"
 
-// 账号撤销快照陈旧度边界，与 internal/identity/app 保持一致（docs/identity-authn.md §6.1）。
+// 账号撤销快照陈旧度边界，与 internal/identity/app 保持一致（docs/design/identity/identity-authn.md §6.1）。
 const (
 	// identityMinRevocationStateTTL 快照最小陈旧度，避免每请求回源。
 	identityMinRevocationStateTTL = time.Second
@@ -56,7 +56,7 @@ const (
 	identityMaxConsumerDeleteReauthWindow = 30 * time.Minute
 )
 
-// 密码策略边界，与 internal/identity/app 默认值保持一致（docs/identity-authn.md §10）。
+// 密码策略边界，与 internal/identity/app 默认值保持一致（docs/design/identity/identity-authn.md §10）。
 const (
 	// identityDefaultPasswordMinLength 默认最小字符数。
 	identityDefaultPasswordMinLength = 12
@@ -76,7 +76,7 @@ const (
 	identityMaxPasswordWaitTimeout = 30 * time.Second
 )
 
-// M2M 机器身份边界（docs/identity-authn.md §21.2.6 / AC-P16-M2M-*）。
+// M2M 机器身份边界（docs/design/identity/identity-authn.md §21.2.6 / AC-P16-M2M-*）。
 const (
 	// identityDefaultM2MTokenTTL 机器令牌默认有效期。
 	identityDefaultM2MTokenTTL = 15 * time.Minute
@@ -100,7 +100,7 @@ const (
 	identityDefaultM2MBurst = 10
 )
 
-// SCIM 2.0 边界（docs/identity-authn.md §21.1.7 / AC-P16-SCIM-*）。
+// SCIM 2.0 边界（docs/design/identity/identity-authn.md §21.1.7 / AC-P16-SCIM-*）。
 const (
 	// identityDefaultSCIMPageSize SCIM 列表默认每页条数。
 	identityDefaultSCIMPageSize = 50

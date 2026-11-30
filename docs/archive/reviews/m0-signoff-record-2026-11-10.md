@@ -40,7 +40,7 @@
 |---|---|---|
 | 覆盖率与门禁实测 | 计划 §13.1 证据块 | D2 阈值已在 CI 脚本中生效 |
 | 门禁失败演练 | [`drills/2026-11-08-s5-5-integration-gate.md`](../../incident/drills/2026-11-08-s5-5-integration-gate.md) | 阈值注入与删除用例均能阻断合并 |
-| 协议验收 | 计划 §13.2 与 [`identity-authn.md`](../../identity-authn.md) §7.3 / §8.2.1 / §21 | OIDC / SAML / SCIM / M2M 已实现并按开关默认关闭 |
+| 协议验收 | 计划 §13.2 与 [`identity-authn.md`](../../design/identity/identity-authn.md) §7.3 / §8.2.1 / §21 | OIDC / SAML / SCIM / M2M 已实现并按开关默认关闭 |
 | SCIM 容量 | [`perf/LOAD_BASELINES.md`](../../perf/LOAD_BASELINES.md) §4.4 | D3 的 10k 读数 |
 | 接入流程 | [`runbooks/identity-federation-onboarding.md`](../../runbooks/identity-federation-onboarding.md) | S6-6 材料清单、冒烟与回滚已文档化 |
 | P1-7 验收 | [`p1-7-acceptance-report.md`](./p1-7-acceptance-report.md) | 4 条验收项达标并已签字通过（2026-11-11） |
@@ -88,7 +88,7 @@
 
 - [IAM 生产化整改工程规划](../plans/iam-p1-5-7-engineering-plan.md)
 - [P1-7 验收报告](./p1-7-acceptance-report.md)
-- [身份认证设计](../../identity-authn.md)
+- [身份认证设计](../../design/identity/identity-authn.md)
 - [企业身份接入运维手册](../../runbooks/identity-federation-onboarding.md)
 - [ADR-0012 单活动规模上限与导出口径](../../adr/0012-certification-export-limit.md)
 - [文档地图](../../README.md)

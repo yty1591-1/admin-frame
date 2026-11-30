@@ -47,6 +47,6 @@
 
 ## 相关链接
 
-- [identity-authn.md §8.1 短信验证码](../identity-authn.md)
+- [identity-authn.md §8.1 短信验证码](../design/identity/identity-authn.md)
 - [ALERTS.md](./ALERTS.md)
 - [slo-error-budget.md](./slo-error-budget.md)

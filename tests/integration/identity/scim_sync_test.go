@@ -1,7 +1,7 @@
 // SCIM 批量同步的幂等与规模冒烟（AC-P16-SCIM-2）。
 //
 // 用内存仓储跑完整用例链路（不经 HTTP），验证「同一批次重复执行不产生重复账号或绑定」。
-// 真实 10k 用户 / 50 组的时延验收见 docs/identity-authn.md §21.1.9（需 staging + MySQL）。
+// 真实 10k 用户 / 50 组的时延验收见 docs/design/identity/identity-authn.md §21.1.9（需 staging + MySQL）。
 package identity_test
 
 import (

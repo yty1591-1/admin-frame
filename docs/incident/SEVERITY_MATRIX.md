@@ -1,7 +1,7 @@
 # 事故分级矩阵（P1 / P2 / P3）
 
 > **状态**：生效中（Normative）  
-> **效力**：与 `docs/RUNBOOK_STANDARDS.md` 同等；定级争议以本表为准  
+> **效力**：与 `docs/standards/runbook-standards.md` 同等；定级争议以本表为准  
 > **适用范围**：生产环境（含 staging 演练时的模拟定级）  
 > **执行方式**：`check-oncall.sh`（OC-02/OC-03）+ 事故复盘复核  
 > **最后更新**：2026-11-05

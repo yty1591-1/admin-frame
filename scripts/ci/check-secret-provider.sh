@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ENT-07 T4：密钥托管门禁。
 #
-# 覆盖 docs/production-readiness-implementation-plan.md §7.2 的 check-secret-provider：
+# 覆盖 docs/plans/platform/production-readiness-implementation-plan.md §7.2 的 check-secret-provider：
 #   1. 密钥 Provider 抽象存在，且已接入启动路径（防「写了抽象但没人用」的死代码）；
 #   2. 生产样例配置必须声明托管来源，不得依赖隐式环境变量注入；
 #   3. 生产制品必须把 Secret 挂载为文件（环境变量会进入 /proc 与子进程环境）；

@@ -2,7 +2,7 @@ package domain
 
 import "errors"
 
-// 领域哨兵错误，供 app 层用 errors.Is 识别后翻译成业务码（docs/filestore.md §7.3）。
+// 领域哨兵错误，供 app 层用 errors.Is 识别后翻译成业务码（docs/design/filestore/filestore.md §7.3）。
 //
 // 这些错误是「业务语义」而不是「基础设施措辞」：`pkg/storage` 的
 // ErrNotFound / ErrTooLarge / ErrUnsupported 必须在 infrastructure/blob

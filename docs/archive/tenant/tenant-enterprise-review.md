@@ -1,6 +1,6 @@
 # 租户域企业级评审与分批开发计划（ENT-09）
 
-> **归档**：本文件已于 2026-11-08 归档，只读不再维护；现行结论以 [`tenant-data-lifecycle.md`](../../tenant-data-lifecycle.md)、[`adr/0006`](../../adr/0006-tenant-as-isolation-boundary.md)、[`adr/0007`](../../adr/0007-tenant-member-iam-binding.md) 与 `production-readiness-implementation-plan.md` 的 `ENT-09` 状态为准，归档索引见 [`archive/README.md`](../README.md)。
+> **归档**：本文件已于 2026-11-08 归档，只读不再维护；现行结论以 [`tenant-data-lifecycle.md`](../../design/tenant/tenant-data-lifecycle.md)、[`adr/0006`](../../adr/0006-tenant-as-isolation-boundary.md)、[`adr/0007`](../../adr/0007-tenant-member-iam-binding.md) 与 `production-readiness-implementation-plan.md` 的 `ENT-09` 状态为准，归档索引见 [`archive/README.md`](../README.md)。
 
 > **文档性质**：**L4 归档**（原 L3 活跃计划，2026-11-08 归档）。B1～B4 全部完成、结论已回写 L1/L2，**不再作为排期或验收依据**；文件名与正文保留，仅供追溯当时的判断依据。  
 > **评审对象**：`internal/tenant`（4243 行）、`migrations/000008`～`000011`、`api/openapi/{paths,schemas}/admin/tenant.yaml`、`cmd/internal/tenantruntime`、`internal/platform/httpserver/guards.go`、`docs/adr/0006`。  

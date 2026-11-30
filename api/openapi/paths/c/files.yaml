@@ -1,4 +1,4 @@
-# 文件中心 C 端路径（docs/filestore.md §7.1）。
+# 文件中心 C 端路径（docs/design/filestore/filestore.md §7.1）。
 #
 # C 端字段最小化：响应里没有 tenant_id / owner_id / bucket / object_key / sha256；
 # 状态只暴露 active 与 deleted。写操作须带 `Idempotency-Key`（API-11）。

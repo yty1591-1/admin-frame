@@ -13,7 +13,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/redis"
 )
 
-// 短信验证码缓存键前缀（与 docs/identity-authn.md §8.1 一致）。
+// 短信验证码缓存键前缀（与 docs/design/identity/identity-authn.md §8.1 一致）。
 const (
 	smsCodeKeyPrefix    = "sms:code:"
 	smsAttemptKeyPrefix = "sms:attempt:"

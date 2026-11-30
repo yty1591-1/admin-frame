@@ -7,7 +7,7 @@
 | 服务 / 端 | admin-api / biz-api / c-api / worker；依赖对象存储 |
 | 最后更新 | 2026-11-29（FS-R08 骨架） |
 
-> 设计说明：[filestore.md](../filestore.md) §13；完善计划：[filestore-remediation-plan.md](../filestore-remediation-plan.md)。
+> 设计说明：[filestore.md](../design/filestore/filestore.md) §13；完善计划：[filestore-remediation-plan.md](../plans/filestore/filestore-remediation-plan.md)。
 
 ## 症状
 
@@ -72,5 +72,5 @@
 ## 相关链接
 
 - 告警目录：[ALERTS.md](./ALERTS.md)
-- 设计：[../filestore.md](../filestore.md)
+- 设计：[../filestore.md](../design/filestore/filestore.md)
 - 启用步骤：配置中心打开 `filestore.enabled`，桶与驱动能力满足装配断言；Helm values 开关本迭代挂账（避免与 robot-tunnel 冲突）

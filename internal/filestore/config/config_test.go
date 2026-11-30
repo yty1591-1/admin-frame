@@ -8,7 +8,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/filestore/config"
 )
 
-// TestApplyDefaultsSeedsDocumentedBaseline 守护 docs/filestore.md §9.1 的默认值基线。
+// TestApplyDefaultsSeedsDocumentedBaseline 守护 docs/design/filestore/filestore.md §9.1 的默认值基线。
 //
 // 这些值是「首装播种写入配置中心」的取值，改动必须同步文档与 spec 声明；
 // 任一项漂移都会让运维看到的默认值与实际生效值不一致（CFG-02）。

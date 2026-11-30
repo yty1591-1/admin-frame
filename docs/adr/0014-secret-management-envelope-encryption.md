@@ -2,7 +2,7 @@
 
 - 状态：Accepted（已接受，2026-11-12 评审通过）
 - 日期：2026-11-12
-- 关联：[`../config-center-plan.md`](../config-center-plan.md)（规划与评审 §1.3 / §3.2 / §5.5 / §6.12）、[ADR-0013](0013-config-center-in-process-snapshot.md)（配置中心架构）、[`../ARCHITECTURE.md`](../ARCHITECTURE.md) §4.4 / §5.6、[`../CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md)（CFG-01 / CFG-02 / CFG-04）、[`../SECURITY_STANDARDS.md`](../SECURITY_STANDARDS.md)（SEC-01～SEC-16）、[`../AUDIT_STANDARDS.md`](../AUDIT_STANDARDS.md)
+- 关联：[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md)（规划与评审 §1.3 / §3.2 / §5.5 / §6.12）、[ADR-0013](0013-config-center-in-process-snapshot.md)（配置中心架构）、[`../ARCHITECTURE.md`](../architecture/overview.md) §4.4 / §5.6、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md)（CFG-01 / CFG-02 / CFG-04）、[`../SECURITY_STANDARDS.md`](../standards/security-standards.md)（SEC-01～SEC-16）、[`../AUDIT_STANDARDS.md`](../standards/audit-standards.md)
 
 ## 背景
 
@@ -111,7 +111,7 @@ Service → mTLS / SPIFFE → config-api
 
 ## 后续行动
 
-1. ~~本 ADR 转「已接受」前，完成 `docs/config-center-plan.md` §10.2 的 `Q9`～`Q12` 与安全会签。~~ 已完成（2026-11-12）：ADR 转「已接受」，Q9 / Q12 已决，Q10 选型在 M2 实施前关闭。
+1. ~~本 ADR 转「已接受」前，完成 `docs/plans/configcenter/config-center-plan.md` §10.2 的 `Q9`～`Q12` 与安全会签。~~ 已完成（2026-11-12）：ADR 转「已接受」，Q9 / Q12 已决，Q10 选型在 M2 实施前关闭。
 2. ~~回写 `SECURITY_STANDARDS.md`（密钥明文不入库、信封加密、KEK 外部）与 `CONFIG_STANDARDS.md`（键分类、业务密钥边界、CFG-04 仅「配置中心 > 代码默认值」、首次启动默认值与密钥生成规则）。~~ 已完成（2026-11-12）。
 3. ~~新增 `docs/runbooks/secret-management.md` 与 `docs/runbooks/key-ceremony.md`。~~ **已完成（2026-11-16）**。
 4. ~~M2 前完成 KEK 选型与 `config-api` 证书方案。~~ **已完成（2026-11-16）**：LocalKEK（本机/CI）+ Vault Transit（生产）；证书 SAN / 显式 service_identity；SPIFFE 不阻塞。

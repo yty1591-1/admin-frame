@@ -29,7 +29,7 @@ const authModeJWT = "jwt"
 // identitySAMLACSPath 是 ACS 端点固定路径；acs_url 的路径必须与之完全一致。
 const identitySAMLACSPath = "/c/v1/auth/saml/acs"
 
-// Validate 校验身份域开关、TTL、撤销存储与端别约束（docs/identity-authn.md §10.2）。
+// Validate 校验身份域开关、TTL、撤销存储与端别约束（docs/design/identity/identity-authn.md §10.2）。
 //
 // 平台段信息（环境、端别、鉴权模式、数据库驱动、Redis/异步开关）由组合层显式传入，
 // 域包不反向依赖 platform。未启用时只校验样例密钥，保持历史配置可直接启动。
@@ -310,7 +310,7 @@ func (c *IdentityConfig) validateEnabled(env, channel, authMode, dbDriver string
 	return errs
 }
 
-// validateSCIM 校验 SCIM 2.0 开关与参数（docs/identity-authn.md §10.2「SCIM 开关 / SCIM 参数」）。
+// validateSCIM 校验 SCIM 2.0 开关与参数（docs/design/identity/identity-authn.md §10.2「SCIM 开关 / SCIM 参数」）。
 //
 // 角色 code 的「是否存在且为 A 端活跃角色」由 cmd 在装配期用 IAM 只读仓储校验：
 // 身份域不 import IAM（§13.1 依赖方向），这里只做语法与开关一致性。
@@ -380,7 +380,7 @@ func (c *IdentityConfig) validateSCIM(env, channel string) []error {
 // 「权限码是否存在于 IAM 活跃目录」由 cmd/internal/appconfig 在装配期校验。
 var identityPermissionCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*){0,2}$`)
 
-// validateM2M 校验 M2M 开关与时长（docs/identity-authn.md §10.2「M2M 开关 / M2M 时长」）。
+// validateM2M 校验 M2M 开关与时长（docs/design/identity/identity-authn.md §10.2「M2M 开关 / M2M 时长」）。
 func (c *IdentityConfig) validateM2M(env string) []error {
 	m2m := c.M2M
 	if !m2m.Enabled {
@@ -578,7 +578,7 @@ func (c *IdentityConfig) validateMFA() []error {
 	return errs
 }
 
-// validateSMS 校验短信验证码参数（docs/identity-authn.md §8.1 / §10.2）。
+// validateSMS 校验短信验证码参数（docs/design/identity/identity-authn.md §8.1 / §10.2）。
 func (c *IdentityConfig) validateSMS(env, channel string) []error {
 	sms := c.SMS
 	var errs []error
@@ -660,7 +660,7 @@ var identitySMSRegions = map[string]string{
 	"SG": "65", "DE": "49", "FR": "33", "AU": "61",
 }
 
-// validateOAuth 校验 OAuth 提供方参数（docs/identity-authn.md §8.2 / §10.2）。
+// validateOAuth 校验 OAuth 提供方参数（docs/design/identity/identity-authn.md §8.2 / §10.2）。
 func (c *IdentityConfig) validateOAuth(env, channel string) []error {
 	providers := c.OAuth.Providers
 	var errs []error
@@ -764,7 +764,7 @@ func (c *IdentityConfig) validateOAuth(env, channel string) []error {
 	return errs
 }
 
-// validateSAML 校验 SAML 参数（docs/identity-authn.md §8.3 / §10）。
+// validateSAML 校验 SAML 参数（docs/design/identity/identity-authn.md §8.3 / §10）。
 //
 // 零值时长按默认值处理，便于直接构造 Config 的单测路径；显式配置时校验范围。
 func (c *IdentityConfig) validateSAML(env, channel string) []error {

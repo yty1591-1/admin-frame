@@ -1,4 +1,4 @@
-// Package observability 提供文件中心核心指标（docs/filestore.md §13.1）。
+// Package observability 提供文件中心核心指标（docs/design/filestore/filestore.md §13.1）。
 //
 // 标签纪律（OBS-05）：禁止 tenant_id / file_id / filename 作为指标标签；
 // 租户维度报表走 A 端 usage 端点查库，不走指标。

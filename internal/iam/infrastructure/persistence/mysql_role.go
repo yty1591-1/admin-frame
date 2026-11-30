@@ -21,7 +21,7 @@ const roleSelectColumns = `id, channel, scope_type, merchant_id, parent_id, max_
 
 // SQLRoleRepository 是 MySQL 8.0 的角色仓储实现。
 //
-// 依赖 DSN 设置 `parseTime=true&loc=UTC`（docs/migration-guide.md §4），
+// 依赖 DSN 设置 `parseTime=true&loc=UTC`（docs/guides/migration-guide.md §4），
 // 否则 DATETIME(3) 无法扫描为 time.Time。
 //
 // 事务边界：Save 在一个事务内写角色、权限与数据范围，避免出现

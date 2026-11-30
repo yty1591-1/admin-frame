@@ -23,7 +23,7 @@ const (
 // OutboxEmitter 把审计事件写入通用 Outbox，由 Relay 异步投递。
 //
 // 与 SlogEmitter 的差异：Emit 只保证「事件已写入 async_outbox」，
-// 因此必须与账号 / 会话写入处于同一事务（docs/identity-authn.md §11.2）：
+// 因此必须与账号 / 会话写入处于同一事务（docs/design/identity/identity-authn.md §11.2）：
 // 业务回滚时审计一并回滚，避免「登录成功但审计丢失」。
 // 写入失败仍然失败关闭：调用方必须让认证写入返回 5xx。
 type OutboxEmitter struct {

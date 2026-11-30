@@ -1,6 +1,6 @@
 # Runbooks（值班与事故预案）
 
-本目录受 [`docs/RUNBOOK_STANDARDS.md`](../RUNBOOK_STANDARDS.md) 约束；值班、定级与复盘流程见 [`docs/incident/`](../incident/README.md) 与 [`docs/oncall/ROTATION.md`](../oncall/ROTATION.md)。
+本目录受 [`docs/standards/runbook-standards.md`](../standards/runbook-standards.md) 约束；值班、定级与复盘流程见 [`docs/incident/`](../incident/README.md) 与 [`docs/oncall/ROTATION.md`](../oncall/ROTATION.md)。
 
 ## 入口
 

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// FileObject 是文件元数据聚合（docs/filestore.md §3.1）。
+// FileObject 是文件元数据聚合（docs/design/filestore/filestore.md §3.1）。
 //
 // 只描述「这个对象属于谁、叫什么、多大、能不能给」；正文在对象存储里，
 // 本聚合不持有任何字节。所有时间字段统一 UTC。

@@ -11,7 +11,7 @@ import (
 // 为什么需要它：审计事件已持久化到平台 Outbox（async_outbox），但「业务写 + 审计写」
 // 若分两次提交，进程在两次提交之间崩溃就会出现「变更已生效、审计缺失」。
 // 由用例把 Save + Record 包进 WithinTx，仓储从 ctx 取出事务复用，
-// 才能在数据库层保证原子（docs/rbac-iam.md D9 / M4.5）。
+// 才能在数据库层保证原子（docs/design/iam/rbac-iam.md D9 / M4.5）。
 //
 // 实现约束：
 //   - 已在事务中时必须复用（不开启嵌套事务）；

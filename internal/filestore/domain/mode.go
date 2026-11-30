@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Mode 是上传传输路径（docs/filestore.md §4.5）。
+// Mode 是上传传输路径（docs/design/filestore/filestore.md §4.5）。
 //
 // 路径由声明大小决定：≤ single_put_max_bytes 走单次 POST Policy，
 // 更大的走分片。两条路径的 complete 逻辑不同（分片需先 ListParts 校验

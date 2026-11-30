@@ -1,6 +1,6 @@
 # 事故管理（incident）
 
-> 本目录是「定级 → 处置 → 复盘 → 演练」的唯一事实来源，受 `docs/RUNBOOK_STANDARDS.md`（RB-08/RB-09）约束。  
+> 本目录是「定级 → 处置 → 复盘 → 演练」的唯一事实来源，受 `docs/standards/runbook-standards.md`（RB-08/RB-09）约束。  
 > 门禁：`make check-oncall`（OC-01～OC-08）。
 
 | 文档 | 回答什么问题 | 何时看 |

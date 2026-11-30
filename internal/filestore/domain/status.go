@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Status 是文件对象的生命周期状态（docs/filestore.md §3.2）。
+// Status 是文件对象的生命周期状态（docs/design/filestore/filestore.md §3.2）。
 //
 // 状态迁移严格单调：`pending → active|expired`、`active → deleted|quarantined`、
 // `quarantined → active|rejected`、`deleted → active|purged`。终态
@@ -71,7 +71,7 @@ func (s Status) Downloadable() bool {
 //
 // pending 计入：票据签出即预占，不占配额会让并发签票据集体穿透限额。
 // deleted 也计入：软删不删对象，释放配额会让「删了还能恢复」与
-// 「配额已退」同时成立，账对不上（docs/filestore.md §5.3）。
+// 「配额已退」同时成立，账对不上（docs/design/filestore/filestore.md §5.3）。
 func (s Status) CountsQuota() bool {
 	switch s {
 	case StatusPending, StatusActive, StatusQuarantined, StatusDeleted:

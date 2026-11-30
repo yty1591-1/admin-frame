@@ -1,11 +1,11 @@
 # internal/platform 架构评审报告
 
-> **归档**：本文件已于 2026-11-07 归档，只读不再维护；现行结论以 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 为准，归档索引见 [`archive/README.md`](../README.md)。
+> **归档**：本文件已于 2026-11-07 归档，只读不再维护；现行结论以 [`ARCHITECTURE.md`](../../architecture/overview.md) 为准，归档索引见 [`archive/README.md`](../README.md)。
 
 > **状态**：评审完成（v0.1，2026-11-07）＋ 整改完成并回写度量（v0.2，2026-11-07）
 > **定位**：只评审 `internal/platform` 的结构、职责边界与装配方式；业务域实现、`pkg/` 库质量不在范围内
 > **适用范围**：`internal/platform/`（含 `dependency/`、`secrets/` 子包）及其被 `cmd/*` 的使用方式
-> **关联**：[ARCHITECTURE.md](../../ARCHITECTURE.md)（§3.3、§5.6、§6.1）、[CODE_STYLE.md](../../CODE_STYLE.md)（S-11）、[CONFIG_STANDARDS.md](../../CONFIG_STANDARDS.md)、[scripts/ci/check-layering.sh](../../../scripts/ci/check-layering.sh)
+> **关联**：[ARCHITECTURE.md](../../architecture/overview.md)（§3.3、§5.6、§6.1）、[CODE_STYLE.md](../../standards/code-style.md)（S-11）、[CONFIG_STANDARDS.md](../../standards/config-standards.md)、[scripts/ci/check-layering.sh](../../../scripts/ci/check-layering.sh)
 > **最后更新**：2026-11-07
 > **变更方式**：整改完成后须回写本文状态表，并同步下调 `check-layering.sh` 中的拆分基线；基线只减不增
 > **目标读者**：技术负责人、后端工程师、架构 Reviewer、SRE
@@ -249,7 +249,7 @@ internal/tenant/config/     # 处置时间线/配额
 
 ## 十、整改执行状态（2026-11-07）
 
-阶段 1～3 已按第六节路线实施，决策记录见 [ADR-0011](adr/0011-platform-boundary-convergence.md)。
+阶段 1～3 已按第六节路线实施，决策记录见 [ADR-0011](../../adr/0011-platform-boundary-convergence.md)。
 
 | 项 | 状态 | 证据 |
 |---|---|---|
@@ -275,6 +275,6 @@ internal/tenant/config/     # 处置时间线/配额
 | G3 分层门禁覆盖不全 | 完成 | LAYER-08 改为递归遍历全部子包（阈值 500 行，基线为空）；`async_nats.go`(622)、`secrets/vault.go`(619) 已拆分；`.golangci.yml` 增加 depguard 四条规则（LAYER-01/03/04/10），已用探针文件证伪拦截生效 |
 | G5 数据范围字面值靠注释同步 | 完成 | `internal/iam/domain/scope_contract.go` 在 `init` 中断言 `DataScopeType` 与 `shared/authz` 常量逐字一致，漂移即启动失败 / 测试失败 |
 
-同时补充：[ARCHITECTURE.md](../../ARCHITECTURE.md) §3.4 新增选层决策表（pkg / shared / platform / 域），消除「近义两层」的选层歧义（差距 G4）。
+同时补充：[ARCHITECTURE.md](../../architecture/overview.md) §3.4 新增选层决策表（pkg / shared / platform / 域），消除「近义两层」的选层歧义（差距 G4）。
 
 残留（未在本批处理）：`configs/` 仅 `prod/` 一套样板，环境差异见 CONFIG_STANDARDS 的环境矩阵（差距 G8，已在文档层面关闭）。差距 G7 已完成：`platform/aliases.go` 兼容层删除，`cmd` 侧改为直接 import 子包，`PLATFORM_MAX_FILES` 降至 4。

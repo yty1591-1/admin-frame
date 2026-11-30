@@ -1,4 +1,4 @@
-// Package scim 提供 SCIM 2.0 服务端传输层（docs/identity-authn.md §21.1）。
+// Package scim 提供 SCIM 2.0 服务端传输层（docs/design/identity/identity-authn.md §21.1）。
 //
 // 协议例外：/admin/scim/v2/* 的响应体按 RFC 7643 / 7644，不使用统一信封
 // {code,message,trace_id}；链路 ID 经响应头 X-Trace-Id 返回。

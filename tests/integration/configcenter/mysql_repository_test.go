@@ -1,6 +1,6 @@
 // Package configcenter_test 是配置中心 M1（数据模型与仓储）的 MySQL 集成测试。
 //
-// 覆盖 docs/config-center-plan.md 附录 A 冻结契约的持久化语义：
+// 覆盖 docs/plans/configcenter/config-center-plan.md 附录 A 冻结契约的持久化语义：
 // 唯一键冲突、乐观锁 CAS、发布快照头 + 条目原子写入、发布状态迁移、
 // 审批记录与生效指针 CAS（并发切换只有一个赢家）。
 // 未设置 CONFIGCENTER_TEST_MYSQL_DSN 时显式跳过（不允许静默通过）。

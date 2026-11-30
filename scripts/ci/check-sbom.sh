@@ -265,15 +265,15 @@ else
 fi
 
 echo "==> SB-11: standards + checklist updated"
-if grep -qE '^\| RELS-13' docs/RELEASE_STANDARDS.md && grep -qE '^\| RELS-14' docs/RELEASE_STANDARDS.md; then
+if grep -qE '^\| RELS-13' docs/standards/release-standards.md && grep -qE '^\| RELS-14' docs/standards/release-standards.md; then
   ok "RELS-13 / RELS-14 present"
 else
-  err "docs/RELEASE_STANDARDS.md 缺 RELS-13/RELS-14（SB-11）"
+  err "docs/standards/release-standards.md 缺 RELS-13/RELS-14（SB-11）"
 fi
-if grep -qiE 'SBOM' docs/RELEASE_STANDARDS.md && grep -qiE 'cosign' docs/RELEASE_STANDARDS.md; then
+if grep -qiE 'SBOM' docs/standards/release-standards.md && grep -qiE 'cosign' docs/standards/release-standards.md; then
   ok "§6 mentions SBOM + cosign"
 else
-  err "docs/RELEASE_STANDARDS.md §6 未描述 SBOM / 签名要求（SB-11）"
+  err "docs/standards/release-standards.md §6 未描述 SBOM / 签名要求（SB-11）"
 fi
 if grep -qiE 'SBOM|验签|签名' docs/release/CHECKLIST.md; then
   ok "release checklist covers supply chain"

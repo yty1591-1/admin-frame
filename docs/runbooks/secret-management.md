@@ -7,7 +7,7 @@
 | 服务 / 端 | config-api / admin-api / 业务进程 secretclient |
 | 最后更新 | 2026-11-17 |
 
-关联：[ADR-0014](../adr/0014-secret-management-envelope-encryption.md)、[config-center-plan.md](../config-center-plan.md)、[key-ceremony.md](./key-ceremony.md)、[config-center-remediation-plan.md](../archive/plans/config-center-remediation-plan.md)（已归档；CC-R-03/05）。
+关联：[ADR-0014](../adr/0014-secret-management-envelope-encryption.md)、[config-center-plan.md](../plans/configcenter/config-center-plan.md)、[key-ceremony.md](./key-ceremony.md)、[config-center-remediation-plan.md](../archive/plans/config-center-remediation-plan.md)（已归档；CC-R-03/05）。
 
 ## 症状
 
@@ -75,4 +75,4 @@ M3 起无 tracked 配置文件；口令与 JWT 走部署 Secret / secretclient�
 - [key-ceremony.md](./key-ceremony.md)
 - [ALERTS.md](./ALERTS.md)
 - [ADR-0014](../adr/0014-secret-management-envelope-encryption.md)
-- [config-center-plan.md](../config-center-plan.md)
+- [config-center-plan.md](../plans/configcenter/config-center-plan.md)

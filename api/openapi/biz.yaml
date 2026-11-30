@@ -4,8 +4,8 @@ info:
   version: 6.4.0
   description: |
     商家/企业端。数据范围强制 Token 内 `merchant_id`。
-    破坏性变更须提升本文件 `info.version` 的 **major**（见 `docs/API_STANDARDS.md`）。
-    6.4.0：新增文件中心端点（docs/filestore.md，纯增量）——`/biz/v1/files*` 列表 /
+    破坏性变更须提升本文件 `info.version` 的 **major**（见 `docs/standards/api-standards.md`）。
+    6.4.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/biz/v1/files*` 列表 /
     元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复；
     权限点 `storage:object:read|write|delete`（数据范围收紧到本商户的 `current_tenant`）。
     6.0.0：B 端令牌 claims 新增 `current_tenant` 声明（T-22，当前生效租户）——
@@ -38,7 +38,7 @@ tags:
       错误码覆盖 40000 / 40100 / 42900 / 50300。
   - name: file
     description: |
-      文件中心（docs/filestore.md）。租户恒取令牌的 `current_tenant`，不接受请求参数覆盖；
+      文件中心（docs/design/filestore/filestore.md）。租户恒取令牌的 `current_tenant`，不接受请求参数覆盖；
       同商户内不同用户之间仍按 owner 隔离。读 `storage:object:read`、
       写 `storage:object:write`、删除恢复 `storage:object:delete`。
       越权与不存在同为 40400；配额超限 42900 且不签票据。

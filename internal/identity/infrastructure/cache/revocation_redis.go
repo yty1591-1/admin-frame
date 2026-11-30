@@ -17,7 +17,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/redis"
 )
 
-// Redis 键前缀（docs/identity-authn.md §6.1）。
+// Redis 键前缀（docs/design/identity/identity-authn.md §6.1）。
 const (
 	// stateKeyPrefix 账号撤销快照键：authn:ver:<account_id>。
 	stateKeyPrefix = "authn:ver:"

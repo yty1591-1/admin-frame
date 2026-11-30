@@ -1,7 +1,7 @@
 # 企业身份接入运维手册（identity-federation-onboarding）
 
-> 关联：IAM `P1-6` / `S6-6`、[identity-authn.md](../identity-authn.md) §7.3（OIDC）、§8.2.1（SAML）、§21（SCIM / M2M）、
-> [idp-config-templates.md](../identity/idp-config-templates.md)（IdP 侧模板与验收清单）、
+> 关联：IAM `P1-6` / `S6-6`、[identity-authn.md](../design/identity/identity-authn.md) §7.3（OIDC）、§8.2.1（SAML）、§21（SCIM / M2M）、
+> [idp-config-templates.md](../design/identity/idp-config-templates.md)（IdP 侧模板与验收清单）、
 > [identity-auth-failure.md](./identity-auth-failure.md)（接入后的故障处置）、[ALERTS.md](./ALERTS.md)
 
 本手册覆盖企业客户首次接入与变更：C 端 OIDC / SAML 单点登录、A 端 SCIM 目录同步、三端 M2M 服务账号。
@@ -59,7 +59,7 @@ OIDC / SAML / SCIM / M2M 均默认关闭，`enabled=false` 时对应路由不注
 
 ### 5. 联调与验收
 
-按 [idp-config-templates.md](../identity/idp-config-templates.md) §4 的 8 项清单逐条核对（正向链路、防护语义、NameID 稳定性、断言重放、密钥轮换、时钟、auto_provision）。
+按 [idp-config-templates.md](../design/identity/idp-config-templates.md) §4 的 8 项清单逐条核对（正向链路、防护语义、NameID 稳定性、断言重放、密钥轮换、时钟、auto_provision）。
 
 补充冒烟命令：
 
@@ -81,7 +81,7 @@ curl -sS -u "$CLIENT_ID:$CLIENT_SECRET" \
   "https://<端域名>/<端>/v1/auth/token"
 ```
 
-SCIM 与 M2M 的验收口径（10k 同步、幂等、轮换、吊销时效）见 [identity-authn.md](../identity-authn.md) §21.1.9 / §21.2.8；演练基线见 [perf/LOAD_BASELINES.md](../perf/LOAD_BASELINES.md) `LB-STG-SCIM-SYNC`。
+SCIM 与 M2M 的验收口径（10k 同步、幂等、轮换、吊销时效）见 [identity-authn.md](../design/identity/identity-authn.md) §21.1.9 / §21.2.8；演练基线见 [perf/LOAD_BASELINES.md](../perf/LOAD_BASELINES.md) `LB-STG-SCIM-SYNC`。
 
 ### 6. 启用与观察
 
@@ -139,8 +139,8 @@ SCIM 与 M2M 的验收口径（10k 同步、幂等、轮换、吊销时效）见
 
 ## 相关链接
 
-- 设计：[identity-authn.md](../identity-authn.md) §7.3 / §8.2.1 / §21
-- IdP 模板与 8 项验收：[idp-config-templates.md](../identity/idp-config-templates.md)
+- 设计：[identity-authn.md](../design/identity/identity-authn.md) §7.3 / §8.2.1 / §21
+- IdP 模板与 8 项验收：[idp-config-templates.md](../design/identity/idp-config-templates.md)
 - 接入后故障处置：[identity-auth-failure.md](./identity-auth-failure.md)
 - 密钥轮换：[key-rotation.md](./key-rotation.md)；泄露应急：[key-compromise.md](./key-compromise.md)
 - 告警目录：[ALERTS.md](./ALERTS.md)

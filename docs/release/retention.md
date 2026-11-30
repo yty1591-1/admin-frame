@@ -113,7 +113,7 @@ curl -fsS -u "$USER:$PASS" \
 第 3 项的用意：registry 后台配置**不在版本控制里**，没人会发现某天策略被清空。
 因此仓库侧至少要能回答「应该配成什么」，让审计有对照物。
 配置漂移本身无法由仓库检测（需要 registry 凭据与 API 权限），这一点在
-`docs/CI_STANDARDS.md` 的挂账说明里已写明，不得宣称「已自动校验」。
+`docs/standards/ci-standards.md` 的挂账说明里已写明，不得宣称「已自动校验」。
 
 ---
 

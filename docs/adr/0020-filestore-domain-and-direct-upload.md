@@ -3,7 +3,7 @@
 - 状态：Accepted（2026-11-29 决议 4 项未决后转正）
 - 日期：2026-11-29
 - 决策人：架构组 / 平台组
-- 关联：[`../filestore.md`](../filestore.md)（L2 设计说明）、[`../storage-s3-oss.md`](../storage-s3-oss.md)（多云驱动选型）、[ADR-0006](0006-tenant-as-isolation-boundary.md)（租户即隔离边界）、[ADR-0018](0018-config-repair-and-setup-degrade.md)（存储不可用降级）、[`../tenant-data-lifecycle.md`](../tenant-data-lifecycle.md)（D-05 硬删除边界）、ENT-14（配额执行）、ENT-15（数据处置）
+- 关联：[`../filestore.md`](../design/filestore/filestore.md)（L2 设计说明）、[`../storage-s3-oss.md`](../design/storage/storage-s3-oss.md)（多云驱动选型）、[ADR-0006](0006-tenant-as-isolation-boundary.md)（租户即隔离边界）、[ADR-0018](0018-config-repair-and-setup-degrade.md)（存储不可用降级）、[`../tenant-data-lifecycle.md`](../design/tenant/tenant-data-lifecycle.md)（D-05 硬删除边界）、ENT-14（配额执行）、ENT-15（数据处置）
 
 ## 背景
 

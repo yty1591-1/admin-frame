@@ -2,7 +2,7 @@
 
 - 状态：Accepted（2026-11-13；H1 / H2 / H5 已决；白名单 12 键消费点全部落地，staging 回滚取证仍待环境执行）
 - 日期：2026-11-13
-- 关联：[`../config-center-plan.md`](../config-center-plan.md)（§3.4 读取协议、§6.8 配置优先级与热更白名单、AC-CC-02）、[ADR-0013](0013-config-center-in-process-snapshot.md)（进程内快照与 MySQL 事实源）、[ADR-0009](0009-featureflag-inprocess-evaluation.md)（布尔开关边界）、[ADR-0014](0014-secret-management-envelope-encryption.md)（密钥解析）、[`../ARCHITECTURE.md`](../ARCHITECTURE.md) §5.6、[`../CONFIG_STANDARDS.md`](../CONFIG_STANDARDS.md)（CFG-07）
+- 关联：[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md)（§3.4 读取协议、§6.8 配置优先级与热更白名单、AC-CC-02）、[ADR-0013](0013-config-center-in-process-snapshot.md)（进程内快照与 MySQL 事实源）、[ADR-0009](0009-featureflag-inprocess-evaluation.md)（布尔开关边界）、[ADR-0014](0014-secret-management-envelope-encryption.md)（密钥解析）、[`../ARCHITECTURE.md`](../architecture/overview.md) §5.6、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md)（CFG-07）
 
 ## 背景
 

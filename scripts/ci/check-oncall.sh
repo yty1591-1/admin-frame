@@ -336,8 +336,8 @@ for PR_TEMPLATE in .github/PULL_REQUEST_TEMPLATE.md .gitee/PULL_REQUEST_TEMPLATE
   fi
 done
 for rule in RB-08 RB-09; do
-  if ! grep -qF "${rule}" docs/RUNBOOK_STANDARDS.md; then
-    echo "ERROR: docs/RUNBOOK_STANDARDS.md 缺少 ${rule} (OC-07)" >&2
+  if ! grep -qF "${rule}" docs/standards/runbook-standards.md; then
+    echo "ERROR: docs/standards/runbook-standards.md 缺少 ${rule} (OC-07)" >&2
     FAIL=1
   fi
 done

@@ -4,7 +4,7 @@
 > **审查方式**：静态代码审查（未执行压测与故障注入）。
 > **审查日期**：2026-10-29。
 > **基线**：当前 `main` 工作区；行号可能在后续提交中漂移，定位以文件与函数名为准。
-> **关联文档**：[identity-authn.md](../.././identity-authn.md)、[production-readiness-gaps.md](../../archive/platform/production-readiness-gaps.md)、[AUDIT_STANDARDS.md](../.././AUDIT_STANDARDS.md)、[CONFIG_STANDARDS.md](../.././CONFIG_STANDARDS.md)。
+> **关联文档**：[identity-authn.md](../../design/identity/identity-authn.md)、[production-readiness-gaps.md](../../archive/platform/production-readiness-gaps.md)、[AUDIT_STANDARDS.md](../../standards/audit-standards.md)、[CONFIG_STANDARDS.md](../../standards/config-standards.md)。
 
 ## 一、结论摘要
 
@@ -49,7 +49,7 @@
 - 账号快照缓存 TTL 下限为 1 小时：[revocation.go](../../../internal/identity/app/revocation.go#L23-L24)；默认取 `access_ttl + 1m`，实际通常为 1h。
 - `LogoutAll` 与 `DisableMFA` 都在数据库事务提交后才写快照：[auth_service.go](../../../internal/identity/app/auth_service.go#L671-L676)、[mfa.go](../../../internal/identity/app/mfa.go#L592-L601)。写失败会返回 500，但数据库已提交；进程在提交与写缓存之间崩溃同样留下窗口。
 - `RevocationChecker` 比较的是 `claims.ver < state.Version`；缓存仍是旧版本时，旧令牌的 `ver` 与缓存版本相等，直接放行：[revocation.go](../../../internal/identity/app/revocation.go#L116-L142)。
-- 文档承诺账号禁用/改密 ≤60s 生效：[identity-authn.md](../.././identity-authn.md#L363-L367)。
+- 文档承诺账号禁用/改密 ≤60s 生效：[identity-authn.md](../../design/identity/identity-authn.md#L363-L367)。
 
 **影响**
 
@@ -202,7 +202,7 @@
 
 - 每次刷新都创建新的 `identity_session` 行：[auth_service.go](../../../internal/identity/app/auth_service.go#L826-L857)；旧行只标记 `rotated`，不删除。
 - `ListByAccount` 返回账号全部会话，按创建时间倒序，无分页、无 family 聚合：[mysql_session.go](../../../internal/identity/infrastructure/persistence/mysql_session.go#L184-L210)。
-- `Session` 与 `sessionDTO` 没有 IP/UA 字段：[session.go](../../../internal/identity/domain/session.go#L81-L108)、[handler.go](../../../internal/identity/transport/rest/handler.go#L361-L371)；文档却要求会话列表返回 IP/UA 摘要：[identity-authn.md](../.././identity-authn.md#L326-L328)。
+- `Session` 与 `sessionDTO` 没有 IP/UA 字段：[session.go](../../../internal/identity/domain/session.go#L81-L108)、[handler.go](../../../internal/identity/transport/rest/handler.go#L361-L371)；文档却要求会话列表返回 IP/UA 摘要：[identity-authn.md](../../design/identity/identity-authn.md#L326-L328)。
 - `identity.session.max_per_account` 只出现在配置与校验中：[config.go](../../../internal/platform/config/config.go)、[config.go](../../../internal/platform/config/config.go)、[config.go](../../../internal/platform/config/config.go)，运行时无任何引用。
 - 迁移注释预留了“过期清理任务扫描”索引：[000001_create_identity_tables.up.sql](../../../migrations/000001_create_identity_tables.up.sql#L69-L70)、[000001_create_identity_tables.up.sql](../../../migrations/000001_create_identity_tables.up.sql#L99-L102)，但 worker 只运行 async relay：[main.go](../../../cmd/worker/main.go#L66-L92)，仓库内没有清理任务。
 
@@ -485,7 +485,7 @@
 
 - `validateIdentity` 不要求持久化数据库；`db.driver=memory` 在生产仅被 IAM 审批/async 条件间接限制：[config.go](../../../internal/platform/config/config.go)、[config.go](../../../internal/platform/config/config.go)。
 - `identityruntime.buildRepositories` 在 `deps.Database == nil` 时返回内存仓储：[runtime.go](../../../cmd/internal/identityruntime/runtime.go#L220-L239)。
-- `IdentityConfig` 没有 `password` 字段：[config.go](../../../internal/platform/config/config.go)，运行时固定使用 `app.DefaultPasswordPolicy()`：[runtime.go](../../../cmd/internal/identityruntime/runtime.go#L79-L86)；但文档示例包含 `identity.password`：[identity-authn.md](../.././identity-authn.md#L640-L643)。
+- `IdentityConfig` 没有 `password` 字段：[config.go](../../../internal/platform/config/config.go)，运行时固定使用 `app.DefaultPasswordPolicy()`：[runtime.go](../../../cmd/internal/identityruntime/runtime.go#L79-L86)；但文档示例包含 `identity.password`：[identity-authn.md](../../design/identity/identity-authn.md#L640-L643)。
 - `identity.session.max_per_account` 被校验但未使用（见 IDN-P1-01）。
 - `configs/admin.yaml.example`、`configs/biz.yaml.example` 没有 `mfa` 段，生产开启 identity 需要人工补全。
 

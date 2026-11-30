@@ -74,10 +74,10 @@ else
   echo "    OK: ALERTS.md scanned"
 fi
 
-if [[ -f docs/RUNBOOK_STANDARDS.md ]]; then
-  echo "    OK: docs/RUNBOOK_STANDARDS.md"
+if [[ -f docs/standards/runbook-standards.md ]]; then
+  echo "    OK: docs/standards/runbook-standards.md"
 else
-  echo "ERROR: missing docs/RUNBOOK_STANDARDS.md" >&2
+  echo "ERROR: missing docs/standards/runbook-standards.md" >&2
   FAIL=1
 fi
 

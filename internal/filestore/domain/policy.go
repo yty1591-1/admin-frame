@@ -9,7 +9,7 @@ import (
 )
 
 // 内容策略：类别上限、扩展名白名单、MIME 映射、文件名消毒与魔数判定
-// （docs/filestore.md §4.3 / §4.4）。
+// （docs/design/filestore/filestore.md §4.3 / §4.4）。
 //
 // 本文件是纯逻辑、无 IO：complete 阶段读到的文件头字节由调用方传入，
 // 便于用固定样本做单测（TEST-02），也让 M4 接入扫描器时只需替换判定实现。
@@ -28,7 +28,7 @@ type CategoryPolicy struct {
 	Extensions []string
 }
 
-// categoryPolicies 是类别约束的唯一真相（docs/filestore.md §4.4）。
+// categoryPolicies 是类别约束的唯一真相（docs/design/filestore/filestore.md §4.4）。
 //
 // 与前端 frontend/packages/utils/src/helpers/upload.ts 的白名单刻意保持一致：
 // 前端只做体验优化，服务端才是边界；两侧不一致会让用户「选了却被拒」。

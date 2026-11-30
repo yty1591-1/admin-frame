@@ -1,6 +1,6 @@
 // Package persistence 是文件中心的 MySQL 仓储实现。
 //
-// 铁律（docs/filestore.md §8.2 第三层）：每条 SQL 都强制带 tenant_id 条件，
+// 铁律（docs/design/filestore/filestore.md §8.2 第三层）：每条 SQL 都强制带 tenant_id 条件，
 // 空租户值 fail closed（直接返回 ErrNotFound / ErrInvalidArgument），绝不
 // 退化成「查全部」。跨租户读取返回 ErrNotFound 而不是 ErrForbidden，
 // 对外统一 40400，避免持有读权限的账号枚举他人文件（SEC-05）。

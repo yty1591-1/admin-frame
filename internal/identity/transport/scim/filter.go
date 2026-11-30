@@ -1,6 +1,6 @@
 package scim
 
-// 过滤表达式解析：只支持 `<attr> eq <value>` 与 `and` 连接（docs/identity-authn.md §21.1.4）。
+// 过滤表达式解析：只支持 `<attr> eq <value>` 与 `and` 连接（docs/design/identity/identity-authn.md §21.1.4）。
 //
 // 不实现通用表达式树：SCIM 客户端常用的过滤面很窄，收敛解析面可以
 // 彻底排除把过滤器直接拼进 SQL 的注入风险。

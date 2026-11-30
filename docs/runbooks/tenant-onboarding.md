@@ -119,5 +119,5 @@ POST /admin/v1/tenants/{id}/activate
 ## 相关链接
 
 - [ADR-0006 租户即隔离边界](../adr/0006-tenant-as-isolation-boundary.md)
-- [数据生命周期（终止后处置）](../tenant-data-lifecycle.md)
+- [数据生命周期（终止后处置）](../design/tenant/tenant-data-lifecycle.md)
 - [审计事件目录](../audit/EVENTS.md)

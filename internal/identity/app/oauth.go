@@ -16,7 +16,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/crypto"
 )
 
-// DefaultOAuthStateTTL 是默认 OAuth state 有效期（docs/identity-authn.md §8.2）。
+// DefaultOAuthStateTTL 是默认 OAuth state 有效期（docs/design/identity/identity-authn.md §8.2）。
 const DefaultOAuthStateTTL = 10 * time.Minute
 
 // oauthSecretBytes 是 state / PKCE verifier 的随机字节长度。
@@ -122,7 +122,7 @@ type OAuthCallbackInput struct {
 	TraceID string
 }
 
-// OAuthService 编排授权发起、回调换取与外部身份映射（docs/identity-authn.md §8.2）。
+// OAuthService 编排授权发起、回调换取与外部身份映射（docs/design/identity/identity-authn.md §8.2）。
 type OAuthService struct {
 	providers     map[string]OAuthProvider
 	states        OAuthStateStore

@@ -33,7 +33,7 @@ const minHMACSecretBytes = 32
 // verifyTTL 仅用于满足 pkg/jwt 构造约束：API 进程只校验、不签发。
 const verifyTTL = time.Minute
 
-// JWTKeyConfig 是密钥环中的一项（docs/identity-authn.md §4.3）。
+// JWTKeyConfig 是密钥环中的一项（docs/design/identity/identity-authn.md §4.3）。
 //
 // 校验进程只需 public_key_file；签发进程额外挂载 private_key_file。
 type JWTKeyConfig struct {

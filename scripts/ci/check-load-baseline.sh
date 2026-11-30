@@ -23,7 +23,7 @@ DOC="docs/perf/LOAD_BASELINES.md"
 ARTIFACT_DIR="tests/load/artifacts"
 K6_SCRIPT="tests/load/identity_login.js"
 GO_RUNNER="tests/e2e/load_baseline_test.go"
-SLO_DOC="docs/identity-slo.md"
+SLO_DOC="docs/design/identity/identity-slo.md"
 
 fail() {
   echo "ERROR: $*" >&2
@@ -31,7 +31,7 @@ fail() {
 }
 
 echo "==> LB-01: registry exists and is well formed"
-for f in "${DOC}" "docs/perf/BASELINES.md" "docs/PERFORMANCE_STANDARDS.md" "${K6_SCRIPT}" "${GO_RUNNER}" "${SLO_DOC}"; do
+for f in "${DOC}" "docs/perf/BASELINES.md" "docs/standards/performance-standards.md" "${K6_SCRIPT}" "${GO_RUNNER}" "${SLO_DOC}"; do
   if [[ ! -f "${f}" ]]; then
     fail "missing ${f}"
   fi

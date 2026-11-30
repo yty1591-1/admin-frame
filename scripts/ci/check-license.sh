@@ -12,7 +12,7 @@ FORBID="deps/forbidden-licenses.txt"
 NOTICE="deps/NOTICE"
 
 echo "==> LIC-01/02: license list files"
-for f in "${ALLOW}" "${FORBID}" docs/LICENSE_STANDARDS.md; do
+for f in "${ALLOW}" "${FORBID}" docs/standards/license-standards.md; do
   if [[ ! -f "${f}" ]]; then
     echo "ERROR: missing ${f}" >&2
     FAIL=1

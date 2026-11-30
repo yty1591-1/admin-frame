@@ -8,7 +8,7 @@ import (
 )
 
 // 领域哨兵错误。调用方可用 errors.Is 精确判断失败原因，
-// 同时 apperr 仍提供稳定的 HTTP 业务码映射（docs/identity-authn.md §3.4）。
+// 同时 apperr 仍提供稳定的 HTTP 业务码映射（docs/design/identity/identity-authn.md §3.4）。
 var (
 	// ErrInvalidChannel 端别不是 admin / biz / c。
 	ErrInvalidChannel = errors.New("invalid channel")

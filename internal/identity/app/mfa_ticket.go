@@ -10,7 +10,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/jwt"
 )
 
-// 票据有效期（docs/identity-authn.md §7.2、§7.2.1）。
+// 票据有效期（docs/design/identity/identity-authn.md §7.2、§7.2.1）。
 const (
 	// MFATicketTTL 是两步登录票据有效期。
 	MFATicketTTL = 5 * time.Minute
@@ -20,7 +20,7 @@ const (
 	PasswordChangeTicketTTL = 5 * time.Minute
 )
 
-// 票据声明（docs/identity-authn.md §7.2、§7.2.1）。
+// 票据声明（docs/design/identity/identity-authn.md §7.2、§7.2.1）。
 const (
 	// mfaTicketScope 两步登录票据 scope，只允许调用 mfa/verify。
 	mfaTicketScope = "mfa"
@@ -52,7 +52,7 @@ func (s *TokenService) IssueMFATicket(accountID string) (MFATicket, error) {
 	return s.issueScopedTicket(accountID, mfaTicketScope, MFATicketTTL)
 }
 
-// IssueMFASetupTicket 为 A 端账号签发强制绑定票据（docs/identity-authn.md §7.2.1）。
+// IssueMFASetupTicket 为 A 端账号签发强制绑定票据（docs/design/identity/identity-authn.md §7.2.1）。
 //
 // 票据只允许调用 mfa/setup 与 mfa/verify：scope=mfa_setup、有效期 10 分钟、jti 一次性消费。
 func (s *TokenService) IssueMFASetupTicket(accountID string) (MFATicket, error) {

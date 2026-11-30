@@ -96,7 +96,7 @@ func NewUploadService(deps UploadDependencies, opts UploadOptions) (*UploadServi
 // CreateTicketRequest 是申请直传票据的输入。
 //
 // 刻意的字段设计：没有 tenant_id / bucket / object_key —— 三者都由服务端
-// 决定。请求体里出现它们只能是客户端越权尝试（docs/filestore.md §4.1）。
+// 决定。请求体里出现它们只能是客户端越权尝试（docs/design/filestore/filestore.md §4.1）。
 type CreateTicketRequest struct {
 	// Category 业务类别。
 	Category string
@@ -129,7 +129,7 @@ type TicketResult struct {
 	PartURLs  []string
 }
 
-// CreateTicket 签发直传票据（docs/filestore.md §5.1 第 ① 步）。
+// CreateTicket 签发直传票据（docs/design/filestore/filestore.md §5.1 第 ① 步）。
 //
 // 顺序不可调换：校验 → 配额预占 → 签名 → 落票据。若先落票据再预占，
 // 配额拒绝时会留下无法使用的票据行；若先签名再预占，超限请求会白签

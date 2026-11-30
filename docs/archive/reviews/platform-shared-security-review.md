@@ -1,11 +1,11 @@
 # platform / shared / security 三目录结构与工程规范评审
 
-> **归档**：本文件已于 2026-11-07 归档，只读不再维护；现行结论以 [`ARCHITECTURE.md`](../../ARCHITECTURE.md) 为准，归档索引见 [`archive/README.md`](../README.md)。
+> **归档**：本文件已于 2026-11-07 归档，只读不再维护；现行结论以 [`ARCHITECTURE.md`](../../architecture/overview.md) 为准，归档索引见 [`archive/README.md`](../README.md)。
 
 > **状态**：评审完成（v1.0，2026-11-07）＋ P1 差距整改完成（v1.1，2026-11-07，见第四节）
 > **范围**：`internal/platform/`、`internal/shared/`、`internal/security/`（含其子包）
 > **方法**：仅基于仓库现有目录、源码与门禁脚本实测；不假设未出现的技术栈
-> **关联**：[ARCHITECTURE.md](../../ARCHITECTURE.md)、[platform-architecture-review.md](./platform-architecture-review.md)、[scripts/ci/check-layering.sh](../../../scripts/ci/check-layering.sh)
+> **关联**：[ARCHITECTURE.md](../../architecture/overview.md)、[platform-architecture-review.md](./platform-architecture-review.md)、[scripts/ci/check-layering.sh](../../../scripts/ci/check-layering.sh)
 
 ---
 

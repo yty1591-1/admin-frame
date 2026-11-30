@@ -2,7 +2,7 @@
 //
 // 本包只做「观测接口 → 指标」的翻译，不参与鉴权决策；由 cmd 在装配期
 // 创建一次并同时注入 cache.SnapshotCache、app.AuthorizeService 与
-// security.Authorizer，保证三类观测共享同一 Registry（docs/rbac-iam.md §9）。
+// security.Authorizer，保证三类观测共享同一 Registry（docs/design/iam/rbac-iam.md §9）。
 package observability
 
 import (
@@ -128,7 +128,7 @@ func (m *Metrics) RegisterBreakglassGauge(counter func() (int, error)) error {
 	}
 	gauge := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "iam_breakglass_active",
-		Help: "IAM 活跃破玻璃绑定数；>0 触发 P1 告警（docs/rbac-iam.md §8.5）。",
+		Help: "IAM 活跃破玻璃绑定数；>0 触发 P1 告警（docs/design/iam/rbac-iam.md §8.5）。",
 	}, func() float64 {
 		value, err := counter()
 		if err != nil || value < 0 {

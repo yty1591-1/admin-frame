@@ -1,11 +1,11 @@
 # 配置中心缺口修复规划（Remediation）
 
-> **归档**：本文件已于 2026-11-17 关闭并归档，只读不再维护；现行约束以 [`CONFIG_STANDARDS.md`](../../CONFIG_STANDARDS.md) §3.1.1、[`config-center-plan.md`](../../config-center-plan.md) §6.8、ADR-0014/0015/0016 与 `check-configcenter` CC-15 为准；归档索引见 [`archive/README.md`](../README.md)。
+> **归档**：本文件已于 2026-11-17 关闭并归档，只读不再维护；现行约束以 [`CONFIG_STANDARDS.md`](../../standards/config-standards.md) §3.1.1、[`config-center-plan.md`](../../plans/configcenter/config-center-plan.md) §6.8、ADR-0014/0015/0016 与 `check-configcenter` CC-15 为准；归档索引见 [`archive/README.md`](../README.md)。
 >
 > **状态**：已关闭 v1.1（CC-R-01～18 全部完成；会签通过）
 > **效力**：L4 归档（无排期约束力，仅追溯）
 > **适用范围**：`cmd/*/main.go`、`cmd/internal/{appconfig,configboot,secretruntime,identityruntime,notificationruntime}`、`internal/configcenter/**`、`pkg/{config,configclient,secretclient}`、`api/openapi/**/config*`、`frontend/apps/web-admin/src/{api,views}/system/config/**`、`scripts/ci/check-configcenter.sh`、`docs/CONFIG_STANDARDS.md`
-> **关联**：[CONFIG_STANDARDS.md](../../CONFIG_STANDARDS.md)（CFG-02/04/05/07/09/10/11/12）、[config-center-plan.md](../../config-center-plan.md)、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)、[ADR-0015](../../adr/0015-config-hot-reload-whitelist.md)、[ADR-0016](../../adr/0016-config-service-pull-model.md)、[SECURITY_STANDARDS.md](../../SECURITY_STANDARDS.md)、审计画布（Cursor Canvas：`config-center-gap-audit`）
+> **关联**：[CONFIG_STANDARDS.md](../../standards/config-standards.md)（CFG-02/04/05/07/09/10/11/12）、[config-center-plan.md](../../plans/configcenter/config-center-plan.md)、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)、[ADR-0015](../../adr/0015-config-hot-reload-whitelist.md)、[ADR-0016](../../adr/0016-config-service-pull-model.md)、[SECURITY_STANDARDS.md](../../standards/security-standards.md)、审计画布（Cursor Canvas：`config-center-gap-audit`）
 > **执行方式**：每个 `CC-R-*` 以「验收标准」全绿 + 相关 CI 门禁通过为完成；P0 未关闭前不得宣称「配置中心可生产放行」
 > **最后更新**：2026-11-17
 > **变更方式**：已归档；后续若再起缺口整改须新建 L3 计划，勿改本文件

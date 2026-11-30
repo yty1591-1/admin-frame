@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// TicketStatus 是直传票据的生命周期（docs/filestore.md §3.3）。
+// TicketStatus 是直传票据的生命周期（docs/design/filestore/filestore.md §3.3）。
 //
 // 与文件对象的 Status 刻意分开：票据是短生命周期（分钟级）的临时数据，
 // 状态集合与对象完全不同（completed 不等于 active），混用会让
@@ -68,7 +68,7 @@ func ParseTicketStatus(value string) (TicketStatus, error) {
 	return status, nil
 }
 
-// UploadTicket 是直传会话聚合（docs/filestore.md §3.3）。
+// UploadTicket 是直传会话聚合（docs/design/filestore/filestore.md §3.3）。
 //
 // 票据与对象分表：票据高频写入、可被 sweep 批量清理；对象长生命周期、
 // 需要业务索引。合表会让 file_object 承担大量无意义的历史行。

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// TOTP 参数（docs/identity-authn.md §7.1）。
+// TOTP 参数（docs/design/identity/identity-authn.md §7.1）。
 const (
 	// SecretBytes 密钥随机字节数（20 字节 = 160 bit）。
 	SecretBytes = 20

@@ -4,7 +4,7 @@
 # 规则：v-html | innerHTML | window-open；eval/new Function 不允许豁免（写了也会失败）。
 # 约束：到期日必须填写且未过期；条目必须对应真实命中，否则视为陈旧条目失败；
 #       到期后必须修复代码或重新评估后更新日期（不允许无期限豁免）。
-# 责任：Frontend；评审依据 docs/FRONTEND_STANDARDS.md §7。
+# 责任：Frontend；评审依据 docs/standards/frontend-standards.md §7。
 
 # 富文本预览：内容来自后端富文本字段，仅做展示（本轮无编辑器输入）
 frontend/packages/effects/plugins/src/tiptap/preview.vue|v-html|富文本预览原始 HTML，内容来自后端富文本字段|2027-06-30

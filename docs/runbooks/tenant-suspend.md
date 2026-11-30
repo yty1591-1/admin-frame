@@ -89,4 +89,4 @@ UNION SELECT DISTINCT merchant_id FROM identity_account   WHERE merchant_id <> '
 - [ADR-0006 租户即隔离边界](../adr/0006-tenant-as-isolation-boundary.md)
 - [审计事件目录](../audit/EVENTS.md)
 - [权限目录](../iam/PERMISSIONS.md)
-- [生产就绪实施计划 §五](../production-readiness-implementation-plan.md)
+- [生产就绪实施计划 §五](../plans/platform/production-readiness-implementation-plan.md)

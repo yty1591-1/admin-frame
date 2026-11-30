@@ -18,7 +18,7 @@ import (
 // 本文件是 M5「故障演练」的可执行版本：把 runbook 里承诺的降级行为固化成测试，
 // 避免后续重构悄悄改成「故障即放行」或「故障即写入失败」。
 //
-// 覆盖场景（docs/rbac-iam.md §15 / docs/runbooks/iam.md）：
+// 覆盖场景（docs/design/iam/rbac-iam.md §15 / docs/runbooks/iam.md）：
 //   - L2（Redis）不可用：鉴权降级回源 DB，不返回 5xx；
 //   - 缓存失效失败：管理写入仍然成功，由 TTL 兜底；
 //   - Outbox 出口瞬时失败：积压可观测，退避后自动追平。

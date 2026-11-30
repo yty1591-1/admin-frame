@@ -155,6 +155,6 @@ Vault 适配走 HTTP API（`net/http` + `pkg/httpclient`），不含 Vault SDK�
 
 - 告警目录：[ALERTS.md](./ALERTS.md)
 - 密钥泄露应急：[key-compromise.md](./key-compromise.md)
-- 身份域设计：[identity-authn.md](../identity-authn.md)
-- 配置项基线：[CONFIG_STANDARDS.md](../CONFIG_STANDARDS.md)、[SECURITY_STANDARDS.md](../SECURITY_STANDARDS.md)
+- 身份域设计：[identity-authn.md](../design/identity/identity-authn.md)
+- 配置项基线：[CONFIG_STANDARDS.md](../standards/config-standards.md)、[SECURITY_STANDARDS.md](../standards/security-standards.md)
 - 发版与回滚：[release-rollback.md](./release-rollback.md)

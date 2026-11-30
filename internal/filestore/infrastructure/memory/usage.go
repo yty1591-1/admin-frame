@@ -13,7 +13,7 @@ import (
 // UsageRepository 是租户用量的内存仓储。
 //
 // Reserve 用互斥锁把「累加 → 回读判定 → 超限回滚」做成原子操作，
-// 与 MySQL 实现的单事务语义一致（docs/filestore.md §6.2）。把判定放在
+// 与 MySQL 实现的单事务语义一致（docs/design/filestore/filestore.md §6.2）。把判定放在
 // 锁外或用「读-改-写」两次加锁，都会让并发签票据集体穿透限额。
 type UsageRepository struct {
 	mu    sync.Mutex

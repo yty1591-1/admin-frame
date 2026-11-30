@@ -4,7 +4,7 @@
 // 持久化在 infrastructure/persistence，用例在 app（M1 后续里程碑），
 // 进程内 SDK 在 pkg/configclient。
 //
-// 不变量与契约见 docs/config-center-plan.md 附录 A：
+// 不变量与契约见 docs/plans/configcenter/config-center-plan.md 附录 A：
 //   - env / namespace / key 唯一；
 //   - 版本只追加，版本内容不可变；
 //   - 发布快照不可变，生效切换只改 config_release_pointer；

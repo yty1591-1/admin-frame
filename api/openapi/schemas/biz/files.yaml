@@ -1,4 +1,4 @@
-# 文件中心 B 端 Schema（docs/filestore.md §7.2）。
+# 文件中心 B 端 Schema（docs/design/filestore/filestore.md §7.2）。
 #
 # 与 A 端的差异（API-10 分端裁剪）：
 #   - 不返回 `bucket`（桶是基础设施细节，B 端无运维诉求）；

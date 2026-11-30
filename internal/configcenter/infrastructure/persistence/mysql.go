@@ -1,7 +1,7 @@
 // Package persistence 是配置中心 M1 的 MySQL 持久化实现。
 //
 // 表结构见 migrations/000031_create_config_center.up.sql，列与唯一键冻结自
-// docs/config-center-plan.md 附录 A。语义与 infrastructure/memory 保持一致：
+// docs/plans/configcenter/config-center-plan.md 附录 A。语义与 infrastructure/memory 保持一致：
 // 唯一键冲突返回 domain.ErrDuplicateKey，乐观锁返回 domain.ErrVersionConflict，
 // 发布迁移前置状态不符返回 domain.ErrStateConflict，指针 CAS 失败返回
 // domain.ErrPointerConflict。

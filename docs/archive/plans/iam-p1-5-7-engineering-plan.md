@@ -11,7 +11,7 @@
 | 文档状态 | **已批准并关闭（2026-11-11）**：M0 会签（会签单 `m0-signoff-record-2026-11-10`）通过，S6-1 安全评审转为「通过」（`C1`～`C3` 闭环，staging 按 `STG-EQ-01` 等价环境放行），M5 `P1-7` 双评审签字通过，M6 生产准入评审通过；计划内无未关闭条目，已归档至 `docs/archive/plans/` |
 | 密级 | 内部 |
 | 适用范围 | `internal/iam`、`internal/identity`、`internal/platform`、CI 门禁与生产交付 |
-| 输入依据 | [IAM 审计报告](../iam/iam-audit-report-2026-11-05.md) §6.2、[RBAC 设计](../../rbac-iam.md)、[身份认证设计](../../identity-authn.md)、[测试规范](../../TESTING_STANDARDS.md)（如存在）、[CI 门禁脚本](../../../scripts/ci/check-test-gates.sh) |
+| 输入依据 | [IAM 审计报告](../iam/iam-audit-report-2026-11-05.md) §6.2、[RBAC 设计](../../design/iam/rbac-iam.md)、[身份认证设计](../../design/identity/identity-authn.md)、[测试规范](../../standards/testing-standards.md)（如存在）、[CI 门禁脚本](../../../scripts/ci/check-test-gates.sh) |
 | 批准人 | 研发负责人、安全负责人、运维负责人（立项会签） |
 | 变更控制 | 里程碑、验收阈值、范围变更须经变更评审（CCB）批准并更新本文档版本 |
 
@@ -21,7 +21,7 @@
 |------|------|--------|------|
 | v1.0 | 2026-11-05 | IAM 工程组 | 首次编制，覆盖 P1-5/P1-6/P1-7 立项规划 |
 | v1.1 | 2026-11-08 | IAM 工程组 | **基线校正**：按代码、门禁与 CI 实测把已交付批次回写进 §3 里程碑与 §13 验收。判定依据见 §13 证据块；同时修正 §3.1/§13 与 §5.1.1 之间「已达成 / 未启动」的矛盾。范围与阈值未变，不涉及 CCB 事项 |
-| v1.2 | 2026-11-10 | IAM 工程组 | **S6-1 设计交付**：SCIM 2.0 与 M2M 设计冻结稿写入 [`identity-authn.md`](../../identity-authn.md) §21（资源映射、令牌与密钥生命周期、错误码、配置、门禁与验收），同步回写 §3.1 的 S6-1 状态。范围、阈值与里程碑不变，不涉及 CCB 事项 |
+| v1.2 | 2026-11-10 | IAM 工程组 | **S6-1 设计交付**：SCIM 2.0 与 M2M 设计冻结稿写入 [`identity-authn.md`](../../design/identity/identity-authn.md) §21（资源映射、令牌与密钥生命周期、错误码、配置、门禁与验收），同步回写 §3.1 的 S6-1 状态。范围、阈值与里程碑不变，不涉及 CCB 事项 |
 | v1.3 | 2026-11-10 | IAM 工程组 | **P1-6 代码交付回写**：SCIM 2.0 与 M2M 已实现并接入 `check-authn` 门禁，同步更新 M4、S6-4 / S6-5、§6.1 门禁落地现状与 §13.2 验收证据；SCIM 10k 以 `LB-STG-SCIM-SYNC` 通过。范围与阈值未变，不涉及 CCB 事项 |
 | v1.4 | 2026-11-10 | IAM 工程组 | **S6-6 接入 Runbook 交付**：新建 [`runbooks/identity-federation-onboarding.md`](../../runbooks/identity-federation-onboarding.md)，覆盖 OIDC / SAML / SCIM / M2M 的材料清单、配置、冒烟、验收、回滚与交接；S6-6 剩余项收敛为真实/仿真 IdP 接入与运维交接。范围与阈值未变，不涉及 CCB 事项 |
 | v1.5 | 2026-11-10 | IAM 工程组 | **M2M 端到端补齐**：新增 `tests/integration/identity/m2m_test.go`（真实 MySQL + Redis 覆盖创建 / 签发 / 轮换 / 宽限 / 停用 / 端别隔离 / 审计落库）；用例暴露机器事件 `actor_id` 为空导致 `token.issued` / `token.denied` 审计被校验丢弃，已修复。范围与阈值未变，不涉及 CCB 事项 |
@@ -114,7 +114,7 @@ IAM 模块已完成 RBAC1/RBAC2、SoD、数据范围、变更审批、破玻璃�
 
 | 阶段 | 日期 | 交付物 | 退出条件 | 状态（2026-11-10 校正） |
 |------|------|--------|---------|------------------------|
-| S6-1 协议与安全设计 | 2026-11-23 ~ 11-27 | OIDC/SAML/SCIM/M2M 设计说明、威胁建模、接口契约 | 安全评审通过；错误码与配置项冻结 | **已完成（2026-11-10 评审，2026-11-11 转通过）**：OIDC 见 [`identity-authn.md`](../../identity-authn.md) §7.3、SAML 见 §8.2.1（含 Keycloak 兼容差异与错误码）、SCIM / M2M 见 §21（资源映射、令牌与 secret 生命周期、错误码、配置、门禁与验收）；威胁建模稿见 [`identity/threat-model.md`](../../identity/threat-model.md)（四通道 STRIDE + 6 项残留风险 `RR-01`～`RR-06`）；评审结论为「通过」，`C1`～`C3` 已闭环，见 [`S6-1 安全评审记录`](../reviews/s6-1-security-review-record-2026-11-10.md) |
+| S6-1 协议与安全设计 | 2026-11-23 ~ 11-27 | OIDC/SAML/SCIM/M2M 设计说明、威胁建模、接口契约 | 安全评审通过；错误码与配置项冻结 | **已完成（2026-11-10 评审，2026-11-11 转通过）**：OIDC 见 [`identity-authn.md`](../../design/identity/identity-authn.md) §7.3、SAML 见 §8.2.1（含 Keycloak 兼容差异与错误码）、SCIM / M2M 见 §21（资源映射、令牌与 secret 生命周期、错误码、配置、门禁与验收）；威胁建模稿见 [`identity/threat-model.md`](../../design/identity/threat-model.md)（四通道 STRIDE + 6 项残留风险 `RR-01`～`RR-06`）；评审结论为「通过」，`C1`～`C3` 已闭环，见 [`S6-1 安全评审记录`](../reviews/s6-1-security-review-record-2026-11-10.md) |
 | S6-2 OIDC 实现 | 2026-11-30 ~ 12-04 | 授权码 + PKCE、state/nonce、JWKS 缓存与轮换、账号绑定 | 测试 IdP 端到端通过；单元/集成测试达标 | **已完成（提前，2026-11-05）**：`internal/identity/{app,infrastructure/oauth}`；验收用例 `TestOIDCEndToEndAuthorizationCodeFlow` 等 |
 | S6-3 SAML 实现 | 2026-12-07 ~ 12-18 | SP-initiated SSO、签名/加密断言、证书轮换、重放防护 | 测试 IdP 端到端通过；安全用例通过 | **已完成（提前，2026-11-06）**：`infrastructure/saml/{provider,keys,metadata}.go`；kind `af-verify` + Keycloak 26.7.4 全链路与证书轮换演练通过 |
 | S6-4 SCIM 实现 | 2026-12-21 ~ 2027-01-06 | `/Users`、`/Groups`、过滤/分页、增量同步、冲突策略 | 10k 用户 + 50 组同步演练达标；幂等与重试可验证 | **已完成（提前，2026-11-10；安全评审已通过）**：`internal/identity/{app,transport/scim}`、迁移 `000027`；集成用例 `tests/integration/identity/scim_sync_test.go`；10k 演练 151.7s、0 错误（[`perf/LOAD_BASELINES.md`](../../perf/LOAD_BASELINES.md) §4.4 `LB-STG-SCIM-SYNC`），重复批次幂等已复证 |
@@ -472,9 +472,9 @@ golangci-lint run ./internal/iam/... ./internal/identity/...
 ### 14.2 关联文件
 
 - [IAM 审计报告](../iam/iam-audit-report-2026-11-05.md)
-- [RBAC 与 IAM 设计](../../rbac-iam.md)
-- [身份认证设计](../../identity-authn.md)
-- [身份域威胁建模](../../identity/threat-model.md)
+- [RBAC 与 IAM 设计](../../design/iam/rbac-iam.md)
+- [身份认证设计](../../design/identity/identity-authn.md)
+- [身份域威胁建模](../../design/identity/threat-model.md)
 - [S6-1 安全评审记录（通过，2026-11-11）](../reviews/s6-1-security-review-record-2026-11-10.md)
 - [staging 身份域演练记录（已执行，2026-11-11 判定通过）](../../incident/drills/staging-2026-11-10-identity-drill.md)
 - [P1-7 验收报告（已签字，2026-11-11）](../reviews/p1-7-acceptance-report.md)

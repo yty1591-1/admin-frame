@@ -127,7 +127,7 @@ func (s *ObjectService) List(ctx context.Context, p Principal, query ListQuery) 
 // SoftDelete 软删（进回收站），trash_retention_days=0 时直接物理清除。
 //
 // 软删不释放配额：对象仍在桶里占空间，释放会让「删了还能恢复」与
-// 「配额已退」同时成立（docs/filestore.md §5.3）。
+// 「配额已退」同时成立（docs/design/filestore/filestore.md §5.3）。
 func (s *ObjectService) SoftDelete(ctx context.Context, p Principal, fileID string) error {
 	principal, err := p.normalized()
 	if err != nil {

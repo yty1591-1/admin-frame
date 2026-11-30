@@ -13,7 +13,7 @@
 | 实施范围 | 全量 `T1`～`T10`：账号域、三端登录 / 刷新 / 登出 / 撤销、A 端 TOTP MFA、A 端 SSO/OIDC 预留、C 端短信 + OAuth |
 | 撤销机制 | 账号级 `token_version`（JWT `ver` 声明）+ 单会话 `jti` 黑名单 |
 | 刷新策略 | `identity_session` 持久化刷新令牌哈希，一次性轮换 + 重放检测；Redis 仅做撤销 / 版本快查 |
-| 交付物 | 新增 `docs/identity-authn.md`，并回写 `production-readiness-implementation-plan.md` 的 `ENT-01` 章节 |
+| 交付物 | 新增 `docs/design/identity/identity-authn.md`，并回写 `production-readiness-implementation-plan.md` 的 `ENT-01` 章节 |
 
 ## 现状评估（已核实）
 
@@ -29,7 +29,7 @@
 | 门禁 | 无 `check-authn.sh`，`make ci` 未包含该门禁 | [Makefile](file:///d:/MyDocument/admin-frame/Makefile)、`scripts/ci/` |
 | 配置 | 无 `identity.*`；`auth.jwt` 只有验签参数、无签发私钥与 `active_kid` | [config.go](file:///d:/MyDocument/admin-frame/internal/platform/config.go#L375-L398) |
 
-## 交付物一：`docs/identity-authn.md`
+## 交付物一：`docs/design/identity/identity-authn.md`
 
 按项目 kebab-case 命名与硬约束专文风格编写，含目录、状态、变更方式、关联文档。章节与要点：
 
@@ -93,14 +93,14 @@
 17. **风险与回滚**：令牌语义切换、Redis 故障、短信 / OIDC 供应商、账号迁移；每项给开关与回退路径。
 18. **实施阶段**：见下节。
 
-## 交付物二：`docs/production-readiness-implementation-plan.md` 修订
+## 交付物二：`docs/plans/platform/production-readiness-implementation-plan.md` 修订
 
 - `ENT-01` 章节顶部补 `状态：进行中（拆解完成）` 与 `详见 identity-authn.md`。
 - 修正 `T2` 的迁移编号：`000009_create_identity_tables` → `000011_create_identity_tables`（`000009/000010` 已被 ENT-03 占用）。
 - 配置规划块补 `auth.jwt.active_kid` / `keys[]` 与 `identity.sms` / `identity.oauth` 字段。
 - 任务表补「阶段 / 独立 MR」列，T1～T10 与阶段映射一致。
 - 「十二、状态跟踪」中 `ENT-01` 行改为「进行中」，并链接新文档。
-- 「九、文档回写矩阵」`ENT-01` 行补 `docs/identity-authn.md`。
+- 「九、文档回写矩阵」`ENT-01` 行补 `docs/design/identity/identity-authn.md`。
 
 ## 交付物三：`docs/production-readiness-gaps.md` 最小回写
 

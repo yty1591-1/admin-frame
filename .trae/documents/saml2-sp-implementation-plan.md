@@ -84,7 +84,7 @@ identity:
 - 新增 `IdentitySAMLConfig` / `IdentitySAMLProviderConfig` 于 `internal/platform/config.go`，并在 `validateIdentity()` 中调用 `validateIdentitySAML()`。
 - 启动校验：`enabled=false` 却配置 providers → 失败；`enabled=true` 时 entity_id/acs_url/login_redirect_url/证书/私钥/providers 必填；绝对 URL、prod 强制 https、ACS 路径必须等于 `/c/v1/auth/saml/acs`；证书与私钥配对且 RSA ≥ 2048、证书未过期；next 必须成对且与 active 不同；`clock_skew ≤ 5m`、`assertion_ttl ≤ 15m`、`request_ttl ≤ 15m`、`replay_ttl ≥ assertion_ttl + clock_skew`、`ticket_ttl ∈ [30s, 5m]`；provider name 复用 OAuth 正则、唯一；`metadata_url` XOR `metadata_xml`。
 - 密钥托管：在 `internal/platform/config_secrets.go` 的 `secretTargets()` 增加 `identity_saml_sp_private_key`、`identity_saml_sp_private_key_next` 逻辑名，映射到 `identity.saml.private_key` / `private_key_next`；生产样例留空。
-- 示例配置同步 `configs/prod/modules/identity.yaml.example`（如有分角色样例则一并同步）与 `docs/identity-authn.md §10`。
+- 示例配置同步 `configs/prod/modules/identity.yaml.example`（如有分角色样例则一并同步）与 `docs/design/identity/identity-authn.md §10`。
 
 ## 流程与安全细节
 
@@ -105,7 +105,7 @@ identity:
 - `internal/shared/audit/event_test.go`：登记新 action。
 - `docs/audit/EVENTS.md`：新增两行（`check-authn.sh` 会一一比对）。
 - `api/openapi/c.yaml` 与对应 paths 文件：新增 4 条路由契约。
-- `docs/identity-authn.md`：新增 §8.3 SAML 与 §10 配置项说明。
+- `docs/design/identity/identity-authn.md`：新增 §8.3 SAML 与 §10 配置项说明。
 - `docs/iam-p1-5-7-engineering-plan.md` §3.3：标注 S6-3 实施状态（实施完成后再改，避免提前宣称）。
 - `configs/prod/modules/identity.yaml.example`：新增 `saml` 段，私钥留空。
 

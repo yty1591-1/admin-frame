@@ -4,7 +4,7 @@
 
 阶段 1（账号域）与阶段 2（令牌闭环）已完成并提交（commit `a7b8c34`）。当前 A/B 端密码登录在凭据校验通过后**直接签发令牌**，`MFAEnrollment` 聚合与内存 / MySQL 仓储虽已存在，但没有 TOTP 算法、绑定 / 校验 / 解绑用例、`mfa_ticket` 与 MFA 端点。
 
-本阶段对应 `docs/identity-authn.md` §18 的「阶段 3 MFA」（任务 `T8`），出口标准为 `AC-ENT-01-4`：**A 端未完成 MFA 不得获得管理令牌**；同时补齐 TOTP 绑定 / 校验 / 解绑、票据一次性消费、审计事件、配置与 OpenAPI 契约。
+本阶段对应 `docs/design/identity/identity-authn.md` §18 的「阶段 3 MFA」（任务 `T8`），出口标准为 `AC-ENT-01-4`：**A 端未完成 MFA 不得获得管理令牌**；同时补齐 TOTP 绑定 / 校验 / 解绑、票据一次性消费、审计事件、配置与 OpenAPI 契约。
 
 约束沿用项目既有约定：最小改动、领域层不依赖框架、失败默认安全（`fail_closed` / `50300`）、身份域默认关闭、本阶段不 commit。
 
@@ -129,8 +129,8 @@
 
 ### 10. 文档状态
 
-- `docs/identity-authn.md`：§18 阶段 3 标记「已完成」，`AC-ENT-01-4` 标注覆盖用例；§11 补充 `auth.mfa.disabled`。
-- `docs/production-readiness-implementation-plan.md`：`ENT-01` 状态更新为「阶段 1/2/3 已完成」。
+- `docs/design/identity/identity-authn.md`：§18 阶段 3 标记「已完成」，`AC-ENT-01-4` 标注覆盖用例；§11 补充 `auth.mfa.disabled`。
+- `docs/plans/platform/production-readiness-implementation-plan.md`：`ENT-01` 状态更新为「阶段 1/2/3 已完成」。
 
 ## 四、测试计划
 

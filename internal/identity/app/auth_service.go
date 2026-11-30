@@ -16,7 +16,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/totp"
 )
 
-// DefaultSessionIdleTimeout 是默认空闲会话上限（docs/identity-authn.md §10）。
+// DefaultSessionIdleTimeout 是默认空闲会话上限（docs/design/identity/identity-authn.md §10）。
 const DefaultSessionIdleTimeout = 72 * time.Hour
 
 // DefaultSessionAbsoluteTTL 是设备默认绝对生命上限（30 天，IDN-P1-07）。
@@ -134,7 +134,7 @@ type AuthServiceConfig struct {
 	TenantCheck TenantStatusChecker
 }
 
-// AuthService 编排登录、刷新、登出与会话撤销（docs/identity-authn.md §5）。
+// AuthService 编排登录、刷新、登出与会话撤销（docs/design/identity/identity-authn.md §5）。
 type AuthService struct {
 	accounts     domain.AccountRepository
 	credentials  domain.CredentialRepository

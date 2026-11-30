@@ -57,7 +57,7 @@ type MFASetupResult struct {
 	RecoveryCodes []string
 }
 
-// MFASetupInput 是 mfa/setup 的两种模式入参（docs/identity-authn.md §7.2.1）。
+// MFASetupInput 是 mfa/setup 的两种模式入参（docs/design/identity/identity-authn.md §7.2.1）。
 //
 // SetupTicket 非空时按「登录前强制绑定」处理（不需要 Actor）；否则使用 Actor 完成已登录绑定。
 type MFASetupInput struct {

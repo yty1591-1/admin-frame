@@ -4,8 +4,8 @@ info:
   version: 4.6.0
   description: |
     C 端用户（App / 小程序 / H5）。字段最小化；禁止运营内部字段。
-    破坏性变更须提升本文件 `info.version` 的 **major**（见 `docs/API_STANDARDS.md`）。
-    4.6.0：新增文件中心端点（docs/filestore.md，纯增量）——`/c/v1/files*` 列表 /
+    破坏性变更须提升本文件 `info.version` 的 **major**（见 `docs/standards/api-standards.md`）。
+    4.6.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/c/v1/files*` 列表 /
     元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复；
     字段最小化：不返回 `tenant_id` / `owner_id` / `bucket` / `object_key` / `sha256`，
     只开放 `avatar` / `attachment` 两类且声明大小上限 32 MiB。
@@ -37,7 +37,7 @@ tags:
       令牌不携带角色；短信验证码与 OAuth 失败统一 40100，防刷超限 42900。
   - name: file
     description: |
-      文件中心（docs/filestore.md）。字段最小化视图：只返回 `file_id` / `category` /
+      文件中心（docs/design/filestore/filestore.md）。字段最小化视图：只返回 `file_id` / `category` /
       `filename` / `content_type` / `size_bytes` / `status` / `created_at`，
       不出现任何归属标识与内部键。归属恒为令牌主体；他人文件与不存在同为 40400。
       写操作须带 `Idempotency-Key`（API-11）。

@@ -1,6 +1,6 @@
 // Command robot-tunnel 宿主机器人 mTLS 设备隧道。
 //
-// 隧道从 biz-api 拆出的原因见 docs/robot-tunnel-process-split-plan.md：
+// 隧道从 biz-api 拆出的原因见 docs/archive/robotgateway/robot-tunnel-process-split-plan.md：
 // biz-api 曾把隧道监听挂在平台后台任务回调上，监听失败只记日志不退出，
 // 进程整体仍 ready，故障表现为设备批量掉线且无告警；同时 biz-api 同时
 // 持有令牌签发私钥与设备客户端 CA，违背需求基线 §7 的密钥边界。

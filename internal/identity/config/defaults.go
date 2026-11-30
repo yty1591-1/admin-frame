@@ -180,7 +180,7 @@ func (c *IdentityConfig) ApplyDefaults() {
 	c.ApplySCIMDefaults()
 }
 
-// ApplySCIMDefaults 填充 SCIM 2.0 默认值（docs/identity-authn.md §21.1.7）。
+// ApplySCIMDefaults 填充 SCIM 2.0 默认值（docs/design/identity/identity-authn.md §21.1.7）。
 //
 // auto_provision 的「未配置=true」由 IdentitySCIMConfig.AutoProvision 解释，
 // 这里不写指针，避免默认值把「显式 false」覆盖成 true。
@@ -212,7 +212,7 @@ func (c *IdentityConfig) ApplySCIMDefaults() {
 	}
 }
 
-// ApplyM2MDefaults 填充 M2M 默认值（docs/identity-authn.md §21.2.6）。
+// ApplyM2MDefaults 填充 M2M 默认值（docs/design/identity/identity-authn.md §21.2.6）。
 //
 // max_secret_age 需大于 rotate_grace；未配置时按比例取默认值，避免
 // 「宽限期未结束即判定超龄」的无意义告警。

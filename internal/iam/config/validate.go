@@ -72,7 +72,7 @@ func normalizeMode(mode string) string {
 	return mode
 }
 
-// Validate 校验 IAM 模式、缓存 TTL、生产互斥项与端别约束（docs/rbac-iam.md §12.2）。
+// Validate 校验 IAM 模式、缓存 TTL、生产互斥项与端别约束（docs/design/iam/rbac-iam.md §12.2）。
 //
 // 平台段信息（环境、端别、数据库驱动、Redis/异步开关）由组合层显式传入，
 // 域包不反向依赖 platform。错误只包含字段路径与约束，不回显取值（CFG-05）。

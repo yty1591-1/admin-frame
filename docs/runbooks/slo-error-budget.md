@@ -56,4 +56,4 @@
 - 规则：[`slo.yaml`](../../deploy/observability/prometheus/rules/slo.yaml)、[`api.yaml`](../../deploy/observability/prometheus/rules/api.yaml)
 - 看板：[`red-overview.json`](../../deploy/observability/grafana/dashboards/red-overview.json)
 - 处置：[`api-5xx-spike.md`](./api-5xx-spike.md)、[`db-connection-pool.md`](./db-connection-pool.md)、[`async-dlq.md`](./async-dlq.md)
-- 规范：[`docs/OBSERVABILITY_STANDARDS.md`](../OBSERVABILITY_STANDARDS.md)
+- 规范：[`docs/standards/observability-standards.md`](../standards/observability-standards.md)

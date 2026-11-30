@@ -9,7 +9,7 @@ cd "${ROOT}"
 FAIL=0
 
 echo "==> AUD-01/02: docs present"
-for f in docs/AUDIT_STANDARDS.md docs/audit/EVENTS.md docs/audit/FIELDS.md; do
+for f in docs/standards/audit-standards.md docs/audit/EVENTS.md docs/audit/FIELDS.md; do
   if [[ ! -f "${f}" ]]; then
     echo "ERROR: missing ${f}" >&2
     FAIL=1
@@ -102,14 +102,14 @@ if [[ -d "${PLATFORM_PKG}" ]]; then
 fi
 
 echo "==> AUD: retention baseline mentioned in standards"
-if [[ -f docs/AUDIT_STANDARDS.md ]]; then
-  if ! grep -q '180' docs/AUDIT_STANDARDS.md || ! grep -q '365' docs/AUDIT_STANDARDS.md; then
+if [[ -f docs/standards/audit-standards.md ]]; then
+  if ! grep -q '180' docs/standards/audit-standards.md || ! grep -q '365' docs/standards/audit-standards.md; then
     echo "ERROR: AUDIT_STANDARDS must state 180d/365d retention baselines (AUD-07)" >&2
     FAIL=1
   else
     echo "    OK: retention baselines"
   fi
-  if ! grep -qiE 'append-only|WORM|追加写' docs/AUDIT_STANDARDS.md; then
+  if ! grep -qiE 'append-only|WORM|追加写' docs/standards/audit-standards.md; then
     echo "ERROR: AUDIT_STANDARDS must require append-only/WORM (AUD-06)" >&2
     FAIL=1
   else
