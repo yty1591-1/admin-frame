@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/admin-frame/admin-frame/pkg/jwt"
 	jwtv5 "github.com/golang-jwt/jwt/v5"
+
+	"github.com/admin-frame/admin-frame/pkg/jwt"
 )
 
 func TestES256SignerEmitsKidAndRobotClaims(t *testing.T) {

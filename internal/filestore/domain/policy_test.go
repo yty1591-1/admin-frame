@@ -61,8 +61,8 @@ func TestEffectiveMaxBytesTakesSmaller(t *testing.T) {
 		global   int64
 		want     int64
 	}{
-		{domain.CategoryAvatar, 0, 2 << 20},          // 0 = 不设全局上限
-		{domain.CategoryAvatar, 1 << 20, 1 << 20},    // 全局更小
+		{domain.CategoryAvatar, 0, 2 << 20},            // 0 = 不设全局上限
+		{domain.CategoryAvatar, 1 << 20, 1 << 20},      // 全局更小
 		{domain.CategoryContract, 128 << 20, 64 << 20}, // 类别更小
 		{domain.CategoryExport, 0, 1 << 30},
 	}
@@ -80,14 +80,14 @@ func TestEffectiveMaxBytesTakesSmaller(t *testing.T) {
 // TestExtensionExtraction 扩展名取最后一段并转小写。
 func TestExtensionExtraction(t *testing.T) {
 	cases := map[string]string{
-		"报告.PDF":       ".pdf",
-		"头像.png":       ".png",
+		"报告.PDF":          ".pdf",
+		"头像.png":          ".png",
 		"../../etc/x.PNG": ".png",
-		"report.tar.gz":  ".gz",
-		"no extension":   "",
-		"trailing.":      ".",
-		"":               "",
-		"   ":            "",
+		"report.tar.gz":   ".gz",
+		"no extension":    "",
+		"trailing.":       ".",
+		"":                "",
+		"   ":             "",
 		string([]byte{'.', 'a'}) + strings.Repeat("b", 20): "", // 超长扩展名丢弃
 	}
 	for name, want := range cases {
@@ -153,14 +153,14 @@ func TestContentTypeForExtension(t *testing.T) {
 // TestSanitizeFilenameStripsInjection 文件名消毒必须挡住响应头注入与路径穿越。
 func TestSanitizeFilenameStripsInjection(t *testing.T) {
 	cases := map[string]string{
-		"../../etc/passwd":       "passwd",
-		`C:\Users\x\报告.pdf`:      "报告.pdf",
-		"报告\r\nX-Injected: 1":  "报告X-Injected: 1",
-		"  spaced   out .png  ":  "spaced out .png",
-		"":                       "file",
-		"..":                     "file",
-		"/":                      "file",
-		"a\x00b\x01c.txt":        "abc.txt",
+		"../../etc/passwd":      "passwd",
+		`C:\Users\x\报告.pdf`:     "报告.pdf",
+		"报告\r\nX-Injected: 1":   "报告X-Injected: 1",
+		"  spaced   out .png  ": "spaced out .png",
+		"":                      "file",
+		"..":                    "file",
+		"/":                     "file",
+		"a\x00b\x01c.txt":       "abc.txt",
 	}
 	for raw, want := range cases {
 		if got := domain.SanitizeFilename(raw); got != want {

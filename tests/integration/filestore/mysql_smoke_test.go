@@ -176,9 +176,14 @@ func TestUploadCompleteGetSoftDeleteMySQL(t *testing.T) {
 
 func resetFilestore(t *testing.T, sqlDB *sql.DB) {
 	t.Helper()
-	for _, table := range []string{"file_upload_ticket", "file_object", "file_tenant_usage"} {
-		if _, err := sqlDB.Exec("DELETE FROM " + table); err != nil {
-			t.Fatalf("reset %s: %v", table, err)
+	// 表名写死在字面量里，避免 gosec G202 把常量拼接误判为动态 SQL。
+	for _, stmt := range []string{
+		`DELETE FROM file_upload_ticket`,
+		`DELETE FROM file_object`,
+		`DELETE FROM file_tenant_usage`,
+	} {
+		if _, err := sqlDB.Exec(stmt); err != nil {
+			t.Fatalf("reset with %s: %v", stmt, err)
 		}
 	}
 }

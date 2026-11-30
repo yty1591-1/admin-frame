@@ -4,9 +4,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
-	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 func TestRegisterTunnelMetrics(t *testing.T) {

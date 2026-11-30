@@ -8,23 +8,32 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
+// ErrKeySetNotFound 表示指定机器人无 active 公钥集合。
 var ErrKeySetNotFound = errors.New("robotgateway: key set not found")
 
+// KeySetIDGenerator 为公钥集合行生成分布式主键。
 type KeySetIDGenerator interface{ Next() (int64, error) }
+
+// KeySetRepository 持久化公钥集合及其生命周期状态。
 type KeySetRepository struct {
 	db  *sql.DB
 	ids KeySetIDGenerator
 }
 
+// NewKeySetRepository 构造基于 MySQL 的公钥仓储。
 func NewKeySetRepository(db *sql.DB, ids KeySetIDGenerator) (*KeySetRepository, error) {
 	if db == nil || ids == nil {
 		return nil, errors.New("robotgateway: database and ID generator required")
 	}
 	return &KeySetRepository{db: db, ids: ids}, nil
 }
+
+// Put 预置公钥集合，内部使用后台 Context。
 func (r *KeySetRepository) Put(set domain.KeySet) error {
 	return r.PutContext(context.Background(), set)
 }
+
+// PutContext 向数据库插入 provisioning 状态的公钥版本。
 func (r *KeySetRepository) PutContext(ctx context.Context, set domain.KeySet) error {
 	if _, err := domain.NewKeySet(set.RobotID, set.Version, set.JWKS, set.UpdatedAt); err != nil {
 		return err
@@ -39,9 +48,13 @@ func (r *KeySetRepository) PutContext(ctx context.Context, set domain.KeySet) er
 	}
 	return err
 }
+
+// Current 返回机器人当前 active 公钥，内部使用后台 Context。
 func (r *KeySetRepository) Current(robotID string) (domain.KeySet, error) {
 	return r.CurrentContext(context.Background(), robotID)
 }
+
+// CurrentContext 查询机器人最新 active 公钥并校验 JWKS。
 func (r *KeySetRepository) CurrentContext(ctx context.Context, robotID string) (domain.KeySet, error) {
 	var set domain.KeySet
 	err := r.db.QueryRowContext(ctx, `SELECT id, robot_id, version, jwks, created_at FROM robot_gateway_keyset WHERE robot_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1`, robotID).Scan(&set.ID, &set.RobotID, &set.Version, &set.JWKS, &set.UpdatedAt)
@@ -56,6 +69,8 @@ func (r *KeySetRepository) CurrentContext(ctx context.Context, robotID string) (
 	}
 	return set, nil
 }
+
+// ActivateAfterProvision 激活指定版本并退役其它 active 版本。
 func (r *KeySetRepository) ActivateAfterProvision(ctx context.Context, robotID, version string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -78,18 +93,21 @@ func (r *KeySetRepository) ActivateAfterProvision(ctx context.Context, robotID, 
 	}
 	return tx.Commit()
 }
+
+// RevokeAll 将该机器人全部公钥版本标记为 revoked。
 func (r *KeySetRepository) RevokeAll(ctx context.Context, robotID string) error {
 	_, err := r.db.ExecContext(ctx, `UPDATE robot_gateway_keyset SET status = 'revoked' WHERE robot_id = ? AND status IN ('provisioning', 'active', 'retired')`, robotID)
 	return err
 }
 
+// Versions 返回该设备的全部公钥版本（按创建时间倒序）。
 func (r *KeySetRepository) Versions(ctx context.Context, robotID string) ([]domain.KeySetVersion, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT robot_id, version, status, created_at
 		FROM robot_gateway_keyset WHERE robot_id = ? ORDER BY created_at DESC, version DESC`, robotID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	versions := make([]domain.KeySetVersion, 0, 4)
 	for rows.Next() {

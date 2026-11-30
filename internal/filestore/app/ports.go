@@ -5,13 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/admin-frame/admin-frame/internal/filestore/config"
 	"github.com/admin-frame/admin-frame/internal/filestore/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
-	"github.com/admin-frame/admin-frame/internal/shared/authz"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
+	"github.com/admin-frame/admin-frame/internal/shared/authz"
 )
 
 // 本文件集中定义用例层的横切件：主体、错误翻译、数据范围、审计发射。
@@ -194,12 +193,4 @@ func categoryAllowed(cfg config.Config, category domain.Category) error {
 		return nil
 	}
 	return fmt.Errorf("%w: category %q is disabled on this deployment", domain.ErrTypeRejected, category)
-}
-
-// nowOr 返回时钟时间；时钟缺失时退化为系统时间（仅测试装配会用）。
-func nowOr(clock domain.Clock, fallback time.Time) time.Time {
-	if clock == nil {
-		return fallback.UTC()
-	}
-	return clock.Now().UTC()
 }

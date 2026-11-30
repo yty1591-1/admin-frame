@@ -37,7 +37,7 @@ func (stubIDs) Next() (int64, error) { return 1001, nil }
 func (stubIDs) NextString() (string, error) { return "1001", nil }
 
 // testCertPool 生成一张自签 CA 并返回其证书池（同时返回 PEM 便于断言）。
-func testCertPool(t *testing.T) (*x509.CertPool, []byte) {
+func testCertPool(t *testing.T) (pool *x509.CertPool, pemBytes []byte) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -60,7 +60,7 @@ func testCertPool(t *testing.T) (*x509.CertPool, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool := x509.NewCertPool()
+	pool = x509.NewCertPool()
 	pool.AddCert(cert)
 	return pool, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }

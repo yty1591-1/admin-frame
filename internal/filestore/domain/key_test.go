@@ -66,13 +66,13 @@ func TestBuildObjectKeyRejectsBadParts(t *testing.T) {
 		YearMonth: "2026/11",
 	}
 	cases := map[string]func(*domain.KeyParts){
-		"unknown category":  func(p *domain.KeyParts) { p.Category = domain.Category("video") },
-		"empty tenant":      func(p *domain.KeyParts) { p.TenantID = "  " },
-		"empty file id":     func(p *domain.KeyParts) { p.FileID = "" },
-		"bad year month":    func(p *domain.KeyParts) { p.YearMonth = "2026-11" },
-		"short year month":  func(p *domain.KeyParts) { p.YearMonth = "26/11" },
-		"too long ext":      func(p *domain.KeyParts) { p.Extension = "." + strings.Repeat("x", 20) },
-		"traversal in file": func(p *domain.KeyParts) { p.FileID = "../etc" },
+		"unknown category":    func(p *domain.KeyParts) { p.Category = domain.Category("video") },
+		"empty tenant":        func(p *domain.KeyParts) { p.TenantID = "  " },
+		"empty file id":       func(p *domain.KeyParts) { p.FileID = "" },
+		"bad year month":      func(p *domain.KeyParts) { p.YearMonth = "2026-11" },
+		"short year month":    func(p *domain.KeyParts) { p.YearMonth = "26/11" },
+		"too long ext":        func(p *domain.KeyParts) { p.Extension = "." + strings.Repeat("x", 20) },
+		"traversal in file":   func(p *domain.KeyParts) { p.FileID = "../etc" },
 		"traversal in tenant": func(p *domain.KeyParts) { p.TenantID = "t/../../x" },
 	}
 	for name, mutate := range cases {

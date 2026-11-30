@@ -55,7 +55,7 @@ func TestTunnelAuthenticatorBindsCertificateAndRobotID(t *testing.T) {
 	if _, err := authenticator.AuthenticateCertificate(context.Background(), nil, "robot-1"); !errors.Is(err, ErrTunnelIdentity) {
 		t.Fatalf("nil certificate error = %v", err)
 	}
-	if len(session.Fingerprint) != 64 || session.Device.CertificateFingerprint != strings.ToLower(session.Fingerprint) {
+	if len(session.Fingerprint) != 64 || !strings.EqualFold(session.Device.CertificateFingerprint, session.Fingerprint) {
 		t.Fatal("certificate fingerprint binding mismatch")
 	}
 }

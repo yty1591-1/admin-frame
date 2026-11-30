@@ -82,7 +82,7 @@ func decodeTimePrefix(t *testing.T, id string) time.Time {
 		if index < 0 {
 			t.Fatalf("invalid character %q in %q", r, id)
 		}
-		millis = millis<<5 | uint64(index)
+		millis = millis<<5 | uint64(uint32(index)) //nolint:gosec // G115: index 仅来自 crockford 下标 0..31
 	}
 	// 前 10 字符共 50 位，其中高 2 位恒为 0：剩余 48 位即毫秒时间戳。
 	millis &= 1<<48 - 1

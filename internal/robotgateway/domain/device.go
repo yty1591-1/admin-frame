@@ -8,18 +8,24 @@ import (
 )
 
 var (
-	ErrInvalidDevice  = errors.New("robotgateway: invalid device")
+	// ErrInvalidDevice 表示设备字段或状态不合法。
+	ErrInvalidDevice = errors.New("robotgateway: invalid device")
+	// ErrDeviceNotFound 表示未找到匹配的登记设备。
 	ErrDeviceNotFound = errors.New("robotgateway: device not found")
+	// ErrDeviceConflict 表示 robot_id 或证书指纹已被占用。
 	ErrDeviceConflict = errors.New("robotgateway: device already exists")
 )
 
+// DeviceStatus 表示网关注册设备的生命周期状态。
 type DeviceStatus string
 
+// 设备登记状态：启用或停用。
 const (
 	DeviceActive   DeviceStatus = "active"
 	DeviceDisabled DeviceStatus = "disabled"
 )
 
+// Device 表示一台已注册机器人在网关侧的身份与证书绑定。
 type Device struct {
 	ID                     int64
 	RobotID                string
@@ -31,6 +37,7 @@ type Device struct {
 	UpdatedAt              time.Time
 }
 
+// NewDevice 校验字段并构造新注册设备。
 func NewDevice(id int64, robotID, tenantID, fingerprint, profile string, now time.Time) (Device, error) {
 	device := Device{
 		ID:                     id,
@@ -46,13 +53,14 @@ func NewDevice(id int64, robotID, tenantID, fingerprint, profile string, now tim
 		return Device{}, ErrInvalidDevice
 	}
 	for _, ch := range device.CertificateFingerprint {
-		if !(ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f') {
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 			return Device{}, ErrInvalidDevice
 		}
 	}
 	return device, nil
 }
 
+// Validate 校验设备字段与状态是否一致。
 func (d Device) Validate() error {
 	_, err := NewDevice(d.ID, d.RobotID, d.TenantID, d.CertificateFingerprint, d.Profile, d.CreatedAt)
 	if err != nil {
@@ -67,6 +75,7 @@ func (d Device) Validate() error {
 	return nil
 }
 
+// DeviceRepository 持久化设备身份、证书指纹与租户归属。
 type DeviceRepository interface {
 	Create(ctx context.Context, device Device) error
 	Get(ctx context.Context, robotID string) (Device, error)

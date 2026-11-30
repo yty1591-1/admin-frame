@@ -10,31 +10,42 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
+// ErrProvisionDenied 表示会话或设备状态不允许下发密钥。
 var ErrProvisionDenied = errors.New("robotgateway: key provisioning denied")
 
+// TunnelSessionContext 携带隧道认证后的设备标识，用于密钥下发。
 type TunnelSessionContext struct {
 	RobotID     string
 	Fingerprint string
 	TenantID    string
 }
+
+// ProvisionableKeySetProvider 扩展只读公钥查询，支持预置与吊销。
 type ProvisionableKeySetProvider interface {
 	domain.KeySetProvider
 	Put(set domain.KeySet) error
 	ActivateAfterProvision(ctx context.Context, robotID, version string) error
 	RevokeAll(ctx context.Context, robotID string) error
 }
+
+// KeySetProvisioner 向已认证隧道会话下发 auth.keys 并协调激活。
 type KeySetProvisioner struct {
 	devices  domain.DeviceRepository
 	keys     ProvisionableKeySetProvider
 	sessions *TunnelSessionRegistry
 }
 
+// NewKeySetProvisioner 构造密钥预置编排器。
 func NewKeySetProvisioner(devices domain.DeviceRepository, keys ProvisionableKeySetProvider, sessions *TunnelSessionRegistry) (*KeySetProvisioner, error) {
 	if devices == nil || keys == nil || sessions == nil {
 		return nil, errors.New("robotgateway: provisioning dependencies required")
 	}
 	return &KeySetProvisioner{devices: devices, keys: keys, sessions: sessions}, nil
 }
+
+// FrameForAuthenticatedSession 校验设备后生成 auth.keys 帧与版本号。
+//
+//nolint:gocritic // unnamedResult: 调用点按 (frame, version) 位置解构
 func (p *KeySetProvisioner) FrameForAuthenticatedSession(ctx context.Context, session TunnelSessionContext) (string, string, error) {
 	if session.RobotID == "" || session.Fingerprint == "" || session.TenantID == "" {
 		return "", "", ErrProvisionDenied
@@ -43,7 +54,7 @@ func (p *KeySetProvisioner) FrameForAuthenticatedSession(ctx context.Context, se
 	if err != nil {
 		return "", "", fmt.Errorf("%w: device lookup", ErrProvisionDenied)
 	}
-	if device.Status != domain.DeviceActive || device.CertificateFingerprint != strings.ToLower(session.Fingerprint) || device.TenantID != session.TenantID {
+	if device.Status != domain.DeviceActive || !strings.EqualFold(device.CertificateFingerprint, session.Fingerprint) || device.TenantID != session.TenantID {
 		return "", "", ErrProvisionDenied
 	}
 	set, err := p.keys.Current(session.RobotID)
@@ -66,6 +77,8 @@ func (p *KeySetProvisioner) FrameForAuthenticatedSession(ctx context.Context, se
 	}
 	return set.Version, string(frame), nil
 }
+
+// RevokeKeys 吊销设备全部公钥并断开隧道会话登记。
 func (p *KeySetProvisioner) RevokeKeys(ctx context.Context, robotID string) error {
 	if err := p.keys.RevokeAll(ctx, robotID); err != nil {
 		return err
@@ -74,6 +87,7 @@ func (p *KeySetProvisioner) RevokeKeys(ctx context.Context, robotID string) erro
 	return nil
 }
 
+// MarkProvisioned 标记隧道密钥就绪并激活对应公钥版本。
 func (p *KeySetProvisioner) MarkProvisioned(ctx context.Context, robotID, version string) error {
 	if err := p.sessions.KeysProvisioned(robotID, version); err != nil {
 		return err

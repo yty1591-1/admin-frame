@@ -1,3 +1,4 @@
+// Package domain 定义机器人网关的能力目录、资源映射与鉴权规则。
 package domain
 
 import (
@@ -7,13 +8,16 @@ import (
 )
 
 var (
+	// ErrUnknownScope 表示请求中包含未注册的能力标识。
 	ErrUnknownScope = errors.New("robotgateway: unknown scope")
-	ErrEmptyScope   = errors.New("robotgateway: empty scope set")
+	// ErrEmptyScope 表示未提供任何有效能力标识。
+	ErrEmptyScope = errors.New("robotgateway: empty scope set")
 )
 
-// Scope is a capability granted to a client for one robot.
+// Scope 表示授予客户端针对单台机器人的一项能力。
 type Scope string
 
+// 网关令牌能力标识，与能力目录文档一致。
 const (
 	ScopeStateRead       Scope = "state.read"
 	ScopeStateSubscribe  Scope = "state.subscribe"
@@ -113,8 +117,10 @@ func IntersectScopes(requested, authorized []string) ([]Scope, error) {
 	return result, nil
 }
 
+// EntryPoint 表示客户端请求网关时的接入路径类型。
 type EntryPoint string
 
+// 客户端接入入口：局域网直连或经设备隧道。
 const (
 	EntryPointLAN    EntryPoint = "lan"
 	EntryPointTunnel EntryPoint = "tunnel"

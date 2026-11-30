@@ -185,9 +185,9 @@ func (s *SweepService) purgeTrash(ctx context.Context, now time.Time, batch int)
 		// 用系统主体写审计：sweep 没有人类操作者。
 		system := Principal{Channel: "worker", OwnerID: "system", TenantID: object.TenantID, TraceID: "sweep"}
 		if eerr := s.audit.emit(ctx, audit.ActionFilePurge, system, object.FileID, map[string]string{
-			"file_id":  object.FileID,
-			"category": object.Category.String(),
-			"reason":   domain.PurgeReasonSweep.String(),
+			"file_id":    object.FileID,
+			"category":   object.Category.String(),
+			"reason":     domain.PurgeReasonSweep.String(),
 			"size_bytes": strconv.FormatInt(object.SizeBytes, 10),
 		}); eerr != nil {
 			// 审计失败不推进状态：否则「已删对象无审计」不可接受（AUD-03）。

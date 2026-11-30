@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/admin-frame/admin-frame/internal/filestore/config"
 	"github.com/admin-frame/admin-frame/internal/filestore/domain"
@@ -161,14 +160,11 @@ func (s *ObjectService) SoftDelete(ctx context.Context, p Principal, fileID stri
 		}
 	}
 
-	if err := s.audit.emit(ctx, audit.ActionFileDelete, principal, object.FileID, map[string]string{
+	return s.audit.emit(ctx, audit.ActionFileDelete, principal, object.FileID, map[string]string{
 		"file_id":  object.FileID,
 		"category": object.Category.String(),
 		"trash":    strconv.FormatBool(object.Status == domain.StatusDeleted),
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // Restore 从回收站恢复。
@@ -195,12 +191,9 @@ func (s *ObjectService) Restore(ctx context.Context, p Principal, fileID string)
 	if err := s.objects.Update(ctx, object); err != nil {
 		return translate(err)
 	}
-	if err := s.audit.emit(ctx, audit.ActionFileRestore, principal, object.FileID, map[string]string{
+	return s.audit.emit(ctx, audit.ActionFileRestore, principal, object.FileID, map[string]string{
 		"file_id": object.FileID,
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // loadOwned 读取对象并落实归属 + 可操作判定。
@@ -257,6 +250,3 @@ func maxInt(value, floor int) int {
 	}
 	return value
 }
-
-// nowUTC 是 ObjectService 内部使用的时钟读取。
-func (s *ObjectService) nowUTC() time.Time { return s.clock.Now().UTC() }

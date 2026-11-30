@@ -58,9 +58,11 @@ func (s *Store) SignPostPolicy(ctx context.Context, key string, opts storage.Pos
 	}
 
 	conditions := make([]any, 0, 4)
-	conditions = append(conditions, map[string]string{"bucket": s.bucket})
-	conditions = append(conditions, map[string]string{"key": key})
-	conditions = append(conditions, map[string]string{"Content-Type": ct})
+	conditions = append(conditions,
+		map[string]string{"bucket": s.bucket},
+		map[string]string{"key": key},
+		map[string]string{"Content-Type": ct},
+	)
 	if opts.MaxBytes > 0 {
 		minBytes := opts.MinBytes
 		if minBytes < 0 {

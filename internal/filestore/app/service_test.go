@@ -1,4 +1,4 @@
-﻿package app_test
+package app_test
 
 import (
 	"bytes"
@@ -80,6 +80,8 @@ func adminPrincipal(tenant, owner string) app.Principal {
 //
 // body 必须与扩展名匹配的魔数一起传（avatar/attachment 为通用二进制，
 // 用 attachment 类别 + 已登记扩展名（.pdf），并给出对应魔数样本。
+//
+//nolint:gocritic // unnamedResult: 调用点按 (fileID, ticketID) 位置解构
 func (f *fixture) uploadSingleFile(t *testing.T, svc *app.UploadService, p app.Principal, filename string, body []byte) (string, string) {
 	t.Helper()
 	ticket, err := svc.CreateTicket(context.Background(), p, app.CreateTicketRequest{
@@ -912,4 +914,3 @@ func TestPrincipalRequiresTenant(t *testing.T) {
 func pngBytes() []byte {
 	return append([]byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}, []byte("fake png body")...)
 }
-

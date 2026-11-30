@@ -1,3 +1,4 @@
+// Package persistence 是机器人网关的 MySQL 持久化实现。
 package persistence
 
 import (
@@ -7,8 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
 func isDuplicateEntry(err error) bool {
@@ -22,11 +24,12 @@ func isDuplicateEntry(err error) bool {
 	return strings.Contains(err.Error(), "Error 1062") || strings.Contains(err.Error(), "Duplicate entry")
 }
 
-// DeviceRepository persists gateway device identity and tenant ownership.
+// DeviceRepository 持久化网关注册设备与租户归属。
 type DeviceRepository struct {
 	db *sql.DB
 }
 
+// NewDeviceRepository 构造基于 MySQL 的设备仓储。
 func NewDeviceRepository(db *sql.DB) (*DeviceRepository, error) {
 	if db == nil {
 		return nil, errors.New("robotgateway: nil database")
@@ -34,6 +37,7 @@ func NewDeviceRepository(db *sql.DB) (*DeviceRepository, error) {
 	return &DeviceRepository{db: db}, nil
 }
 
+// Create 向数据库插入新登记设备。
 func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) error {
 	if err := device.Validate(); err != nil {
 		return err
@@ -51,15 +55,17 @@ func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) err
 	return nil
 }
 
+// Get 按 robot_id 查询设备。
 func (r *DeviceRepository) Get(ctx context.Context, robotID string) (domain.Device, error) {
 	return r.get(ctx, `WHERE robot_id = ?`, strings.TrimSpace(robotID))
 }
 
+// GetByCertificateFingerprint 按客户端证书指纹查询设备。
 func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fingerprint string) (domain.Device, error) {
 	return r.get(ctx, `WHERE certificate_fingerprint = ?`, strings.ToLower(strings.TrimSpace(fingerprint)))
 }
 
-func (r *DeviceRepository) get(ctx context.Context, where string, value string) (domain.Device, error) {
+func (r *DeviceRepository) get(ctx context.Context, where, value string) (domain.Device, error) {
 	var device domain.Device
 	var status string
 	err := r.db.QueryRowContext(ctx, `SELECT id, robot_id, tenant_id, certificate_fingerprint, profile, status, created_at, updated_at
@@ -78,6 +84,7 @@ func (r *DeviceRepository) get(ctx context.Context, where string, value string) 
 	return device, nil
 }
 
+// SetStatus 更新设备启用或停用状态。
 func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status domain.DeviceStatus, updatedAt time.Time) error {
 	if status != domain.DeviceActive && status != domain.DeviceDisabled {
 		return domain.ErrInvalidDevice
@@ -97,6 +104,7 @@ func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status
 	return nil
 }
 
+// List 按过滤条件分页查询设备列表及总数。
 func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter) ([]domain.Device, int, error) {
 	where := make([]string, 0, 3)
 	args := make([]any, 0, 3)
@@ -136,7 +144,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	devices := make([]domain.Device, 0, limit)
 	for rows.Next() {

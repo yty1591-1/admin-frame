@@ -13,8 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/admin-frame/admin-frame/pkg/db"
 	"github.com/go-sql-driver/mysql"
+
+	"github.com/admin-frame/admin-frame/pkg/db"
 )
 
 // execer / queryer 抽象 *sql.DB 与 *sql.Tx，便于仓储在事务内外复用

@@ -26,7 +26,7 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 	}
 
 	var hits []string
-	authMW := func(next http.Handler) http.Handler {
+	authMW := func(_ http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits = append(hits, r.Method+" "+r.URL.Path)
 			w.WriteHeader(http.StatusNoContent)
@@ -46,7 +46,7 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 	for _, c := range cases {
 		method, path, _ := splitMethodPath(c)
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
+		router.ServeHTTP(rec, httptest.NewRequest(method, path, http.NoBody))
 		if rec.Code != http.StatusNoContent {
 			t.Fatalf("%s 未挂载或鉴权中间件未生效: status=%d", c, rec.Code)
 		}
@@ -57,12 +57,13 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 
 	// 未声明的路径必须落空，防止悄悄多出接口。
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/devices/robot-1", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/devices/robot-1", http.NoBody))
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("未声明方法 %s 应被拒绝，实际 status=%d", http.MethodDelete, rec.Code)
 	}
 }
 
+//nolint:gocritic // unnamedResult: 测试辅助按 (method, path, ok) 位置解构
 func splitMethodPath(s string) (string, string, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] == ' ' {

@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/admin-frame/admin-frame/internal/filestore/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
@@ -164,7 +163,7 @@ func (b *TenantPurgeBoundary) log(msg string, args ...any) {
 // PlatformTenantID 是 A 端平台级文件的归属租户（与 notification 域同值）。
 const PlatformTenantID = "platform"
 
-// PurgeBoundary 是「纯删行」的兜底实现，供不具备对象存储的部署形态使用。
+// PurgeMetadataOnlyBoundary 是「纯删行」的兜底实现，供不具备对象存储的部署形态使用。
 //
 // 存在的理由：租户处置的运行前提不能包括「对象存储可用」。若桶不可用，
 // 租户处置会永远停在 file_object 边界，租户主行无法删除，反而留下更长
@@ -238,12 +237,4 @@ func (b *PurgeMetadataOnlyBoundary) Purge(ctx context.Context, tenantID string, 
 func (r SweepReport) String() string {
 	return fmt.Sprintf("tickets_expired=%d trash_purged=%d bytes_released=%d failed=%d",
 		r.TicketsExpired, r.TrashPurged, r.BytesReleased, r.Failed)
-}
-
-// ensureDuration 保证时长非零（配置缺失时的兜底）。
-func ensureDuration(value, fallback time.Duration) time.Duration {
-	if value <= 0 {
-		return fallback
-	}
-	return value
 }

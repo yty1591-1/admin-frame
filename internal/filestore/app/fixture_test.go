@@ -36,16 +36,16 @@ type fixture struct {
 func newFixture(t interface{ Helper() }) *fixture {
 	t.Helper()
 	cfg := config.Config{
-		Enabled:           true,
-		MaxFileBytes:      64 << 10,
-		PartSizeBytes:     5 << 20,
-		MultipartTTL:      time.Hour,
-		TicketTTL:         15 * time.Minute,
-		DownloadTTL:       5 * time.Minute,
+		Enabled:            true,
+		MaxFileBytes:       64 << 10,
+		PartSizeBytes:      5 << 20,
+		MultipartTTL:       time.Hour,
+		TicketTTL:          15 * time.Minute,
+		DownloadTTL:        5 * time.Minute,
 		TrashRetentionDays: ptr(30),
-		QuotaEnforced:     ptr(true),
-		AllowedCategories: []string{"avatar", "attachment", "contract", "receipt", "export"},
-		Sweep:             config.SweepConfig{BatchSize: 50, Interval: time.Minute},
+		QuotaEnforced:      ptr(true),
+		AllowedCategories:  []string{"avatar", "attachment", "contract", "receipt", "export"},
+		Sweep:              config.SweepConfig{BatchSize: 50, Interval: time.Minute},
 	}
 	singlePut := int64(4 << 10)
 	cfg.SinglePutMaxBytes = &singlePut
@@ -85,10 +85,10 @@ func (m *recordingMetrics) UploadBytes(_ string, bytes int64) {
 	defer m.mu.Unlock()
 	m.bytes += bytes
 }
-func (m *recordingMetrics) Presign(string, string)            {}
-func (m *recordingMetrics) Multipart(string, string)          {}
-func (m *recordingMetrics) Download(string)                   {}
-func (m *recordingMetrics) QuotaRejected()                   { m.mu.Lock(); m.quota++; m.mu.Unlock() }
+func (m *recordingMetrics) Presign(string, string)   {}
+func (m *recordingMetrics) Multipart(string, string) {}
+func (m *recordingMetrics) Download(string)          {}
+func (m *recordingMetrics) QuotaRejected()           { m.mu.Lock(); m.quota++; m.mu.Unlock() }
 func (m *recordingMetrics) uploadHits() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -197,7 +197,7 @@ type fakeQuota struct {
 }
 
 // Limit 实现 domain.QuotaPort。
-func (q *fakeQuota) Limit(_ context.Context, _ string, _ string) int64 {
+func (q *fakeQuota) Limit(_ context.Context, _, _ string) int64 {
 	q.calls++
 	return q.limit
 }

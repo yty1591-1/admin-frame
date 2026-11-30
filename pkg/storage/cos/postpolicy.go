@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strconv"
@@ -59,9 +60,11 @@ func (s *Store) SignPostPolicy(ctx context.Context, key string, opts storage.Pos
 	}
 
 	conditions := make([]any, 0, 4)
-	conditions = append(conditions, map[string]string{"bucket": s.bucket})
-	conditions = append(conditions, map[string]string{"key": key})
-	conditions = append(conditions, map[string]string{"Content-Type": ct})
+	conditions = append(conditions,
+		map[string]string{"bucket": s.bucket},
+		map[string]string{"key": key},
+		map[string]string{"Content-Type": ct},
+	)
 	if opts.MaxBytes > 0 {
 		minBytes := opts.MinBytes
 		if minBytes < 0 {
@@ -177,6 +180,9 @@ func (s *Store) ListParts(ctx context.Context, key, uploadID string) ([]storage.
 			return nil, mapErr(err)
 		}
 		for _, p := range out.Parts {
+			if p.PartNumber < 1 || p.PartNumber > math.MaxInt32 {
+				return nil, fmt.Errorf("cos: invalid part number %d", p.PartNumber)
+			}
 			parts = append(parts, storage.UploadedPart{
 				PartNumber: int32(p.PartNumber),
 				Size:       p.Size,

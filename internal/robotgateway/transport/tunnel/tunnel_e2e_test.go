@@ -92,6 +92,7 @@ func newLeaf(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey, cn str
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
+//nolint:gocritic // unnamedResult: 调用点按 (cert, der) 位置解构
 func newClientLeaf(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey, cn string) (tls.Certificate, []byte) {
 	t.Helper()
 	cert := newLeaf(t, ca, caKey, cn, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, nil)
@@ -143,11 +144,10 @@ func (f *fakeDevices) GetByCertificateFingerprint(_ context.Context, fp string) 
 
 // fakeKeys 记录下发与激活，便于断言 auth.keys / ack 语义。
 type fakeKeys struct {
-	mu       sync.Mutex
-	sets     map[string]domain.KeySet
-	active   map[string]string
-	revoked  bool
-	versions map[string][]domain.KeySetVersion
+	mu      sync.Mutex
+	sets    map[string]domain.KeySet
+	active  map[string]string
+	revoked bool
 }
 
 func newFakeKeys() *fakeKeys {
@@ -185,7 +185,7 @@ func (f *fakeKeys) RevokeAll(context.Context, string) error {
 	return nil
 }
 
-func (f *fakeKeys) Versions(_ context.Context, robotID string) ([]domain.KeySetVersion, error) {
+func (f *fakeKeys) Versions(_ context.Context, _ string) ([]domain.KeySetVersion, error) {
 	return nil, nil
 }
 

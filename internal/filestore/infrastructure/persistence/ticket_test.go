@@ -29,8 +29,10 @@ type ticketFakeState struct {
 func (c ticketFakeConn) Prepare(string) (driver.Stmt, error) {
 	return nil, errors.New("prepare unsupported")
 }
-func (c ticketFakeConn) Close() error              { return nil }
-func (c ticketFakeConn) Begin() (driver.Tx, error) { return nil, errors.New("transactions unsupported") }
+func (c ticketFakeConn) Close() error { return nil }
+func (c ticketFakeConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("transactions unsupported")
+}
 func (c ticketFakeConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()

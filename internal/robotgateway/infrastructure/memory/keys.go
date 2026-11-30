@@ -9,8 +9,10 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
+// ErrKeySetNotFound 表示指定机器人无可用公钥集合。
 var ErrKeySetNotFound = errors.New("robotgateway: key set not found")
 
+// KeySetRepository 在内存中维护公钥版本与激活状态。
 type KeySetRepository struct {
 	mu     sync.RWMutex
 	sets   map[string]map[string]domain.KeySet
@@ -18,6 +20,7 @@ type KeySetRepository struct {
 	active map[string]string
 }
 
+// NewKeySetRepository 构造内存版公钥仓储。
 func NewKeySetRepository() *KeySetRepository {
 	return &KeySetRepository{
 		sets:   make(map[string]map[string]domain.KeySet),
@@ -25,6 +28,8 @@ func NewKeySetRepository() *KeySetRepository {
 		active: make(map[string]string),
 	}
 }
+
+// Put 预置或更新指定版本的公钥集合。
 func (r *KeySetRepository) Put(set domain.KeySet) error {
 	if _, err := domain.NewKeySet(set.RobotID, set.Version, set.JWKS, set.UpdatedAt); err != nil {
 		return err
@@ -51,6 +56,8 @@ func (r *KeySetRepository) Put(set domain.KeySet) error {
 	}
 	return nil
 }
+
+// Current 返回机器人当前激活版本的公钥集合。
 func (r *KeySetRepository) Current(robotID string) (domain.KeySet, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -61,6 +68,8 @@ func (r *KeySetRepository) Current(robotID string) (domain.KeySet, error) {
 	}
 	return set, nil
 }
+
+// ActivateAfterProvision 将指定版本设为 active 并退役其它版本。
 func (r *KeySetRepository) ActivateAfterProvision(ctx context.Context, robotID, version string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -85,6 +94,8 @@ func (r *KeySetRepository) ActivateAfterProvision(ctx context.Context, robotID, 
 	r.active[robotID] = version
 	return nil
 }
+
+// RevokeAll 吊销该机器人的全部公钥版本。
 func (r *KeySetRepository) RevokeAll(ctx context.Context, robotID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -97,6 +108,7 @@ func (r *KeySetRepository) RevokeAll(ctx context.Context, robotID string) error 
 	return nil
 }
 
+// Versions 返回该设备的全部公钥版本（按创建时间倒序）。
 func (r *KeySetRepository) Versions(ctx context.Context, robotID string) ([]domain.KeySetVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

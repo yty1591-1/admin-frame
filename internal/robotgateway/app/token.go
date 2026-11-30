@@ -17,11 +17,15 @@ import (
 )
 
 var (
+	// ErrInvalidTokenRequest 表示签发请求字段不完整或格式非法。
 	ErrInvalidTokenRequest = errors.New("robotgateway: invalid token request")
-	ErrTokenTTLTooLong     = errors.New("robotgateway: token ttl exceeds policy")
-	ErrDeviceUnavailable   = errors.New("robotgateway: device unavailable")
+	// ErrTokenTTLTooLong 表示请求有效期超出策略上限。
+	ErrTokenTTLTooLong = errors.New("robotgateway: token ttl exceeds policy")
+	// ErrDeviceUnavailable 表示目标设备不存在或已停用。
+	ErrDeviceUnavailable = errors.New("robotgateway: device unavailable")
 )
 
+// IDGenerator 生成分布式唯一字符串 ID。
 type IDGenerator interface {
 	NextString() (string, error)
 }
@@ -42,14 +46,17 @@ func nextInt64ID(ids IDGenerator) (int64, error) {
 	return value, nil
 }
 
+// TokenSigner 签发机器人访问 JWT。
 type TokenSigner interface {
 	Sign(claims jwt.Claims) (string, error)
 }
 
+// DevicePermissionProvider 查询用户对目标机器人的已授权能力。
 type DevicePermissionProvider interface {
 	AuthorizedScopes(ctx context.Context, subject, tenantID, robotID string) ([]string, error)
 }
 
+// TokenIssueRequest 描述一次令牌签发请求。
 type TokenIssueRequest struct {
 	Subject  string
 	TenantID string
@@ -59,6 +66,7 @@ type TokenIssueRequest struct {
 	TTL      time.Duration
 }
 
+// IssuedToken 是签发成功的令牌视图。
 type IssuedToken struct {
 	Value     string
 	JTI       string
@@ -66,6 +74,7 @@ type IssuedToken struct {
 	ExpiresAt time.Time
 }
 
+// TokenService 校验设备与权限后签发机器人访问令牌。
 type TokenService struct {
 	devices     domain.DeviceRepository
 	permissions DevicePermissionProvider
@@ -76,6 +85,7 @@ type TokenService struct {
 	now         func() time.Time
 }
 
+// NewTokenService 构造令牌签发应用服务。
 func NewTokenService(devices domain.DeviceRepository, permissions DevicePermissionProvider, signer TokenSigner, ids IDGenerator, issuer string, maxTTL time.Duration) (*TokenService, error) {
 	if devices == nil || permissions == nil || signer == nil || ids == nil || strings.TrimSpace(issuer) == "" || maxTTL <= 0 {
 		return nil, errors.New("robotgateway: token service dependencies and positive max ttl are required")
@@ -83,6 +93,7 @@ func NewTokenService(devices domain.DeviceRepository, permissions DevicePermissi
 	return &TokenService{devices: devices, permissions: permissions, signer: signer, ids: ids, issuer: strings.TrimSpace(issuer), maxTTL: maxTTL, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
+// Issue 校验租户与能力后签发 scoped JWT。
 func (s *TokenService) Issue(ctx context.Context, req TokenIssueRequest) (IssuedToken, error) {
 	req.Subject = strings.TrimSpace(req.Subject)
 	req.TenantID = strings.TrimSpace(req.TenantID)
@@ -146,13 +157,13 @@ func validJKT(value string) bool {
 	return err == nil && base64.RawURLEncoding.EncodeToString(decoded) == value
 }
 
-// CertificateFingerprint returns the lowercase SHA-256 hex fingerprint of DER.
+// CertificateFingerprint 返回证书 DER 的 SHA-256 小写十六进制指纹。
 func CertificateFingerprint(der []byte) string {
 	sum := sha256.Sum256(der)
 	return hex.EncodeToString(sum[:])
 }
 
-// NewProofNonce creates a cryptographically random challenge nonce.
+// NewProofNonce 生成用于 DPoP 证明的随机挑战串。
 func NewProofNonce() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {

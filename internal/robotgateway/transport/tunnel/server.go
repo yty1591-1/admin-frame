@@ -1,9 +1,11 @@
+// Package tunnel 实现机器人设备 mTLS 隧道协议与会话握手。
 package tunnel
 
 import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +19,7 @@ import (
 
 const maxTunnelFrameBytes = 1 << 20
 
+// Server 接受设备隧道连接并完成登录与密钥预置握手。
 type Server struct {
 	tlsConfig    *tls.Config
 	auth         *app.TunnelAuthenticator
@@ -26,6 +29,7 @@ type Server struct {
 	writeTimeout time.Duration
 }
 
+// Options 构造隧道 Server 的 TLS 与业务依赖。
 type Options struct {
 	TLSConfig     *tls.Config
 	Authenticator *app.TunnelAuthenticator
@@ -35,8 +39,9 @@ type Options struct {
 	WriteTimeout  time.Duration
 }
 
+// NewServer 校验 mTLS 配置并构造隧道 Server。
 func NewServer(opts Options) (*Server, error) {
-	if opts.TLSConfig == nil || opts.TLSConfig.ClientAuth != tls.RequireAndVerifyClientCert || opts.TLSConfig.ClientCAs == nil || len(opts.TLSConfig.ClientCAs.Subjects()) == 0 || opts.Authenticator == nil || opts.Provisioner == nil || opts.Sessions == nil {
+	if opts.TLSConfig == nil || opts.TLSConfig.ClientAuth != tls.RequireAndVerifyClientCert || !certPoolNonEmpty(opts.TLSConfig.ClientCAs) || opts.Authenticator == nil || opts.Provisioner == nil || opts.Sessions == nil {
 		return nil, errors.New("robotgateway tunnel requires verified mutual TLS and handlers")
 	}
 	cfg := opts.TLSConfig.Clone()
@@ -200,4 +205,11 @@ func (s *Server) writeRawJSON(conn net.Conn, value string) error {
 	_ = conn.SetWriteDeadline(time.Now().Add(s.writeTimeout))
 	_, err := io.WriteString(conn, value+"\n")
 	return err
+}
+
+// certPoolNonEmpty 探测自定义 CA 池是否非空。
+//
+//nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
+func certPoolNonEmpty(pool *x509.CertPool) bool {
+	return pool != nil && len(pool.Subjects()) > 0
 }

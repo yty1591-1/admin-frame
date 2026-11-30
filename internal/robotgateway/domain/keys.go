@@ -8,8 +8,10 @@ import (
 	"time"
 )
 
+// ErrInvalidJWKS 表示公钥 JWKS 格式或内容不合法。
 var ErrInvalidJWKS = errors.New("robotgateway: invalid public JWKS")
 
+// KeySet 表示某台机器人某一版本的验签公钥集合。
 type KeySet struct {
 	ID        int64
 	RobotID   string
@@ -21,6 +23,7 @@ type jwksDocument struct {
 	Keys []map[string]json.RawMessage `json:"keys"`
 }
 
+// NewKeySet 校验 JWKS 并构造公钥集合。
 func NewKeySet(robotID, version, jwks string, now time.Time) (KeySet, error) {
 	set := KeySet{RobotID: strings.TrimSpace(robotID), Version: strings.TrimSpace(version), JWKS: strings.TrimSpace(jwks), UpdatedAt: now.UTC()}
 	if set.RobotID == "" || set.Version == "" || set.JWKS == "" || set.UpdatedAt.IsZero() {
@@ -56,9 +59,12 @@ func NewKeySet(robotID, version, jwks string, now time.Time) (KeySet, error) {
 	return set, nil
 }
 
+// KeySetProvider 按机器人查询当前生效的验签公钥。
 type KeySetProvider interface {
 	Current(robotID string) (KeySet, error)
 }
+
+// KeySetRepository 读写公钥集合及其激活版本。
 type KeySetRepository interface {
 	Put(KeySet) error
 	Current(robotID string) (KeySet, error)

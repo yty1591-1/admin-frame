@@ -14,7 +14,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
-type fakeDriver struct{ state *fakeState }
+type fakeDriver struct{}
 type fakeConn struct{ state *fakeState }
 type fakeState struct {
 	mu        sync.Mutex

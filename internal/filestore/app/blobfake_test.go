@@ -114,9 +114,9 @@ func (f *fakeBlob) SignPostPolicy(_ context.Context, req domain.PostPolicyReques
 	return domain.PostPolicyForm{
 		URL: "https://bucket.example.com",
 		Fields: map[string]string{
-			"key":          req.Key,
-			"Content-Type": req.ContentType,
-			"policy":       "fake-policy",
+			"key":             req.Key,
+			"Content-Type":    req.ContentType,
+			"policy":          "fake-policy",
 			"x-amz-signature": "fake-signature",
 			// 把 content-length-range 记进字段，便于断言 min/max 被正确传入。
 			"x-fake-min-bytes": fmt.Sprintf("%d", req.MinBytes),

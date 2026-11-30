@@ -54,7 +54,7 @@ func (s *Store) Capabilities() Capabilities {
 }
 
 // Stat 实现 domain.BlobStore。
-func (s *Store) Stat(ctx context.Context, bucket, key string) (domain.BlobInfo, error) {
+func (s *Store) Stat(ctx context.Context, _, key string) (domain.BlobInfo, error) {
 	info, err := s.store.Stat(ctx, key)
 	if err != nil {
 		return domain.BlobInfo{}, translate(err)
@@ -68,7 +68,7 @@ func (s *Store) Stat(ctx context.Context, bucket, key string) (domain.BlobInfo, 
 // 而魔数校验只需 8 字节，Get 后的流会被立即关闭，代价可接受。读取失败
 // 单独归为 ErrObjectMissing——魔数校验失败与「对象还没上传」是两种
 // 不同的业务处置（前者 rejected，后者 40900 可重试）。
-func (s *Store) OpenHead(ctx context.Context, bucket, key string, n int) ([]byte, error) {
+func (s *Store) OpenHead(ctx context.Context, _, key string, n int) ([]byte, error) {
 	if n <= 0 {
 		return nil, nil
 	}
@@ -92,7 +92,7 @@ func (s *Store) OpenHead(ctx context.Context, bucket, key string, n int) ([]byte
 }
 
 // Open 实现 domain.BlobStore：打开对象全文流（complete 阶段算摘要用）。
-func (s *Store) Open(ctx context.Context, bucket, key string) (io.ReadCloser, domain.BlobInfo, error) {
+func (s *Store) Open(ctx context.Context, _, key string) (io.ReadCloser, domain.BlobInfo, error) {
 	reader, info, err := s.store.Get(ctx, key)
 	if err != nil {
 		return nil, domain.BlobInfo{}, translate(err)
@@ -104,7 +104,7 @@ func (s *Store) Open(ctx context.Context, bucket, key string) (io.ReadCloser, do
 //
 // sweep 与租户处置会重复删除同一键（重跑幂等），把「不存在」当失败会
 // 让重跑永远无法收敛。
-func (s *Store) Delete(ctx context.Context, bucket, key string) error {
+func (s *Store) Delete(ctx context.Context, _, key string) error {
 	err := s.store.Delete(ctx, key)
 	if err == nil || errors.Is(err, storagepkg.ErrNotFound) {
 		return nil
@@ -113,7 +113,7 @@ func (s *Store) Delete(ctx context.Context, bucket, key string) error {
 }
 
 // PresignGet 实现 domain.BlobStore。
-func (s *Store) PresignGet(ctx context.Context, bucket, key string, ttl time.Duration) (string, time.Time, error) {
+func (s *Store) PresignGet(ctx context.Context, _, key string, ttl time.Duration) (string, time.Time, error) {
 	presigner, ok := storagepkg.AsPresigner(s.store)
 	if !ok {
 		return "", time.Time{}, fmt.Errorf("%w: driver does not support presigned download", domain.ErrStorageUnavailable)
@@ -149,7 +149,7 @@ func (s *Store) SignPostPolicy(ctx context.Context, req domain.PostPolicyRequest
 }
 
 // CreateMultipart 实现 domain.BlobStore。
-func (s *Store) CreateMultipart(ctx context.Context, bucket, key, contentType string) (string, error) {
+func (s *Store) CreateMultipart(ctx context.Context, _, key, contentType string) (string, error) {
 	uploader, ok := storagepkg.AsMultipart(s.store)
 	if !ok {
 		return "", fmt.Errorf("%w: driver does not support multipart upload", domain.ErrStorageUnavailable)
@@ -162,7 +162,7 @@ func (s *Store) CreateMultipart(ctx context.Context, bucket, key, contentType st
 }
 
 // PresignUploadPart 实现 domain.BlobStore。
-func (s *Store) PresignUploadPart(ctx context.Context, bucket, key, uploadID string, partNumber int32, ttl time.Duration) (string, error) {
+func (s *Store) PresignUploadPart(ctx context.Context, _, key, uploadID string, partNumber int32, ttl time.Duration) (string, error) {
 	presigner, ok := storagepkg.AsPartPresigner(s.store)
 	if !ok {
 		return "", fmt.Errorf("%w: driver does not support presigned part upload", domain.ErrStorageUnavailable)
@@ -175,7 +175,7 @@ func (s *Store) PresignUploadPart(ctx context.Context, bucket, key, uploadID str
 }
 
 // ListParts 实现 domain.BlobStore。
-func (s *Store) ListParts(ctx context.Context, bucket, key, uploadID string) ([]domain.UploadedPart, error) {
+func (s *Store) ListParts(ctx context.Context, _, key, uploadID string) ([]domain.UploadedPart, error) {
 	lister, ok := storagepkg.AsPartLister(s.store)
 	if !ok {
 		return nil, fmt.Errorf("%w: driver does not support listing parts", domain.ErrStorageUnavailable)
@@ -192,7 +192,7 @@ func (s *Store) ListParts(ctx context.Context, bucket, key, uploadID string) ([]
 }
 
 // CompleteMultipart 实现 domain.BlobStore。
-func (s *Store) CompleteMultipart(ctx context.Context, bucket, key, uploadID string, parts []domain.CompletedPart) (domain.BlobInfo, error) {
+func (s *Store) CompleteMultipart(ctx context.Context, _, key, uploadID string, parts []domain.CompletedPart) (domain.BlobInfo, error) {
 	uploader, ok := storagepkg.AsMultipart(s.store)
 	if !ok {
 		return domain.BlobInfo{}, fmt.Errorf("%w: driver does not support multipart upload", domain.ErrStorageUnavailable)
@@ -209,7 +209,7 @@ func (s *Store) CompleteMultipart(ctx context.Context, bucket, key, uploadID str
 }
 
 // AbortMultipart 实现 domain.BlobStore：幂等。
-func (s *Store) AbortMultipart(ctx context.Context, bucket, key, uploadID string) error {
+func (s *Store) AbortMultipart(ctx context.Context, _, key, uploadID string) error {
 	uploader, ok := storagepkg.AsMultipart(s.store)
 	if !ok {
 		return fmt.Errorf("%w: driver does not support multipart upload", domain.ErrStorageUnavailable)

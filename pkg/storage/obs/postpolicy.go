@@ -2,6 +2,8 @@ package obs
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -160,6 +162,9 @@ func (s *Store) ListParts(ctx context.Context, key, uploadID string) ([]storage.
 			return nil, mapErr(err)
 		}
 		for _, p := range out.Parts {
+			if p.PartNumber < 1 || p.PartNumber > math.MaxInt32 {
+				return nil, fmt.Errorf("obs: invalid part number %d", p.PartNumber)
+			}
 			parts = append(parts, storage.UploadedPart{
 				PartNumber: int32(p.PartNumber),
 				Size:       p.Size,

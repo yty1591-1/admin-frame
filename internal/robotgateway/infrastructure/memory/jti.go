@@ -6,15 +6,19 @@ import (
 	"time"
 )
 
+// JTIStore 在进程内记录已消费的 JWT ID，用于防重放。
 type JTIStore struct {
 	mu   sync.Mutex
 	used map[string]time.Time
 	now  func() time.Time
 }
 
+// NewJTIStore 构造内存版 JTI 存储。
 func NewJTIStore() *JTIStore {
 	return &JTIStore{used: make(map[string]time.Time), now: func() time.Time { return time.Now().UTC() }}
 }
+
+// Consume 尝试登记 jti；已存在且未过期则返回 false。
 func (s *JTIStore) Consume(ctx context.Context, robotID, jti string, expiresAt time.Time) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err

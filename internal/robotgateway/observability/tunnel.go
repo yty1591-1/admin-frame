@@ -2,9 +2,10 @@
 package observability
 
 import (
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	"github.com/admin-frame/admin-frame/pkg/metrics"
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 // TunnelMetrics 隧道进程的运行态指标。

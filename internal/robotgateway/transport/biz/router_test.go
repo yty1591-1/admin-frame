@@ -38,11 +38,11 @@ func TestRegisterProtectsTokenIssueRoute(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	called := false
-	Register(mux, h, func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })
+	Register(mux, h, func(_ http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { called = true; w.WriteHeader(http.StatusNoContent) })
 	})
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/biz/v1/robots/token", nil))
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/biz/v1/robots/token", http.NoBody))
 	if w.Code != http.StatusNoContent || !called {
 		t.Fatalf("status=%d authenticated=%v", w.Code, called)
 	}

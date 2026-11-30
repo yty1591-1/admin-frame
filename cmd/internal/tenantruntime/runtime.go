@@ -13,8 +13,8 @@ import (
 
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/runtimebind"
-	iamapp "github.com/admin-frame/admin-frame/internal/iam/app"
 	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
+	iamapp "github.com/admin-frame/admin-frame/internal/iam/app"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"

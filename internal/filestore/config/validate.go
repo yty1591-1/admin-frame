@@ -18,18 +18,18 @@ import (
 //     abort_incomplete_multipart_days 的常见下限对齐，再长会积累无用分片；
 //   - 回收站 365d 上限：超过一年「删了还能恢复」对合规删除（D-05）不可接受。
 const (
-	TicketTTLMin     = time.Minute
-	TicketTTLMax     = time.Hour
-	DownloadTTLMin   = time.Minute
-	DownloadTTLMax   = time.Hour
-	MultipartTTLMin  = time.Hour
-	MultipartTTLMax  = 7 * 24 * time.Hour
-	SweepIntervalMin = time.Minute
-	SweepIntervalMax = 24 * time.Hour
-	SweepBatchMin    = 1
-	SweepBatchMax    = 1000
-	TrashDaysMin     = 0
-	TrashDaysMax     = 365
+	TicketTTLFloor     = time.Minute
+	TicketTTLCeil      = time.Hour
+	DownloadTTLFloor   = time.Minute
+	DownloadTTLCeil    = time.Hour
+	MultipartTTLFloor  = time.Hour
+	MultipartTTLCeil   = 7 * 24 * time.Hour
+	SweepIntervalFloor = time.Minute
+	SweepIntervalCeil  = 24 * time.Hour
+	SweepBatchMin      = 1
+	SweepBatchMax      = 1000
+	TrashDaysMin       = 0
+	TrashDaysMax       = 365
 	// MaxCategoryLength 类别枚举的长度上限；类别是内部标识，不是自由文本。
 	MaxCategoryLength = 32
 )
@@ -81,17 +81,17 @@ func (c Config) Validate(env string, storageMaxObjectBytes int64) error {
 	}
 
 	// TTL：只校验非零值，零值由 ApplyDefaults 填默认。
-	if v := c.TicketTTL; v != 0 && (v < TicketTTLMin || v > TicketTTLMax) {
+	if v := c.TicketTTL; v != 0 && (v < TicketTTLFloor || v > TicketTTLCeil) {
 		errs = append(errs, fmt.Errorf(
-			"filestore.ticket_ttl must be in [%s, %s]", TicketTTLMin, TicketTTLMax))
+			"filestore.ticket_ttl must be in [%s, %s]", TicketTTLFloor, TicketTTLCeil))
 	}
-	if v := c.DownloadTTL; v != 0 && (v < DownloadTTLMin || v > DownloadTTLMax) {
+	if v := c.DownloadTTL; v != 0 && (v < DownloadTTLFloor || v > DownloadTTLCeil) {
 		errs = append(errs, fmt.Errorf(
-			"filestore.download_ttl must be in [%s, %s]", DownloadTTLMin, DownloadTTLMax))
+			"filestore.download_ttl must be in [%s, %s]", DownloadTTLFloor, DownloadTTLCeil))
 	}
-	if v := c.MultipartTTL; v != 0 && (v < MultipartTTLMin || v > MultipartTTLMax) {
+	if v := c.MultipartTTL; v != 0 && (v < MultipartTTLFloor || v > MultipartTTLCeil) {
 		errs = append(errs, fmt.Errorf(
-			"filestore.multipart_ttl must be in [%s, %s]", MultipartTTLMin, MultipartTTLMax))
+			"filestore.multipart_ttl must be in [%s, %s]", MultipartTTLFloor, MultipartTTLCeil))
 	}
 
 	// 回收站。
@@ -107,9 +107,9 @@ func (c Config) Validate(env string, storageMaxObjectBytes int64) error {
 		errs = append(errs, fmt.Errorf(
 			"filestore.sweep.batch_size must be in [%d, %d]", SweepBatchMin, SweepBatchMax))
 	}
-	if v := c.Sweep.Interval; v != 0 && (v < SweepIntervalMin || v > SweepIntervalMax) {
+	if v := c.Sweep.Interval; v != 0 && (v < SweepIntervalFloor || v > SweepIntervalCeil) {
 		errs = append(errs, fmt.Errorf(
-			"filestore.sweep.interval must be in [%s, %s]", SweepIntervalMin, SweepIntervalMax))
+			"filestore.sweep.interval must be in [%s, %s]", SweepIntervalFloor, SweepIntervalCeil))
 	}
 
 	// 类别白名单。

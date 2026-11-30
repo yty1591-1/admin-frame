@@ -28,6 +28,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
 )
 
+// Options 控制机器人网关运行时的仓储、签名与隧道装配。
 type Options struct {
 	Issuer             string
 	KID                string
@@ -44,6 +45,7 @@ type Options struct {
 // Signer 是 token 签名器别名，便于 cmd 层在不引入 app 包的前提下声明类型。
 type Signer = app.TokenSigner
 
+// Runtime 是装配完成的机器人网关运行时依赖集合。
 type Runtime struct {
 	Devices domain.DeviceRepository
 	Keys    app.ProvisionableKeySetProvider
@@ -128,33 +130,34 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 
 	devices := opts.DeviceRepository
 	keys := opts.KeySetRepository
-	if devices == nil || keys == nil {
-		if deps.Database != nil {
-			sqlDB := deps.Database.SQL()
-			if devices == nil {
-				repository, err := persistence.NewDeviceRepository(sqlDB)
-				if err != nil {
-					return nil, err
-				}
-				devices = repository
+	switch {
+	case devices != nil && keys != nil:
+		// 调用方已注入仓储，跳过默认装配。
+	case deps.Database != nil:
+		sqlDB := deps.Database.SQL()
+		if devices == nil {
+			repository, err := persistence.NewDeviceRepository(sqlDB)
+			if err != nil {
+				return nil, err
 			}
-			if keys == nil {
-				repository, err := persistence.NewKeySetRepository(sqlDB, deps.IDs)
-				if err != nil {
-					return nil, err
-				}
-				keys = repository
-			}
-		} else if devEnv(deps.Config.Env, deps.Config.DB.Driver) {
-			if devices == nil {
-				devices = memory.NewDeviceRepository()
-			}
-			if keys == nil {
-				keys = memory.NewKeySetRepository()
-			}
-		} else {
-			return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
+			devices = repository
 		}
+		if keys == nil {
+			repository, err := persistence.NewKeySetRepository(sqlDB, deps.IDs)
+			if err != nil {
+				return nil, err
+			}
+			keys = repository
+		}
+	case devEnv(deps.Config.Env, deps.Config.DB.Driver):
+		if devices == nil {
+			devices = memory.NewDeviceRepository()
+		}
+		if keys == nil {
+			keys = memory.NewKeySetRepository()
+		}
+	default:
+		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
 
 	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
@@ -183,7 +186,7 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 // 三项依赖缺一不可：验证客户端证书的 CA、把证书身份映射到设备的认证器、
 // 以及在 auth.keys.ack 后才激活公钥的 provisioner。
 func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeySetProvider, opts TunnelOptions) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
-	if opts.ClientCA == nil || len(opts.ClientCA.Subjects()) == 0 {
+	if !certPoolNonEmpty(opts.ClientCA) {
 		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
 	}
 	if len(opts.ServerCertificate.Certificate) == 0 {
@@ -257,4 +260,11 @@ func devEnv(env, driver string) bool {
 		return true
 	}
 	return driver == "memory"
+}
+
+// certPoolNonEmpty 探测自定义 CA 池是否非空。
+//
+//nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
+func certPoolNonEmpty(pool *x509.CertPool) bool {
+	return pool != nil && len(pool.Subjects()) > 0
 }

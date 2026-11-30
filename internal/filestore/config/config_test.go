@@ -101,9 +101,13 @@ func TestValidateRejectsInvalidSizeRelations(t *testing.T) {
 		want   string
 	}{
 		{
-			name:   "single put exceeds global cap",
-			mutate: func(c *config.Config) { small := int64(1 << 20); c.SinglePutMaxBytes = &small; c.MaxFileBytes = 1 << 19 },
-			want:   "single_put_max_bytes",
+			name: "single put exceeds global cap",
+			mutate: func(c *config.Config) {
+				small := int64(1 << 20)
+				c.SinglePutMaxBytes = &small
+				c.MaxFileBytes = 1 << 19
+			},
+			want: "single_put_max_bytes",
 		},
 		{
 			name:   "global cap exceeds storage driver cap",

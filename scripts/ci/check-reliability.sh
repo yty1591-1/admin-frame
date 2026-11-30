@@ -11,7 +11,8 @@ FAIL=0
 echo "==> REL-01: forbid http.DefaultClient / http.Get / http.Post in business code"
 # 测试与生成代码除外。
 SEARCH_ROOTS=(cmd internal)
-EXCLUDE_GREP='_test\.go$'
+# grep -RIn 输出为 path:line:content，不能用 $ 锚定扩展名；用 path_test.go: 排除测试。
+EXCLUDE_GREP='_test\.go:'
 HITS="$(grep -RIn --include='*.go' -E 'http\.DefaultClient|http\.Get\(|http\.Post\(|http\.PostForm\(' "${SEARCH_ROOTS[@]}" 2>/dev/null \
   | grep -v -E "${EXCLUDE_GREP}" \
   | grep -v -E '^\s*//' \

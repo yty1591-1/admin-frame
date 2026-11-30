@@ -10,8 +10,10 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
+// ErrPermissionSnapshotUnavailable 表示无法读取 IAM 权限快照。
 var ErrPermissionSnapshotUnavailable = errors.New("robotgateway: permission snapshot unavailable")
 
+// IAMPermissionProvider 将 IAM 权限码映射为机器人 scope。
 type IAMPermissionProvider struct {
 	Snapshots iamdomain.SnapshotRepository
 }
@@ -36,6 +38,7 @@ var robotScopes = map[domain.Scope]iam.PermissionCode{
 	domain.ScopeHMIAlarm:        iam.PermissionCode("robot:hmi:alarm"),
 }
 
+// AuthorizedScopes 返回用户对指定机器人已授权的 scope 列表。
 func (p IAMPermissionProvider) AuthorizedScopes(ctx context.Context, subject, tenantID, robotID string) ([]string, error) {
 	if p.Snapshots == nil || subject == "" || tenantID == "" || robotID == "" {
 		return nil, ErrPermissionSnapshotUnavailable

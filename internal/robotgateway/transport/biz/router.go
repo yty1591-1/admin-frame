@@ -1,3 +1,4 @@
+// Package biz 注册机器人网关 B 端 HTTP 路由。
 package biz
 
 import (
@@ -7,6 +8,7 @@ import (
 	pkghttpx "github.com/admin-frame/admin-frame/pkg/httpx"
 )
 
+// Register 挂载令牌签发路由并套用鉴权与 no-store 中间件。
 func Register(mux *http.ServeMux, handler *rest.Handler, authMW func(http.Handler) http.Handler) {
 	if mux == nil || handler == nil {
 		return

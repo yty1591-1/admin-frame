@@ -1,3 +1,4 @@
+// Package memory 是机器人网关的进程内仓储，供单测与本地开发使用。
 package memory
 
 import (
@@ -10,17 +11,19 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
-// DeviceRepository is an in-memory repository for tests and local development.
+// DeviceRepository 在内存中维护设备登记与证书索引。
 type DeviceRepository struct {
 	mu      sync.RWMutex
 	byRobot map[string]domain.Device
 	byCert  map[string]string
 }
 
+// NewDeviceRepository 构造内存版设备仓储。
 func NewDeviceRepository() *DeviceRepository {
 	return &DeviceRepository{byRobot: make(map[string]domain.Device), byCert: make(map[string]string)}
 }
 
+// Create 登记新设备，证书指纹或 robot_id 冲突时返回 ErrDeviceConflict。
 func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -43,6 +46,7 @@ func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) err
 	return nil
 }
 
+// Get 按 robot_id 查询设备。
 func (r *DeviceRepository) Get(ctx context.Context, robotID string) (domain.Device, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Device{}, err
@@ -56,6 +60,7 @@ func (r *DeviceRepository) Get(ctx context.Context, robotID string) (domain.Devi
 	return device, nil
 }
 
+// GetByCertificateFingerprint 按客户端证书指纹查询设备。
 func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fingerprint string) (domain.Device, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Device{}, err
@@ -69,6 +74,7 @@ func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fing
 	return r.byRobot[robotID], nil
 }
 
+// SetStatus 更新设备启用或停用状态。
 func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status domain.DeviceStatus, updatedAt time.Time) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -89,6 +95,7 @@ func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status
 	return nil
 }
 
+// List 按过滤条件分页返回设备列表及总数。
 func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter) ([]domain.Device, int, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err

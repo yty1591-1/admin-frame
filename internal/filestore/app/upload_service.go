@@ -31,19 +31,19 @@ type UploadDependencies struct {
 
 // UploadService 处理票据签发、确认上传与放弃。
 type UploadService struct {
-	objects     domain.ObjectRepository
-	tickets     domain.TicketRepository
-	usage       domain.UsageRepository
-	blobs       domain.BlobStore
-	quota       domain.QuotaPort
-	clock       domain.Clock
-	audit       *auditEmitter
-	ids         IDGenerator
-	metrics     MetricsReporter
-	cfg         config.Config
-	bucket      string
-	service     string
-	newFileID   func(time.Time) (string, error)
+	objects   domain.ObjectRepository
+	tickets   domain.TicketRepository
+	usage     domain.UsageRepository
+	blobs     domain.BlobStore
+	quota     domain.QuotaPort
+	clock     domain.Clock
+	audit     *auditEmitter
+	ids       IDGenerator
+	metrics   MetricsReporter
+	cfg       config.Config
+	bucket    string
+	service   string
+	newFileID func(time.Time) (string, error)
 }
 
 // UploadOptions 是构造参数。
@@ -281,6 +281,8 @@ func (s *UploadService) CreateTicket(ctx context.Context, p Principal, req Creat
 }
 
 // validateRequest 校验类别、扩展名与声明大小，返回归一后的类别 / 文件名 / 扩展名。
+//
+//nolint:gocritic // unnamedResult: 三元组由调用点解构；命名返回会触发 sloppyReassign
 func (s *UploadService) validateRequest(req CreateTicketRequest) (domain.Category, string, string, error) {
 	category, err := domain.ParseCategory(req.Category)
 	if err != nil {
@@ -351,6 +353,8 @@ func (s *UploadService) signSingle(ctx context.Context, key, contentType string,
 }
 
 // signMultipart 创建分片会话并逐片签发直传 URL。
+//
+//nolint:gocritic // unnamedResult: 调用点按位置解构 uploadID/partCount/urls
 func (s *UploadService) signMultipart(ctx context.Context, key, contentType string, declared int64, expiresAt time.Time) (string, int, []string, error) {
 	uploadID, err := s.blobs.CreateMultipart(ctx, s.bucket, key, contentType)
 	if err != nil {
@@ -580,13 +584,10 @@ func (s *UploadService) Abort(ctx context.Context, p Principal, ticketID string)
 		reportMultipart(s.metrics, "aborted", ticket.Category.String())
 	}
 	s.releaseReservation(ctx, ticket.TenantID, ticket.DeclaredSize, now)
-	if err := s.audit.emit(ctx, audit.ActionFileUploadAborted, principal, ticket.FileID, map[string]string{
+	return s.audit.emit(ctx, audit.ActionFileUploadAborted, principal, ticket.FileID, map[string]string{
 		"mode":   ticket.Mode.String(),
 		"reason": "client_aborted",
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // verifyParts 校验客户端回传的分片与桶内实际分片一致（合并前硬校验）。

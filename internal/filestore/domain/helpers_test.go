@@ -45,17 +45,17 @@ func mustTicket(t *testing.T, now time.Time) domain.UploadTicket {
 func mustObject(t *testing.T, now time.Time) domain.FileObject {
 	t.Helper()
 	object, err := domain.NewFileObject(domain.FileObject{
-		ID:         2,
-		FileID:     "01J8ZK4M2QX3N7P5RS9TVW6YB9",
-		TenantID:   "t_01HQ",
-		OwnerID:    "u_1",
-		Bucket:     "default",
-		ObjectKey:  "avatar/t_01HQ/2026/11/01J8ZK4M2QX3N7P5RS9TVW6YB9.png",
-		Filename:   "头像.png",
-		SizeBytes:  1024,
-		SHA256:     validSHA256,
-		Category:   domain.CategoryAvatar,
-		RefCount:   1,
+		ID:        2,
+		FileID:    "01J8ZK4M2QX3N7P5RS9TVW6YB9",
+		TenantID:  "t_01HQ",
+		OwnerID:   "u_1",
+		Bucket:    "default",
+		ObjectKey: "avatar/t_01HQ/2026/11/01J8ZK4M2QX3N7P5RS9TVW6YB9.png",
+		Filename:  "头像.png",
+		SizeBytes: 1024,
+		SHA256:    validSHA256,
+		Category:  domain.CategoryAvatar,
+		RefCount:  1,
 	}, now)
 	if err != nil {
 		t.Fatalf("mustObject: %v", err)

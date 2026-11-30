@@ -17,8 +17,8 @@ func TestRegisterWiresPermissions(t *testing.T) {
 		})
 	}
 	perm := func(code string) func(http.Handler) http.Handler {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return func(_ http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				seen = append(seen, code)
 				w.WriteHeader(http.StatusNoContent)
 			})
@@ -41,7 +41,7 @@ func TestRegisterWiresPermissions(t *testing.T) {
 	}
 	for _, tc := range cases {
 		seen = nil
-		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req := httptest.NewRequest(tc.method, tc.path, http.NoBody)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		if rec.Code != http.StatusNoContent {

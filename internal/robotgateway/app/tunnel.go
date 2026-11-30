@@ -10,8 +10,10 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
+// ErrTunnelIdentity 表示客户端证书或 robot_id 与登记设备不匹配。
 var ErrTunnelIdentity = errors.New("robotgateway: tunnel identity rejected")
 
+// TunnelSession 表示 mTLS 隧道认证通过后的设备上下文。
 type TunnelSession struct {
 	RobotID     string
 	Fingerprint string
@@ -19,8 +21,10 @@ type TunnelSession struct {
 	Device      domain.Device
 }
 
+// TunnelAuthenticator 校验设备证书并绑定库存设备记录。
 type TunnelAuthenticator struct{ devices domain.DeviceRepository }
 
+// NewTunnelAuthenticator 构造隧道身份认证器。
 func NewTunnelAuthenticator(devices domain.DeviceRepository) (*TunnelAuthenticator, error) {
 	if devices == nil {
 		return nil, errors.New("robotgateway: device repository required")
@@ -28,8 +32,7 @@ func NewTunnelAuthenticator(devices domain.DeviceRepository) (*TunnelAuthenticat
 	return &TunnelAuthenticator{devices: devices}, nil
 }
 
-// AuthenticateCertificate requires a peer certificate verified by the TLS
-// listener, then binds its fingerprint and hello robot_id to device inventory.
+// AuthenticateCertificate 校验对端证书并将指纹与 hello 中的 robot_id 绑定设备。
 func (a *TunnelAuthenticator) AuthenticateCertificate(ctx context.Context, certificate *x509.Certificate, robotID string) (TunnelSession, error) {
 	if certificate == nil || len(certificate.Raw) == 0 || strings.TrimSpace(robotID) == "" {
 		return TunnelSession{}, ErrTunnelIdentity

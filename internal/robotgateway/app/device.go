@@ -1,3 +1,4 @@
+// Package app 实现机器人网关的应用服务（设备、隧道会话与密钥预置）。
 package app
 
 import (

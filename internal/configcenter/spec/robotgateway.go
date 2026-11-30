@@ -2,6 +2,7 @@ package spec
 
 import "github.com/admin-frame/admin-frame/internal/configcenter/domain"
 
+// NamespaceRobotGateway 是机器人网关配置命名空间。
 const NamespaceRobotGateway = "robotgateway"
 
 func robotGatewayKeySpecs() []domain.KeySpec {

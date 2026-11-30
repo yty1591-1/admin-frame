@@ -1,3 +1,4 @@
+// Package rest 提供机器人访问令牌签发的 HTTP 处理。
 package rest
 
 import (
@@ -21,13 +22,20 @@ import (
 
 const maxTokenRequestBytes = 16 << 10
 
+// TokenIssuer 签发机器人访问 JWT。
 type TokenIssuer interface {
 	Issue(context.Context, app.TokenIssueRequest) (app.IssuedToken, error)
 }
+
+// PermissionProvider 查询主体对目标机器人的已授权能力码。
 type PermissionProvider interface {
 	AuthorizedScopes(ctx context.Context, subject, tenantID, robotID string) ([]string, error)
 }
+
+// EventIDGenerator 生成审计事件 ID。
 type EventIDGenerator interface{ NextString() (string, error) }
+
+// Handler 处理 B/A 端机器人令牌签发请求。
 type Handler struct {
 	issuer      TokenIssuer
 	permissions PermissionProvider
@@ -36,6 +44,8 @@ type Handler struct {
 	service     string
 	now         func() time.Time
 }
+
+// HandlerOptions 构造令牌 Handler 的依赖。
 type HandlerOptions struct {
 	Issuer      TokenIssuer
 	Permissions PermissionProvider
@@ -45,6 +55,7 @@ type HandlerOptions struct {
 	Now         func() time.Time
 }
 
+// NewHandler 校验依赖并构造令牌 Handler。
 func NewHandler(o HandlerOptions) (*Handler, error) {
 	if o.Issuer == nil || o.Permissions == nil || o.Audit == nil || o.IDs == nil || strings.TrimSpace(o.Service) == "" {
 		return nil, errors.New("robotgateway token handler dependencies required")
@@ -69,6 +80,7 @@ type issueResponse struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 }
 
+// Issue 处理 POST 签发请求并完成权限校验与审计。
 func (h *Handler) Issue(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	p, ok := auth.FromContext(r.Context())

@@ -1,3 +1,4 @@
+// Package config 是机器人网关的运行时配置结构与启动期校验。
 package config
 
 import (
@@ -7,23 +8,27 @@ import (
 	"time"
 )
 
+// Config 聚合令牌签发、签名与 mTLS 隧道相关配置。
 type Config struct {
 	Token   TokenConfig   `yaml:"token"`
 	Signing SigningConfig `yaml:"signing"`
 	Tunnel  TunnelConfig  `yaml:"tunnel"`
 }
 
+// TokenConfig 定义访问令牌的发行方与最长有效期。
 type TokenConfig struct {
 	Issuer string        `yaml:"issuer"`
 	MaxTTL time.Duration `yaml:"max_ttl"`
 }
 
+// SigningConfig 定义 JWT 签名密钥版本与私钥来源。
 type SigningConfig struct {
 	KID           string `yaml:"kid"`
 	PrivateKeyRef string `yaml:"private_key_ref"`
 	PrivateKey    string `yaml:"private_key"`
 }
 
+// TunnelConfig 定义设备 mTLS 隧道监听的开关、地址与客户端 CA。
 type TunnelConfig struct {
 	// Enabled 显式声明是否启动 mTLS 隧道监听。
 	//
@@ -34,6 +39,7 @@ type TunnelConfig struct {
 	ClientCARef string `yaml:"client_ca_ref"`
 }
 
+// ApplyDefaults 为未显式配置的字段填充默认值。
 func (c *Config) ApplyDefaults() {
 	if c == nil {
 		return

@@ -12,10 +12,10 @@ import (
 
 // TicketRepository 是直传票据的内存仓储。
 type TicketRepository struct {
-	mu      sync.RWMutex
-	byID    map[int64]domain.UploadTicket
-	byTick  map[string]int64
-	nextID  int64
+	mu     sync.RWMutex
+	byID   map[int64]domain.UploadTicket
+	byTick map[string]int64
+	nextID int64
 }
 
 // NewTicketRepository 构造空仓储。

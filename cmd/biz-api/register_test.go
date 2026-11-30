@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
+	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	robotgatewayconfig "github.com/admin-frame/admin-frame/internal/robotgateway/config"
@@ -106,7 +107,7 @@ func TestRegisterRoutesDoesNotHostDeviceTunnel(t *testing.T) {
 		Tunnel: robotgatewayconfig.TunnelConfig{Enabled: true, ListenAddr: ":9443"},
 	}
 	// 不注入 CONFIG_API_URL / ROBOT_TUNNEL_TLS_*：若仍走旧装配路径会立刻失败。
-	if err := registerRoutes(deps, mux, nil, nil, "", cfg); err != nil {
+	if err := registerRoutes(deps, mux, nil, nil, "", cfg, filestoreconfig.Config{}); err != nil {
 		t.Fatalf("biz-api must not host device tunnel after RT-03: %v", err)
 	}
 }

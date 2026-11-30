@@ -18,9 +18,7 @@ import (
 const testFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type stubDevices struct {
-	devices    map[string]domain.Device
-	listTotal  int
-	statusCode error
+	devices map[string]domain.Device
 }
 
 func (s *stubDevices) Register(_ context.Context, in app.DeviceRegistration) (domain.Device, error) {
@@ -179,7 +177,7 @@ func TestRegisterDeviceDuplicateMapsToConflict(t *testing.T) {
 
 func TestGetDeviceNotFound(t *testing.T) {
 	handler, _, _, _ := newTestHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices/missing", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices/missing", http.NoBody)
 	req.SetPathValue("robot_id", "missing")
 	rec := httptest.NewRecorder()
 	handler.Get(rec, req)
@@ -279,7 +277,7 @@ func TestStageKeysEmitsAuditWithoutJWKSBody(t *testing.T) {
 
 func TestRevokeKeysEmitsAudit(t *testing.T) {
 	handler, _, keys, recorder := newTestHandler(t)
-	req := withPrincipal(httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/robot-1/keys", nil), auth.ChannelAdmin)
+	req := withPrincipal(httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/robot-1/keys", http.NoBody), auth.ChannelAdmin)
 	req.SetPathValue("robot_id", "robot-1")
 	rec := httptest.NewRecorder()
 	handler.RevokeKeys(rec, req)
@@ -297,7 +295,7 @@ func TestRevokeKeysEmitsAudit(t *testing.T) {
 
 func TestListRejectsInvalidLimit(t *testing.T) {
 	handler, _, _, _ := newTestHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices?limit=abc", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices?limit=abc", http.NoBody)
 	rec := httptest.NewRecorder()
 	handler.List(rec, req)
 
