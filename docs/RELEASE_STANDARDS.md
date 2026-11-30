@@ -5,7 +5,7 @@
 > **适用范围**：本仓库镜像构建、版本暴露、生产发布与回滚  
 > **关联**：架构 §十八；迁移顺序见 `DATA_STANDARDS.md`；探针见 `OBSERVABILITY_STANDARDS.md`  
 > **执行方式**：`check-release.sh` + 发布 Checklist + Review  
-> **最后更新**：2026-11-29（REL-D01/D03 关闭：`promote_image` 用 `cosign copy` 按 digest 复制并断言 `.sig/.att` 随迁；`verify-supply-chain.sh` 支持 key 模式；`image.yml` 在非 OIDC 平台可按 `COSIGN_KEY_SIGNING` 用本地密钥对签名。实测 `crane copy` 会丢签名，故 RELS-17 改为强制 `cosign copy`。REL-D02 仍挂账（retention 配置表已落 `docs/release/retention.md`，后台尚未执行）。前次同日：REL-D04 关闭）  
+> **最后更新**：2026-11-29（REL-D02 关闭：Harbor `admin_frame` / `admin_frame_prod` 已按 retention.md 配保留策略并 dry-run 通过；可复现脚本 `apply-harbor-retention.sh`。前次同日：REL-D01/D03/D04 关闭）  
 > **变更方式**：修改本规范须同步更新 `Dockerfile`、`scripts/ci/check-release.sh`、`docs/release/` 与架构 §十八，经架构 Owner Review
 
 ---
@@ -334,10 +334,13 @@ make ci
 
 ### 9.1 挂账（随真实落地关闭）
 
-| ID | 事项 | 关闭判据 |
-|---|---|---|
-| REL-D02 | registry 侧 retention policy（RELS-19）尚未在后台执行，`sha-` 标签仍会累积 | 按 `docs/release/retention.md` 在 Harbor/GHCR 配置并跑 dry-run 验收；截图或输出留档 |
+当前无未关闭挂账。已关闭项见下方。
 
+> **REL-D02 已关闭（2026-11-29）**：Harbor 候选项目 `admin_frame`（retention id=1）
+> 与生产项目 `admin_frame_prod`（id=3，retention id=2）已按 `docs/release/retention.md`
+> §2.1/§2.2 配置；dry-run exec 276/277 均为 Success 且未误删。可复现：
+> `bash scripts/ci/apply-harbor-retention.sh`。
+>
 > **REL-D01 已关闭（2026-11-29）**：`release.yml` 新增 `promote_image` job，
 > 调用 `scripts/ci/promote-image.sh`（内部 `cosign copy`），复制后断言目标 digest
 > 与源一致且 `.sig`/`.att` 存在。`check-release.sh` 断言执行语句是 cosign 而非

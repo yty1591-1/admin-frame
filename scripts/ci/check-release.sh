@@ -311,8 +311,16 @@ if [[ -f "${RETENTION_DOC}" ]]; then
     echo "ERROR: ${RETENTION_DOC} 缺验收步骤 —— 策略配错（比如清掉 v*）事后无法发现（RELS-19）" >&2
     FAIL=1
   fi
-  if grep -qF 'REL-D02' "${STD_EARLY}" 2>/dev/null; then
+  if grep -qF 'REL-D02' "${STD_EARLY}" 2>/dev/null && grep -qE '仍为挂账|尚未在后台' "${STD_EARLY}" 2>/dev/null; then
     echo "    ACK: 后台配置未执行，仍挂账 REL-D02（文档已给出参数与验收清单）"
+  elif grep -qE 'REL-D02.*已关闭|已关闭.*REL-D02' "${STD_EARLY}" "${RETENTION_DOC}" 2>/dev/null; then
+    echo "    OK: REL-D02 已关闭（后台已配 + dry-run 留档）"
+  fi
+  if [[ -f scripts/ci/apply-harbor-retention.sh ]]; then
+    echo "    OK: scripts/ci/apply-harbor-retention.sh（可复现）"
+  else
+    echo "ERROR: 缺 scripts/ci/apply-harbor-retention.sh —— 后台配置不可复现时等于没配（RELS-19）" >&2
+    FAIL=1
   fi
 else
   echo "ERROR: 缺 ${RETENTION_DOC}（RELS-19：保留策略必须可照做、可验收，不能只写「配保留期」）" >&2

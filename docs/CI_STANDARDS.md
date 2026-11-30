@@ -598,7 +598,7 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 签名 | 签 **digest**，不签 tag；cosign 经 `COSIGN_VERSION` 钉扎（RELS-13）。GitHub：keyless（`id-token: write`）。其它平台：`COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY` 走本地密钥对；未开启时打印降级警告并跳过（RELS-18），不得据此宣称供应链闭合 |
 | 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」。key 模式见 `COSIGN_PUBLIC_KEY` |
 | promote | `release.yml` 的 `promote_image` 用 `cosign copy` 按 digest 复制到生产项目，并断言 `.sig/.att` 随迁（RELS-17）；禁止改成 `crane`/`skopeo` |
-| retention | `sha-*` 可丢弃标签须按 `docs/release/retention.md` 在 registry 后台配保留策略（RELS-19 / REL-D02）；仓库侧无法断言后台配置，只保证「该配什么」有据可查 |
+| retention | Harbor `admin_frame` / `admin_frame_prod` 已按 `docs/release/retention.md` 配置（RELS-19）；可复现：`bash scripts/ci/apply-harbor-retention.sh`；定期 `--dry-run-only` 防漂移 |
 | 基础镜像 | 后端运行镜像 OS 必须在支持期内（当前 `alpine:3.24` 起） |
 | 并发 | 不取消进行中的发布构建，避免「一半已推送」的不可追溯状态（与 CI-11 的区别在此：发布不适用取消） |
 | 构建上下文 | matrix 每项带 `context` / `dockerfile`：后端为仓库根 + 根 `Dockerfile`，前端为 `frontend/` + `frontend/scripts/deploy/Dockerfile`，`target` 即镜像名 |

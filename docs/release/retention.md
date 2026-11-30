@@ -119,8 +119,20 @@ curl -fsS -u "$USER:$PASS" \
 
 ## 6. 当前状态（2026-11-29）
 
-- 候选项目按 §2.1 配置：**未执行**（需 registry 后台权限）
-- 生产项目按 §2.2 配置：**未执行**（生产项目尚未建立，取决于 REL-D01 的路径规划）
-- `check-release.sh` 对本文件的断言：**已加入**
-- REL-D02 状态：**仍为挂账**。本文把它从「不知道要配什么」变成「照表配 + 照单验收」，
-  但没有替代人工操作，不得标记为已关闭。
+| 项 | 状态 | 证据 |
+|---|---|---|
+| 候选 `admin_frame` §2.1 | **已执行** | retention id=`1`：`latestPushedK=30(**)` + `always(v*)` + `latestPushedK=10(sha-*)` + `always(*-dirty)`；替换了原先危险的 `nDaysSinceLastPull=7`（会误删久未拉取的 `v*`） |
+| 生产 `admin_frame_prod` §2.2 | **已执行** | 项目 id=`3` 已创建；retention id=`2`：仅 `always(v*)` |
+| dry-run 验收 | **已通过** | candidate exec=`276` Success，4 个 repo 均 `retained=total`；prod exec=`277` Success（空项目）；脚本幂等复跑通过 |
+| 可复现脚本 | **已加入** | `bash scripts/ci/apply-harbor-retention.sh`（凭据：`HARBOR_USER`/`HARBOR_PASS` 或本机 `docker login`） |
+| `check-release.sh` | **已加入** | 断言本文存在且区分 `v*` / `sha-*` |
+| REL-D02 | **已关闭** | 后台已配 + dry-run 通过 + 脚本可复现；漂移仍需人工定期跑 `--dry-run-only` |
+
+路径约定（与 `release.yml` `promote_image` 对齐）：
+
+```text
+候选：harbor.xiaosu.org.cn/admin_frame/<cmd>
+生产：harbor.xiaosu.org.cn/admin_frame_prod/<cmd>
+```
+
+Repository variable：`PROD_IMAGE_NAMESPACE=admin_frame_prod`（workflow 默认值已是这个）。
