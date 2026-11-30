@@ -26,7 +26,7 @@ func TestBusinessSpecDefaultsMatchCode(t *testing.T) {
 
 	for _, namespace := range []string{
 		spec.NamespaceIdentity, spec.NamespaceIAM, spec.NamespaceAudit,
-		spec.NamespaceTenant, spec.NamespaceNotification,
+		spec.NamespaceTenant, spec.NamespaceNotification, spec.NamespaceFilestore,
 	} {
 		for _, keySpec := range registry.List(namespace) {
 			if keySpec.Default == "" {

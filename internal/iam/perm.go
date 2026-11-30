@@ -187,4 +187,23 @@ const (
 	PermRobotKeysRead PermissionCode = "robot:keys:read"
 	// PermRobotKeysWrite 预置 / 轮换 / 全量吊销机器人验签公钥集合（A 端专属）。
 	PermRobotKeysWrite PermissionCode = "robot:keys:write"
+
+	// ---- 文件中心（ADR-0020）----
+	//
+	// 不复用已弃用的 file:read / file:write：那两个是演示域遗留码，语义为
+	// 「任意文件读写」且没有租户维度；复用会让历史授权意外获得新域能力。
+	// 三条对象码 channel=both 且 data_bearing=1：A/B/C 三端都要读写自己的文件，
+	// 必须同时受 tenant_id 与数据范围（all / merchant / self）收缩。
+	// 两条配额码 channel=admin：容量报表与提额属于平台运营职责，商户不得自行提额。
+
+	// PermStorageObjectRead 查看文件元数据与签发短 TTL 下载地址。
+	PermStorageObjectRead PermissionCode = "storage:object:read"
+	// PermStorageObjectWrite 创建直传票据、确认上传与放弃上传。
+	PermStorageObjectWrite PermissionCode = "storage:object:write"
+	// PermStorageObjectDelete 软删文件与从回收站恢复。
+	PermStorageObjectDelete PermissionCode = "storage:object:delete"
+	// PermStorageQuotaRead 查看租户存储容量与配额报表（A 端专属）。
+	PermStorageQuotaRead PermissionCode = "storage:quota:read"
+	// PermStorageQuotaWrite 调整租户存储配额（A 端专属，复用租户配额端点）。
+	PermStorageQuotaWrite PermissionCode = "storage:quota:write"
 )

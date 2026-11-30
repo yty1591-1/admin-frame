@@ -10,6 +10,7 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
 	configcenterruntime "github.com/admin-frame/admin-frame/cmd/internal/configcenterruntime"
 	featureflagruntime "github.com/admin-frame/admin-frame/cmd/internal/featureflagruntime"
+	"github.com/admin-frame/admin-frame/cmd/internal/filestoreruntime"
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
@@ -18,6 +19,7 @@ import (
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
 	configcenteradmin "github.com/admin-frame/admin-frame/internal/configcenter/transport/admin"
 	featureflagadmin "github.com/admin-frame/admin-frame/internal/featureflag/transport/admin"
+	filestoreadmin "github.com/admin-frame/admin-frame/internal/filestore/transport/admin"
 	iamadmin "github.com/admin-frame/admin-frame/internal/iam/transport/admin"
 	identityadmin "github.com/admin-frame/admin-frame/internal/identity/transport/admin"
 	identityscim "github.com/admin-frame/admin-frame/internal/identity/transport/scim"
@@ -55,7 +57,7 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 	if auditRT != nil && auditRT.Handler != nil {
 		auditadmin.Register(mux, auditRT.Handler, deps.AuthMW, deps.RequirePermission)
 	}
-	tenantRT, err := tenantruntime.New(deps, tenantSessionRevoker(identityRT), appCfg.Tenant)
+	tenantRT, err := tenantruntime.New(deps, tenantSessionRevoker(identityRT), appCfg.Tenant, appCfg.Filestore)
 	if err != nil {
 		return err
 	}
@@ -131,6 +133,28 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 	if err := registerRobotGateway(deps, mux); err != nil {
 		deps.Logger.Warn("robotgateway admin runtime unavailable, robot management disabled", "error", err)
 	}
+	// 文件中心（docs/filestore.md）：未启用时 Handler 为 nil，路由不注册（404）。
+	if err := registerFilestore(deps, mux, appCfg); err != nil {
+		deps.Logger.Warn("filestore admin runtime unavailable, file management disabled", "error", err)
+	}
+	return nil
+}
+
+// registerFilestore 装配 A 端文件中心路由。
+func registerFilestore(deps *platform.Deps, mux *http.ServeMux, appCfg *appconfig.Config) error {
+	if appCfg == nil {
+		return nil
+	}
+	rt, err := filestoreruntime.New(deps, appCfg.Filestore, filestoreruntime.Options{
+		Channel: "admin", Service: "admin-api", BuildHandler: true,
+	})
+	if err != nil {
+		return err
+	}
+	if rt == nil || rt.Handler == nil {
+		return nil
+	}
+	filestoreadmin.Register(mux, rt.Handler, deps.AuthMW, deps.RequirePermission)
 	return nil
 }
 

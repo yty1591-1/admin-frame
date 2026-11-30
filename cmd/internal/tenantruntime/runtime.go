@@ -14,6 +14,7 @@ import (
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/runtimebind"
 	iamapp "github.com/admin-frame/admin-frame/internal/iam/app"
+	filestoreconfig "github.com/admin-frame/admin-frame/internal/filestore/config"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"
@@ -61,7 +62,10 @@ func (r *Runtime) SetFeatureEvaluator(evaluator app.FeatureEvaluator) {
 }
 
 // New 构造租户运行时（A 端管理能力）。
-func New(deps *platform.Deps, revoker app.SessionRevoker, tenantCfg tenantconfig.TenantConfig) (*Runtime, error) {
+//
+// filestoreCfg 用于挂载 file_object 级联处置边界（D-05 / ENT-15）；未启用时跳过。
+func New(deps *platform.Deps, revoker app.SessionRevoker, tenantCfg tenantconfig.TenantConfig,
+	filestoreCfg filestoreconfig.Config) (*Runtime, error) {
 	if deps == nil || deps.Config == nil || deps.IDs == nil {
 		return &Runtime{}, nil
 	}
@@ -157,7 +161,7 @@ func New(deps *platform.Deps, revoker app.SessionRevoker, tenantCfg tenantconfig
 	}
 	// ENT-15：租户数据处置任务（D-05 第三段）——装配失败不阻断主流程
 	// （处置是周期任务，装配异常由日志跟进），但记录错误便于排查。
-	if _, perr := buildPurgeService(deps, repo, tenantCfg); perr != nil {
+	if _, perr := buildPurgeService(deps, repo, tenantCfg, filestoreCfg); perr != nil {
 		deps.Logger.Warn("tenant purge service unavailable", "error", perr)
 	}
 	return &Runtime{Handler: handler, invitationService: invitationService}, nil

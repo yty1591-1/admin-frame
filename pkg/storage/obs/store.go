@@ -141,6 +141,7 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 	in.Bucket = s.bucket
 	in.MaxKeys = limit
 	in.Prefix = opts.Prefix
+	in.Delimiter = opts.Delimiter
 	in.Marker = opts.ContinuationToken
 	out, err := s.client.ListObjects(in)
 	if err != nil {
@@ -156,8 +157,9 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 		})
 	}
 	res := storage.ListResult{
-		Items:       items,
-		IsTruncated: out.IsTruncated,
+		Items:          items,
+		CommonPrefixes: out.CommonPrefixes,
+		IsTruncated:    out.IsTruncated,
 	}
 	if res.IsTruncated {
 		res.NextToken = out.NextMarker

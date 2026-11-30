@@ -103,6 +103,11 @@
 | `robot:device:write` | admin | 否 | 活跃 | 注册机器人设备、绑定证书指纹、启停设备；每次变更写 robot.device.* 审计 |
 | `robot:keys:read` | admin | 否 | 活跃 | 查看机器人验签公钥集合的版本与状态；JWKS 只含公钥，不含私钥成员 |
 | `robot:keys:write` | admin | 否 | 活跃 | 预置、轮换与全量吊销机器人验签公钥集合；吊销会影响该设备后续全部 WS 鉴权 |
+| `storage:object:read` | both | 是 | 活跃 | 读取文件元数据并签发短 TTL 下载地址；越权与不存在统一 40400 |
+| `storage:object:write` | both | 是 | 活跃 | 创建直传票据、确认上传与放弃上传；配额预占与审计在用例层完成 |
+| `storage:object:delete` | both | 是 | 活跃 | 软删文件进入回收站并从回收站恢复；软删不释放配额 |
+| `storage:quota:read` | admin | 否 | 活跃 | 按租户查看已用字节与配额上限；直接读用量表，不实时列举桶 |
+| `storage:quota:write` | admin | 否 | 活跃 | 调整租户存储配额上限；复用租户配额端点，变更写 tenant.quota_change 审计 |
 
 > `order:*` / `file:*` 为历史遗留权限点：目录条目与常量保留以解释既有授权与审计，
 > 状态统一为 `deprecated`（随目录种子 `migrations/000003_seed_iam_baseline.up.sql` 写入）。

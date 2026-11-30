@@ -142,6 +142,9 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 	if opts.Prefix != "" {
 		in.Prefix = alioss.Ptr(opts.Prefix)
 	}
+	if opts.Delimiter != "" {
+		in.Delimiter = alioss.Ptr(opts.Delimiter)
+	}
 	if opts.ContinuationToken != "" {
 		in.ContinuationToken = alioss.Ptr(opts.ContinuationToken)
 	}
@@ -158,9 +161,16 @@ func (s *Store) List(ctx context.Context, opts storage.ListOptions) (storage.Lis
 			LastModified: alioss.ToTime(obj.LastModified),
 		})
 	}
+	prefixes := make([]string, 0, len(out.CommonPrefixes))
+	for _, cp := range out.CommonPrefixes {
+		if p := alioss.ToString(cp.Prefix); p != "" {
+			prefixes = append(prefixes, p)
+		}
+	}
 	res := storage.ListResult{
-		Items:       items,
-		IsTruncated: out.IsTruncated,
+		Items:          items,
+		CommonPrefixes: prefixes,
+		IsTruncated:    out.IsTruncated,
 	}
 	if res.IsTruncated {
 		res.NextToken = alioss.ToString(out.NextContinuationToken)

@@ -1,0 +1,373 @@
+# 文件中心 A 端路径（docs/filestore.md §7.1）。
+#
+# 权限点：读用 `storage:object:read`，写/上传用 `storage:object:write`，
+# 删除与恢复用 `storage:object:delete`，容量报表用 `storage:quota:read`。
+# 与 `file:read` / `file:write` 无关系：那两枚已 Deprecated，且 channel 不匹配。
+
+admin-v1-files:
+  get:
+    tags: [file]
+    summary: 查询文件列表（A 端运营视图）
+    description: |
+      需要 `storage:object:read`。A 端可跨 owner 查看，`tenant_id` 为空时不限租户；
+      数据范围仍受 `authz` 快照约束（运营主体被配成 merchant / merchant_set 时只能看集合内租户）。
+      默认只返回 `active`；查回收站须显式传 `status=deleted`。
+    operationId: adminListFiles
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: tenant_id
+        schema:
+          type: string
+        description: 租户过滤；空值表示不限租户（平台治理视图）。
+      - in: query
+        name: category
+        schema:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum: [pending, active, quarantined, rejected, deleted, purged, expired]
+        description: 空值等价于 `active`。
+      - in: query
+        name: keyword
+        schema:
+          type: string
+        description: 对 filename 做包含匹配（LIKE 通配符已转义）。
+      - $ref: "../../components.yaml#/components/parameters/Page"
+      - $ref: "../../components.yaml#/components/parameters/PageSize"
+    responses:
+      "200":
+        description: 文件列表
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileObjectListData"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-tickets:
+  post:
+    tags: [file]
+    summary: 申请直传票据
+    description: |
+      需要 `storage:object:write`。服务端按 `size_bytes` 与 `filestore.single_put_max_bytes`
+      选择单次 POST Policy 或分片直传，并在此刻**预占配额**——超限直接 `42900` 且不签票据，
+      不会出现「拿到表单却传不上去」的假成功。
+
+      `tenant_id` / `bucket` / `object_key` 一律由服务端决定：请求体里出现这些字段会被
+      拒绝（未知字段），因为那只能是越权尝试。
+    operationId: adminCreateFileTicket
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../schemas/admin/files.yaml#/components/schemas/FileTicketRequest"
+    responses:
+      "201":
+        description: 票据已签发
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileTicket"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "429":
+        $ref: "../../components.yaml#/components/responses/TooManyRequests"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-ticket-complete:
+  post:
+    tags: [file]
+    summary: 确认上传（幂等）
+    description: |
+      需要 `storage:object:write`。服务端以 `Stat` 为唯一事实来源复核大小，
+      `multipart` 还会先用 `ListParts` 校验片数与 ETag，再合并。
+      票据已完成时返回已登记对象（`200`），重复调用不会产生第二个文件。
+    operationId: adminCompleteFileUpload
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        description: 票据标识（ticket_id）
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: "../../schemas/admin/files.yaml#/components/schemas/FileCompleteRequest"
+    responses:
+      "200":
+        description: 已登记（含幂等重放）
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileObject"
+      "201":
+        description: 首次登记
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileObject"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-ticket:
+  delete:
+    tags: [file]
+    summary: 放弃上传
+    description: |
+      需要 `storage:object:write`。终止分片会话（如有）、尽力删除已上传对象、释放配额预占。
+      幂等：已完成 / 已放弃的票据重复调用同样返回 `204`。
+    operationId: adminAbortFileUpload
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        description: 票据标识（ticket_id）
+    responses:
+      "204":
+        description: 已放弃
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-by-id:
+  get:
+    tags: [file]
+    summary: 查询文件元数据
+    description: |
+      需要 `storage:object:read`。跨租户与越权一律 `40400`（不区分「不存在」与「不属于你」）。
+    operationId: adminGetFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 文件元数据
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileObject"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+  delete:
+    tags: [file]
+    summary: 软删文件（进回收站）
+    description: |
+      需要 `storage:object:delete`。只把状态置 `deleted` 并设置回收站到期时间，**不删对象**、
+      **不释放配额**——文件仍在桶里占空间，释放会让「删了还能恢复」与「配额已退」同时成立。
+      写 `file.delete` 审计事件（不含 filename）。
+    operationId: adminDeleteFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "204":
+        description: 已进回收站（`trash_retention_days=0` 时已物理清除）
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-by-id-url:
+  get:
+    tags: [file]
+    summary: 签发下载地址
+    description: |
+      需要 `storage:object:read`。只有 `active` 状态可签发；越权统一 `40400`。
+      **先审计后签 URL**：签名一旦下发无法回收，若先签后审，审计失败时客户端已拿到可用地址。
+      返回的 URL 含签名，**不得**写入日志、审计或指标标签（SEC-05）。
+    operationId: adminCreateFileDownloadURL
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 下载地址
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/FileDownloadURL"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-by-id-restore:
+  post:
+    tags: [file]
+    summary: 从回收站恢复
+    description: |
+      需要 `storage:object:delete`。只允许 `deleted → active`；其它状态返回 `40900`。
+      写 `file.restore` 审计事件。
+    operationId: adminRestoreFile
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+    responses:
+      "204":
+        description: 已恢复
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-files-storage-usage:
+  get:
+    tags: [file]
+    summary: 查询租户存储用量
+    description: |
+      需要 `storage:quota:read`。**直接读用量表**，不实时列举桶（管理页反复刷新会打爆对象存储）。
+      `used_bytes` 是派生数据，允许与真实值偏离；对账与修正流程见 `docs/filestore.md` §6.3
+      与 `scripts/ops/filestore-reconcile.sh`。
+    operationId: adminListStorageUsage
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: after_tenant_id
+        schema:
+          type: string
+        description: 游标：返回 tenant_id 大于该值的租户（按 tenant_id 升序）。
+      - in: query
+        name: limit
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+    responses:
+      "200":
+        description: 用量列表
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/admin/files.yaml#/components/schemas/StorageUsageListData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"

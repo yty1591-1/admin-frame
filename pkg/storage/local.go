@@ -227,6 +227,12 @@ func (l *Local) List(ctx context.Context, opts ListOptions) (ListResult, error) 
 	}
 	sort.Strings(keys)
 
+	// 带 Delimiter 时折叠同层子目录（语义同 S3 ListObjectsV2）。
+	var prefixes []string
+	if opts.Delimiter != "" {
+		keys, prefixes = splitByDelimiter(keys, opts.Prefix, opts.Delimiter)
+	}
+
 	start := 0
 	if opts.ContinuationToken != "" {
 		for i, k := range keys {
@@ -255,7 +261,7 @@ func (l *Local) List(ctx context.Context, opts ListOptions) (ListResult, error) 
 		}
 		items = append(items, info)
 	}
-	return ListResult{Items: items, NextToken: next, IsTruncated: truncated}, nil
+	return ListResult{Items: items, CommonPrefixes: prefixes, NextToken: next, IsTruncated: truncated}, nil
 }
 
 // Close 实现 Store。
@@ -274,6 +280,98 @@ func (l *Local) PresignPut(context.Context, string, time.Duration, PutOptions) (
 // PresignGet 本地后端不支持。
 func (l *Local) PresignGet(context.Context, string, time.Duration) (string, error) {
 	return "", ErrUnsupported
+}
+
+// SignPostPolicy / PresignUploadPart / ListParts 均不实现。
+//
+// 理由同 Memory：方法存在即被类型断言命中会让 AsPostPolicy 误判为「支持」。
+// 保持缺失，探测阶段就返回 false。
+
+// Copy 本地后端实现服务端复制（同机文件拷贝，不经调用方）。
+func (l *Local) Copy(ctx context.Context, srcKey, dstKey string, opts CopyOptions) (ObjectInfo, error) {
+	if err := l.ready(ctx); err != nil {
+		return ObjectInfo{}, err
+	}
+	srcFull, err := l.resolve(srcKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	dstFull, err := l.resolve(dstKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	srcInfo, err := l.Stat(ctx, srcKey)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	if err := os.MkdirAll(filepath.Dir(dstFull), 0o750); err != nil {
+		return ObjectInfo{}, err
+	}
+
+	ct := srcInfo.ContentType
+	if opts.ContentType != "" {
+		ct = opts.ContentType
+	}
+	md := srcInfo.Metadata
+	if opts.Replace {
+		md = cloneMetadata(opts.Metadata)
+	} else if len(opts.Metadata) > 0 {
+		merged := cloneMetadata(srcInfo.Metadata)
+		if merged == nil {
+			merged = make(map[string]string, len(opts.Metadata))
+		}
+		for k, v := range opts.Metadata {
+			merged[k] = v
+		}
+		md = merged
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(dstFull), ".copy-*")
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	tmpName := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}()
+
+	in, err := os.Open(srcFull) //nolint:gosec // 路径由 resolve 限定在 root 内
+	if err != nil {
+		if os.IsNotExist(err) {
+			return ObjectInfo{}, ErrNotFound
+		}
+		return ObjectInfo{}, err
+	}
+	// 复制不受单对象上限约束：源对象已经通过 Put 的大小校验。
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = in.Close()
+		return ObjectInfo{}, err
+	}
+	if err := in.Close(); err != nil {
+		return ObjectInfo{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return ObjectInfo{}, err
+	}
+	if err := os.Rename(tmpName, dstFull); err != nil {
+		return ObjectInfo{}, err
+	}
+	_ = writeSidecar(dstFull, PutOptions{ContentType: ct, Metadata: md})
+
+	st, err := os.Stat(dstFull)
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	etag, _ := fileETag(dstFull)
+	return ObjectInfo{
+		Key:          dstKey,
+		Size:         st.Size(),
+		ContentType:  contentTypeOrDefault(ct),
+		ETag:         etag,
+		Metadata:     md,
+		LastModified: st.ModTime().UTC(),
+	}, nil
 }
 
 // Root 返回绝对根路径。

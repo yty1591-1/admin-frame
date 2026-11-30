@@ -46,7 +46,7 @@
 
 **附属清单**（被门禁脚本直接读取，改动需同步脚本）：
 
-- [adr/](./adr/) — 架构决策记录（ADR-0001～0019；含 [0017 安装态](./adr/0017-config-center-install-state.md)、[0018 repair 与降级](./adr/0018-config-repair-and-setup-degrade.md)、[0019 前端公共内核](./adr/0019-frontend-app-kernel.md)）
+- [adr/](./adr/) — 架构决策记录（ADR-0001～0020；含 [0017 安装态](./adr/0017-config-center-install-state.md)、[0018 repair 与降级](./adr/0018-config-repair-and-setup-degrade.md)、[0019 前端公共内核](./adr/0019-frontend-app-kernel.md)、[0020 文件存储域（Accepted）](./adr/0020-filestore-domain-and-direct-upload.md)）
 - [runbooks/](./runbooks/) — 值班手册（`ALERTS.md` 与 `deploy/observability` 告警规则双向校验）
 - [incident/](./incident/) — 事故定级 / 响应 / 复盘 / 演练（RB-08，`check-oncall` OC-02/OC-04）
 - [oncall/ROTATION.md](./oncall/ROTATION.md) — 排班、交接与呼叫链路验证（RB-09，`check-oncall` OC-05/OC-06）
@@ -70,7 +70,9 @@
 | [rbac-iam.md](./rbac-iam.md) | IAM 域：权限模型、审批、破玻璃、Outbox、B 端自助 |
 | [identity-slo.md](./identity-slo.md) | 身份域 SLO、容量公式与压测方法 |
 | [notification-channels.md](./notification-channels.md) | 短信 / 邮件 / 推送渠道契约与驱动 |
-| [storage-s3-oss.md](./storage-s3-oss.md) | 对象存储多云驱动选型 |
+| [storage-s3-oss.md](./storage-s3-oss.md) | 对象存储多云驱动选型（基础设施层：`pkg/storage` + 多桶装配） |
+| [filestore.md](./filestore.md) | 文件存储域：POST Policy + 分片直传（1 GiB 上限）、对象元数据与归属、配额三步、租户级联清理、契约与门禁 |
+| [filestore-remediation-plan.md](./filestore-remediation-plan.md) | 文件存储完善执行计划：票据 file_id、配额注入、指标挂钩、分片硬校验与门禁补强（FS-R01～FS-R08） |
 | [backend-integration-requirements.md](./backend-integration-requirements.md) | 机器人网关后端接入要求：mTLS 隧道与 WS 业务入口的边界、JWT 合约、隧道帧协议、密钥与运维要求、联调验收清单（需求基线，平台侧实现见 [robot-gateway-implementation-plan.md](./robot-gateway-implementation-plan.md)） |
 | [robot-tunnel-process-split-plan.md](./robot-tunnel-process-split-plan.md) | 隧道进程拆分执行计划：把 mTLS 设备隧道从 `biz-api` 拆为独立 `cmd/robot-tunnel`，修正监听失败不 fail-fast 的缺陷，明确单副本语义（RT-01～RT-08，已关闭） |
 | [migration-guide.md](./migration-guide.md) | `pkg/migrate` / `cmd/migrate` 使用与故障处置 |
@@ -153,6 +155,8 @@ docs/
 ├── identity-slo.md            # SLO 与容量（L2）
 ├── notification-channels.md   # 通知渠道（L2）
 ├── storage-s3-oss.md          # 对象存储（L2）
+├── filestore.md               # 文件存储域：直传 / 归属 / 配额 / 级联清理（L2）
+├── filestore-remediation-plan.md # 文件存储完善执行计划（L3，FS-R01～FS-R08）
 ├── migration-guide.md         # 迁移使用指南（L2）
 ├── deploy-kind-verify.md      # 用 kind 验证 Helm Chart：部署 / 冒烟 / 回滚（L2）
 ├── data-inventory.md          # 数据资产清单与 PII 分类分级（L2）

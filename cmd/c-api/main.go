@@ -157,7 +157,7 @@ func run() error {
 				// ADR-0015：入口限流跟随热更视图，`rate_limit.*` 发布后无需重启。
 				refreshRT.ApplyRuntimeParams(deps)
 			}
-			return registerRoutes(deps, mux, built)
+			return registerRoutes(deps, mux, built, appCfg.Filestore)
 		},
 	})
 }

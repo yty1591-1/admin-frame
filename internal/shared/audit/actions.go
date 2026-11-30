@@ -93,6 +93,34 @@ const (
 	ActionRobotKeysRevoke     = "robot.keys.revoke"
 	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
 	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
+
+	// ---- 文件中心（ADR-0020）----
+	//
+	// 所有动作只用 file_id 与 category 定位对象，**不记 filename**：
+	// 文件名可能含 PII（如「张三身份证.jpg」），一旦入审计就只能靠保留期
+	// 才能清除，与最小化原则冲突（SEC-05 / data-inventory.md）。
+	// 签名 URL 同样禁止入审计与日志：它本身就是短期免鉴权凭证。
+
+	// ActionFileUpload 上传完成登记成功（`POST .../tickets/{id}/complete`）。
+	ActionFileUpload = "file.upload"
+	// ActionFileDownload 签发下载地址（先审计后签发，顺序不可反）。
+	ActionFileDownload = "file.download"
+	// ActionFileDelete 软删进回收站。
+	ActionFileDelete = "file.delete"
+	// ActionFileRestore 从回收站恢复。
+	ActionFileRestore = "file.restore"
+	// ActionFilePurge 物理删除（sweep 或租户级联处置）。
+	ActionFilePurge = "file.purge"
+	// ActionFileUploadRejected 类型 / 大小 / 魔数校验拒绝。
+	ActionFileUploadRejected = "file.upload_rejected"
+	// ActionFileUploadAborted 客户端主动放弃票据。
+	ActionFileUploadAborted = "file.upload_aborted"
+	// ActionFileQuotaRejected 租户存储配额耗尽拒绝签发票据。
+	ActionFileQuotaRejected = "file.quota_rejected"
+	// ActionFileScanResult 内容扫描结果（M4 启用后）。
+	ActionFileScanResult = "file.scan_result"
+	// ActionFileUsageReconciled 用量对账修正（人工确认后执行）。
+	ActionFileUsageReconciled = "file.usage_reconciled"
 )
 
 // KnownActions 返回目录内全部已知 action（供门禁与单测）。
@@ -179,5 +207,15 @@ func KnownActions() []string {
 		ActionRobotKeysStage,
 		ActionRobotKeysRevoke,
 		ActionRobotTokenIssue,
+		ActionFileUpload,
+		ActionFileDownload,
+		ActionFileDelete,
+		ActionFileRestore,
+		ActionFilePurge,
+		ActionFileUploadRejected,
+		ActionFileUploadAborted,
+		ActionFileQuotaRejected,
+		ActionFileScanResult,
+		ActionFileUsageReconciled,
 	}
 }

@@ -113,6 +113,16 @@
 | `robot.keys.stage` | A | 预置机器人验签公钥集合（仅 provisioning，等网关 `auth.keys.ack` 才激活）；`attrs.version` / `attrs.key_count`，JWKS 本体不入审计 | 机器人 | 365d | active |
 | `robot.keys.revoke` | A | 全量吊销机器人验签公钥；`attrs.scope=all`；该设备后续全部 WS 鉴权会 fail-closed | 机器人 | 365d | active |
 | `robot.token.issue` | A/B | 签发机器人 scoped token（`POST /biz/v1/robots/token`）；`attrs.jti_sha256`（仅摘要，不落 token 原文）/ `attrs.scopes` / `attrs.expires_at`；拒绝路径记 `outcome=failure` 与原因 | 机器人 | 365d | active |
+| `file.upload` | A/B/C | 上传完成登记（`POST /{ch}/v1/files/tickets/{id}/complete`）；`attrs.file_id` / `attrs.category` / `attrs.size_bytes` / `attrs.content_type`；**不记 filename**（可能含 PII） | 文件 | 365d | active |
+| `file.download` | A/B/C | 签发下载地址（`GET /{ch}/v1/files/{id}/url`）；`attrs.file_id` / `attrs.category`；**先审计后签 URL**，签名 URL 不入审计 | 文件 | 365d | active |
+| `file.delete` | A/B/C | 软删进回收站（`DELETE /{ch}/v1/files/{id}`）；`attrs.file_id`；软删不释放配额 | 文件 | 365d | active |
+| `file.restore` | A/B/C | 回收站恢复（`POST /{ch}/v1/files/{id}/restore`）；`attrs.file_id` | 文件 | 365d | active |
+| `file.purge` | system | 物理删除（sweep 或租户级联处置）；`attrs.file_id` / `attrs.reason`（`sweep` / `tenant_purge`） | 文件 | 365d | active |
+| `file.upload_rejected` | A/B/C | 类型 / 大小 / 魔数校验拒绝；`attrs.reason`（`type` / `size` / `magic`）与 `attrs.category`；**不记 filename** | 文件 | 365d | active |
+| `file.upload_aborted` | A/B/C | 客户端主动放弃票据（`DELETE /{ch}/v1/files/tickets/{id}`）；`attrs.mode`（`single` / `multipart`） | 文件 | 365d | active |
+| `file.quota_rejected` | A/B/C | 配额耗尽拒绝签发票据；`attrs.declared_size` / `attrs.used_bytes` | 文件 | 365d | active |
+| `file.scan_result` | system | 内容扫描结果（M4 启用后）；`attrs.result`（`clean` / `infected`） | 文件 | 365d | planned |
+| `file.usage_reconciled` | A | 用量对账修正；`attrs.before` / `attrs.after` | 文件 | 365d | active |
 | `payment.capture` | B/C | 支付成功确认 | 资金 | 365d | planned |
 | `payment.refund` | B/C | 退款 | 资金 | 365d | planned |
 

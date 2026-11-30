@@ -65,7 +65,7 @@ func TestNewQuota(t *testing.T) {
 
 // TestQuotaValidate 回读校验与 Unlimited 语义。
 func TestQuotaValidate(t *testing.T) {
-	valid := domain.Quota{TenantID: "t-1", Resource: "storage.mb", Limit: 1024}
+	valid := domain.Quota{TenantID: "t-1", Resource: "storage.bytes", Limit: 1024}
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
@@ -155,11 +155,11 @@ func TestPlanSortedQuotas(t *testing.T) {
 		Quotas: []domain.Quota{
 			{Resource: "user", Limit: 1},
 			{Resource: "api.rps", Limit: 2},
-			{Resource: "storage.mb", Limit: 3},
+			{Resource: "storage.bytes", Limit: 3},
 		},
 	}
 	sorted := plan.SortedQuotas()
-	want := []string{"api.rps", "storage.mb", "user"}
+	want := []string{"api.rps", "storage.bytes", "user"}
 	for i, resource := range want {
 		if sorted[i].Resource != resource {
 			t.Fatalf("SortedQuotas()[%d] = %q, want %q", i, sorted[i].Resource, resource)

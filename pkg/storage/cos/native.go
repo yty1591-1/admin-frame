@@ -20,6 +20,7 @@ type Store struct {
 	ak       string
 	sk       string
 	bucket   string
+	region   string
 	maxBytes int64
 	putTTL   time.Duration
 	getTTL   time.Duration
@@ -59,6 +60,7 @@ func openNative(_ context.Context, cfg storage.Config) (storage.Store, error) {
 		ak:       p.AccessKey,
 		sk:       p.SecretKey,
 		bucket:   p.Bucket,
+		region:   p.Region,
 		maxBytes: maxBytes,
 		putTTL:   putTTL,
 		getTTL:   getTTL,

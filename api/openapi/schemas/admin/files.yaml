@@ -1,0 +1,249 @@
+# 文件中心 A 端 Schema（docs/filestore.md §7.2）。
+#
+# A 端是运营治理视图：可含 tenant_id / owner_id，并提供容量报表（usage）。
+# 注意本文件**不定义**存储配额调整端点——复用
+# `PUT /admin/v1/tenants/{id}/quotas/{resource}`，同一语义不留两条契约。
+components:
+  schemas:
+    FileObject:
+      type: object
+      description: |
+        文件对象元数据。**不含**对象键与桶名之外的基础设施信息（A 端含 bucket 供运维核对）。
+        `filename` 是消毒后的展示名，可能含业务可读信息（如「张三身份证.jpg」），
+        前端不得把它拼进任何 URL 或对象键。
+      required:
+        [file_id, tenant_id, owner_id, category, filename, content_type, size_bytes, status, created_at]
+      additionalProperties: false
+      properties:
+        file_id:
+          type: string
+          description: 对外文件标识（26 字符 ULID，不可枚举）
+        tenant_id:
+          type: string
+          description: 归属租户（A 端可见，便于跨商户治理）
+        owner_id:
+          type: string
+          description: 上传主体标识（A 端可见）
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+          description: 业务类别；决定扩展名白名单与单文件上限
+        filename:
+          type: string
+          maxLength: 255
+          description: 消毒后的展示名（仅用于展示与下载头，不参与对象键）
+        content_type:
+          type: string
+          description: 服务端按扩展名判定的 MIME，不采信客户端声明
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 实际字节数（complete 时 Stat 结果）
+        sha256:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+          description: 内容摘要（小写十六进制）；可用于完整性核对与对账
+        status:
+          type: string
+          enum: [pending, active, quarantined, rejected, deleted, purged, expired]
+          description: |
+            生命周期状态。只有 `active` 可下载；`deleted` 在回收站（对象仍在桶内且占配额）；
+            `purged` / `rejected` / `expired` 为终态且对外不可见。
+        bucket:
+          type: string
+          description: 命名桶名（A 端可见，便于运维定位；B / C 端不返回）
+        expires_at:
+          type: string
+          format: date-time
+          description: 回收站到期时间；`active` 状态省略
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    FileObjectListData:
+      type: object
+      required: [items, total, limit, offset]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileObject"
+        total:
+          type: integer
+          description: 满足过滤条件的总条数（不受分页限制）
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    FileTicketRequest:
+      type: object
+      required: [category, filename, size_bytes]
+      additionalProperties: false
+      description: |
+        申请直传票据。**刻意不含** `tenant_id` / `bucket` / `object_key` —— 三者都由服务端决定；
+        请求体里出现它们只能是越权尝试（服务端拒绝未知字段）。
+      properties:
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: 客户端声明的文件名；服务端只取扩展名并消毒展示名，绝不用于对象键
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1073741824
+          description: 客户端声明字节数；作为配额预占与 POST Policy `content-length-range` 依据
+        content_type:
+          type: string
+          maxLength: 128
+          description: |
+            客户端声明的 MIME，仅透传给 POST Policy 作「Content-Type 必须等于 X」的条件锁定，
+            最终 MIME 由服务端按扩展名判定。可省略（省略时按扩展名推导）。
+
+    FileTicket:
+      type: object
+      required: [ticket_id, file_id, mode, category, expires_at]
+      additionalProperties: false
+      description: |
+        票据响应按 `mode` 分支：`single` 返回 `form`；`multipart` 返回
+        `upload_id` / `part_size` / `part_count` / `part_urls`。
+      properties:
+        ticket_id:
+          type: string
+        file_id:
+          type: string
+          description: 预生成的文件标识；`complete` 成功后即为该对象的 `file_id`
+        mode:
+          type: string
+          enum: [single, multipart]
+          description: 传输路径；由 `size_bytes` 与 `filestore.single_put_max_bytes` 决定
+        category:
+          type: string
+          enum: [avatar, attachment, contract, receipt, export]
+        expires_at:
+          type: string
+          format: date-time
+          description: 票据与签名有效期；过期后需重新申请（不得复用旧 form）
+        form:
+          type: object
+          description: 仅 `mode=single`。POST Policy 表单物料，原样塞进 FormData，不解析、不重排。
+          required: [url, fields]
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+              format: uri
+              description: 表单提交目标（不带 query）
+            fields:
+              type: object
+              additionalProperties:
+                type: string
+              description: |
+                全部表单字段；键名大小写敏感（如 `Content-Type`），值可能含 base64 的 `+` `/` `=`。
+                前端**不得**改写键名或再做 URL 编码。`content-length-range` 已编码在 `policy` 中。
+        upload_id:
+          type: string
+          description: 仅 `mode=multipart`。
+        part_size:
+          type: integer
+          format: int64
+          description: 仅 `mode=multipart`；最后一片可小于该值。
+        part_count:
+          type: integer
+          description: 仅 `mode=multipart`；等于 `part_urls` 的长度。
+        part_urls:
+          type: array
+          items:
+            type: string
+            format: uri
+          description: 仅 `mode=multipart`；索引从 1 开始（S3 语义）。
+
+    FileCompletePart:
+      type: object
+      required: [part_number, etag]
+      additionalProperties: false
+      properties:
+        part_number:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        etag:
+          type: string
+          description: 客户端从每片上传响应头 `ETag` 读取的值
+
+    FileCompleteRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        `mode=single` 时可为空对象；`mode=multipart` 时必须回传 `parts`。
+        服务端会用 `ListParts` 复核片数与 ETag，回传值不可信。
+      properties:
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileCompletePart"
+
+    FileDownloadURL:
+      type: object
+      required: [url, expires_at, filename, content_type, size_bytes]
+      additionalProperties: false
+      description: |
+        短 TTL 下载地址。URL 含签名，**不得**写入日志、审计或指标标签（SEC-05）。
+        前端缓存 URL 时必须同时读 `expires_at`。
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+        filename:
+          type: string
+          description: 消毒后的文件名，供 `Content-Disposition` 使用
+        content_type:
+          type: string
+        size_bytes:
+          type: integer
+          format: int64
+
+    StorageUsage:
+      type: object
+      required: [tenant_id, used_bytes, file_count, updated_at]
+      additionalProperties: false
+      description: 租户存储用量（直接读用量表，不实时列举桶）。
+      properties:
+        tenant_id:
+          type: string
+        used_bytes:
+          type: integer
+          format: int64
+          description: 已占用字节（预占 + 实际；软删仍计入）
+        file_count:
+          type: integer
+          format: int64
+          description: 对象计数（仅用于报表）
+        updated_at:
+          type: string
+          format: date-time
+
+    StorageUsageListData:
+      type: object
+      required: [items, total]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageUsage"
+        total:
+          type: integer
