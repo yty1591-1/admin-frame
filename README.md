@@ -1,6 +1,6 @@
 # admin-frame
 
-A/B/C 三端业务的 Go 模块化单体骨架，实现见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+A/B/C 三端业务的 Go 模块化单体骨架，实现见 [docs/architecture/overview.md](docs/architecture/overview.md)。
 
 | 进程 | 端口（默认） | 说明 |
 |---|---|---|
@@ -13,13 +13,13 @@ A/B/C 三端业务的 Go 模块化单体骨架，实现见 [docs/ARCHITECTURE.md
 
 ## 快速开始
 
-业务进程按 [ADR-0016](docs/adr/0016-config-service-pull-model.md) 从 **config-api 拉取**配置（本地缓存灾备）；远端与缓存都不可用则 fail-fast。`ADMIN_FRAME_*` 仅 DB/Redis；JWT 等业务密钥经 secretclient。
+业务进程按 [ADR-0016](docs/adr/0016-config-service-pull-model.md) 从 **config-api 拉取**配置（本地缓存灾备）；远端与缓存都不可用则 fail-fast。`ADMIN_FRAME_*` 仅 DB；JWT 等业务密钥经 secretclient。
 
-完整说明见 **[docs/local-development.md](docs/local-development.md)**。
+完整说明见 **[docs/guides/local-development.md](docs/guides/local-development.md)**。
 
 ```bash
-# 推荐：一键（依赖 MySQL/Redis → 生成本地 .env → 迁移 → 起五进程）
-make local-deps
+# 推荐：一键（Compose 构建镜像 → 迁移 → 安装向导 → 五进程）
+make local-env
 make local-up
 
 # 日常
@@ -28,17 +28,16 @@ make local-restart
 make local-stop
 ```
 
-Windows 原生 PowerShell：
+等价 Compose：
 
-```powershell
-Copy-Item scripts\local\env.example scripts\local\.env
-docker compose -f deploy/compose/local.yml up -d
-pwsh -File scripts/local/dev-services.ps1 start -Migrate
+```bash
+cp deploy/compose/local.env.example deploy/compose/local.env
+docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env up -d --build --wait
 ```
 
-单进程排障仍可用 `make run-config` / `run-admin` 等（须自行 export 引导变量与 `CONFIG_SERVICE_IDENTITY`）。
+单进程排障仍可用 `make run-config` / `run-admin` 等（须自行 export 引导变量与 `CONFIG_SERVICE_IDENTITY`，DSN/URL 改用 `127.0.0.1`）。
 
-本机 **prod 演练**（Vault KEK + mTLS）：见 [docs/prod-rehearsal.md](docs/prod-rehearsal.md)，`make prod-up`。
+本机 **prod 演练**（Vault KEK + mTLS）：见 [docs/guides/prod-rehearsal.md](docs/guides/prod-rehearsal.md)，`make prod-up`。
 
 ## 鉴权
 
@@ -51,7 +50,7 @@ curl -s -X POST http://127.0.0.1:8081/admin/v1/auth/login \
   -d '{"subject":"admin@example.com","password":"Admin#Bootstrap2026"}'
 ```
 
-刷新、登出、会话撤销链路见 [docs/identity-authn.md](docs/identity-authn.md)；
+刷新、登出、会话撤销链路见 [docs/design/identity/identity-authn.md](docs/design/identity/identity-authn.md)；
 `tests/e2e` 覆盖「登录 → 刷新轮换 → 登出撤销 → 刷新令牌重放拒绝」。
 
 ### A 端 IAM 示例
@@ -75,34 +74,16 @@ curl -s http://127.0.0.1:8083/readyz
 - `internal/platform`、`internal/security`：进程生命周期、配置、鉴权中间件
 - `api/openapi/{admin,biz,c}.yaml`：分端契约
 - `migrations/`：可回滚 SQL
+- `deploy/compose/`：本地 / CI / prod 演练 Compose 编排
 
 ## 工程规范
 
-- **文档地图**：[docs/README.md](docs/README.md)（文档分层、门禁对照、新增与归档判据）
-- 架构：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **注释硬约束**：[docs/COMMENT_STANDARDS.md](docs/COMMENT_STANDARDS.md)（C-01～C-10）
-- **代码风格硬约束**：[docs/CODE_STYLE.md](docs/CODE_STYLE.md)（S-01～S-12）
-- **CI 硬约束**：[docs/CI_STANDARDS.md](docs/CI_STANDARDS.md)（CI-01～CI-18）
-  - GitHub：`.github/workflows/ci.yml`
-  - Gitee：`.workflow/`（见 [.workflow/README.md](.workflow/README.md)）
-- **安全硬约束**：[docs/SECURITY_STANDARDS.md](docs/SECURITY_STANDARDS.md)（SEC-01～SEC-16；gitleaks / gosec）
-- **API 硬约束**：[docs/API_STANDARDS.md](docs/API_STANDARDS.md)（API-01～API-12；oasdiff）
-- **测试硬约束**：[docs/TESTING_STANDARDS.md](docs/TESTING_STANDARDS.md)（TEST-01～TEST-08）
-- **依赖硬约束**：[docs/DEPENDENCY_STANDARDS.md](docs/DEPENDENCY_STANDARDS.md)（DEP-01～DEP-08）
-- **配置硬约束**：[docs/CONFIG_STANDARDS.md](docs/CONFIG_STANDARDS.md)（CFG-01～CFG-12）
-- **数据硬约束**：[docs/DATA_STANDARDS.md](docs/DATA_STANDARDS.md)（DATA-01～DATA-08）
-- **数据库迁移指南**：[docs/migration-guide.md](docs/migration-guide.md)（`pkg/migrate` / `cmd/migrate` 使用与故障处置）
-- **可靠性硬约束**：[docs/RELIABILITY_STANDARDS.md](docs/RELIABILITY_STANDARDS.md)（REL-01～REL-08）
-- **可观测硬约束**：[docs/OBSERVABILITY_STANDARDS.md](docs/OBSERVABILITY_STANDARDS.md)（OBS-01～OBS-08）
-- **Git 硬约束**：[docs/GIT_STANDARDS.md](docs/GIT_STANDARDS.md)（GIT-01～GIT-08）
-- **发布硬约束**：[docs/RELEASE_STANDARDS.md](docs/RELEASE_STANDARDS.md)（RELS-01～RELS-08）
-- **Runbook 硬约束**：[docs/RUNBOOK_STANDARDS.md](docs/RUNBOOK_STANDARDS.md)（RB-01～RB-07）
-- **审计硬约束**：[docs/AUDIT_STANDARDS.md](docs/AUDIT_STANDARDS.md)（AUD-01～AUD-09）
-- **许可证硬约束**：[docs/LICENSE_STANDARDS.md](docs/LICENSE_STANDARDS.md)（LIC-01～LIC-07）
-- **代码生成硬约束**：[docs/CODEGEN_STANDARDS.md](docs/CODEGEN_STANDARDS.md)（GEN-01～GEN-07）
-- **性能硬约束**：[docs/PERFORMANCE_STANDARDS.md](docs/PERFORMANCE_STANDARDS.md)（PERF-01～PERF-07）
-- **硬约束专文路线图**：[docs/standards-roadmap.md](docs/standards-roadmap.md)（P0～P4 已完成；分支保护待管理员勾选）
-- pkg 路线图：[docs/pkg-roadmap.md](docs/pkg-roadmap.md)
+- **文档地图**：[docs/README.md](docs/README.md)（分层入口、领域设计、值班与发布）
+- **架构总纲**：[docs/architecture/overview.md](docs/architecture/overview.md)
+- **工程硬约束**：[docs/standards/README.md](docs/standards/README.md)（CI / 安全 / API / 配置 / 发布等）
+- **本地与迁移**：[docs/guides/local-development.md](docs/guides/local-development.md)、[docs/guides/migration-guide.md](docs/guides/migration-guide.md)
+- **CI 入口**：GitHub `.github/workflows/ci.yml`；Gitee 见 [.workflow/README.md](.workflow/README.md)
+- **pkg 路线图**：[docs/plans/platform/pkg-roadmap.md](docs/plans/platform/pkg-roadmap.md)
 
 ## 测试与 CI
 
@@ -135,4 +116,4 @@ make ci                   # 本地对齐托管平台必跑项
 - 数据库只支持 **MySQL 8.0**：SQL 仓储与迁移脚本均为 MySQL 方言（`DATETIME(3)`、`AUTO_INCREMENT`、`InnoDB`），`db.driver` 仅允许 `memory` / `mysql`；`postgres` 已被启动校验拒绝。
 - 跨进程联调必须使用共享 MySQL；`memory` 仅用于单进程测试与本地快速验证。
 - `cmd/migrate` 仍保留多方言执行能力，但仓库内迁移脚本只提供 MySQL 版本，生产禁止使用其它方言。
-- 通知渠道在 `notification.channels` 中显式配置（SMTP / 阿里云 / APNs / FCM / disabled）；prod/staging 禁止 memory，见 [docs/notification-channels.md](docs/notification-channels.md)。
+- 通知渠道在 `notification.channels` 中显式配置（SMTP / 阿里云 / APNs / FCM / disabled）；prod/staging 禁止 memory，见 [docs/design/notification/notification-channels.md](docs/design/notification/notification-channels.md)。

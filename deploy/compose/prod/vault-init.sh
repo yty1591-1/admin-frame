@@ -2,14 +2,14 @@
 # 本机 prod 演练：初始化 / 解封 file 存储 Vault，启用 Transit 并创建 configcenter 密钥。
 #
 # 前提：docker compose -f deploy/compose/prod-rehearsal.yml up -d vault
-# 用法：bash scripts/prod/vault-init.sh
+# 用法：bash deploy/compose/prod/vault-init.sh
 #
 # 首次 init 会把 unseal key / root token 写入 var/prod-vault/（gitignore）；
-# 之后重启只需本脚本解封。prod-services 会优先读取 var/prod-vault/root.token。
+# 之后重启只需本脚本解封。compose 通过 VAULT_TOKEN / 挂载 root.token 注入 config-api。
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 VAULT_ADDR="${VAULT_ADDR:-http://127.0.0.1:8200}"
 KEY_NAME="${CONFIGCENTER_VAULT_TRANSIT_KEY:-configcenter}"
 STATE_DIR="${PROD_VAULT_STATE_DIR:-$ROOT/var/prod-vault}"
@@ -138,4 +138,4 @@ curl -fsS -H "X-Vault-Token: $VAULT_TOKEN" \
 
 printf 'OK: Vault Transit key=%s addr=%s（token → %s）\n' \
   "$KEY_NAME" "$VAULT_ADDR" "$ROOT_TOKEN_FILE"
-printf '请确认 scripts/prod/.env 含 CONFIGCENTER_KEK_DRIVER=vault；VAULT_TOKEN 由 prod-services 自动读取 root.token（仅注入 config-api）。\n'
+printf '请确认 deploy/compose/prod.env 含 CONFIGCENTER_KEK_DRIVER=vault；compose 会读取 root.token 注入 config-api。\n'

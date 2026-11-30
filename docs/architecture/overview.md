@@ -1133,18 +1133,12 @@ git clone <repo>
 cd myproject
 
 # 无需复制配置样例：首次启动经安装向导播种（CFG-04 / CFG-09 / ADR-0018）
-
-# 本地依赖
-docker compose -f deploy/compose/local.yml up -d
-
-make build
-make local-start   # config-api 就绪后自动驱动安装向导（begin → apply → complete）
-./bin/admin-api   # A 端
-./bin/biz-api     # B 端
-./bin/c-api       # C 端
+make local-env
+make local-up      # Compose：依赖 + 迁移 + 安装向导 + 五进程容器
+# 宿主机调试单进程仍可用 make run-admin 等（DSN/URL 改 127.0.0.1）
 ```
 
-细节见 `docs/` 或 `scripts/`。
+细节见 [本地开发指南](../guides/local-development.md)。
 
 ### 附录 B：参考
 

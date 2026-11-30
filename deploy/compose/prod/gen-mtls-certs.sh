@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 生成本机 prod 演练用自签 CA / server / 各进程 client 证书到 var/prod-mtls/。
 #
-# 用法：bash scripts/prod/gen-mtls-certs.sh
+# 用法：bash deploy/compose/prod/gen-mtls-certs.sh
 # mTLS=require 时服务身份取自客户端证书（URI SAN > DNS > CN），
 # 因此每个进程必须有独立证书，CN 与 CONFIG_SERVICE_IDENTITY / grant 白名单一致。
 #
@@ -10,7 +10,7 @@
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 OUT="${PROD_MTLS_DIR:-$ROOT/var/prod-mtls}"
 mkdir -p "$OUT"
 
@@ -31,7 +31,7 @@ else
 fi
 
 if [[ "$need_regen" -eq 0 ]]; then
-  printf 'OK: 已存在 %s（FORCE_REGEN=1 可强制重生成；重生成后须重启全部五进程）\n' "$OUT"
+  printf 'OK: 已存在 %s（FORCE_REGEN=1 可强制重生成；重生成后须重启应用栈）\n' "$OUT"
   exit 0
 fi
 

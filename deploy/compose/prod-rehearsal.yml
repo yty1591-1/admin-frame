@@ -1,15 +1,17 @@
-# 本机 prod 演练依赖入口。
+# 本机 prod 演练入口：基础设施 + Vault + mTLS 五进程应用栈。
 #
-# 能力：MySQL + Redis（鉴权）+ RustFS + Vault（file 存储）。
-# 口令 / root token 均为演练固定值，禁止用于任何真实环境。
+# 能力：MySQL + Redis（鉴权）+ RustFS + Vault（file 存储）+ 应用进程。
+# 口令 / root token / 自签证书均为演练固定值，禁止用于任何真实环境。
 #
 # 用法：
-#   docker compose -f deploy/compose/prod-rehearsal.yml up -d --wait
-#   make prod-deps
-#   bash scripts/prod/vault-init.sh
+#   make prod-up
+#   # 或拆步：prod-deps → prod-env → prod-certs → prod-vault-init → prod-start
 #
-# 端口均绑 127.0.0.1：MySQL 3306、Redis 6379、RustFS 19000/19001、Vault 8200。
+# 端口均绑 127.0.0.1：MySQL 3306、Redis 6379、RustFS 19000/19001、Vault 8200、
+# config-api 8085、admin 8081、biz 8082、c 8083、worker 8090。
 # 与 local/ci compose 端口冲突时请先停掉另一套。
+#
+# 最小启动：不自动 begin/apply/complete；业务配置请用 Admin /setup/install。
 
 name: admin-frame-prod-rehearsal
 
@@ -17,6 +19,31 @@ include:
   - path: services/core.yml
   - path: services/object.yml
   - path: services/vault.yml
+  - path: services/apps.yml
+
+x-prod-env: &prod-env
+  ADMIN_FRAME_DB_DRIVER: ${ADMIN_FRAME_DB_DRIVER:-mysql}
+  ADMIN_FRAME_DB_DSN: ${ADMIN_FRAME_DB_DSN:-root:root@tcp(mysql:3306)/admin_frame_prod?parseTime=true&loc=UTC&charset=utf8mb4}
+  CONFIGCENTER_ENV: prod
+  CONFIGCENTER_CACHE_DIR: ${CONFIGCENTER_CACHE_DIR:-/tmp/configcenter-cache-prod}
+  CONFIGCENTER_KEK_DRIVER: vault
+  CONFIGCENTER_VAULT_TRANSIT_KEY: ${CONFIGCENTER_VAULT_TRANSIT_KEY:-configcenter}
+  CONFIG_INSTALL_SETUP_TOKEN: ${CONFIG_INSTALL_SETUP_TOKEN:-prod-rehearsal-install-setup-token-32b}
+  VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
+  CONFIG_API_URL: ${CONFIG_API_URL:-https://config-api:8085}
+  CONFIG_API_ADDR: ":8085"
+  CONFIG_API_MTLS: require
+  CONFIG_API_TLS_CERT: /certs/server.crt
+  CONFIG_API_TLS_KEY: /certs/server.key
+  CONFIG_API_TLS_CLIENT_CA: /certs/ca.crt
+  CONFIG_API_TLS_CA: /certs/ca.crt
+  CONFIG_API_NAMESPACE_ALLOWLIST: ${CONFIG_API_NAMESPACE_ALLOWLIST:-*:platform,identity,iam,audit,tenant,notification,featureflag,config}
+  CONFIG_BOOTSTRAP_GRANT_IDENTITY: ${CONFIG_BOOTSTRAP_GRANT_IDENTITY:-config-api,admin-api,biz-api,c-api,worker}
+  # config-api prod 自举用 local 存储；容器内 appuser 不能写 /app/var。
+  ADMIN_FRAME_STORAGE_LOCAL_ROOT: ${ADMIN_FRAME_STORAGE_LOCAL_ROOT:-/tmp/prod-storage}
+
+x-mtls-certs: &mtls-certs
+  - ../../var/prod-mtls:/certs:ro
 
 services:
   mysql:
@@ -33,9 +60,143 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "prod-rehearsal-redis"]
     ports:
       - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=prod-rehearsal-redis redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   rustfs:
     ports:
       # 宿主机用 19000/19001，避免与本机其它 S3 兼容服务占用 :9000 冲突。
       - "127.0.0.1:19000:9000"
       - "127.0.0.1:19001:9001"
+
+  migrate:
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      ADMIN_FRAME_DB_DRIVER: ${ADMIN_FRAME_DB_DRIVER:-mysql}
+      ADMIN_FRAME_DB_DSN: ${ADMIN_FRAME_DB_DSN:-root:root@tcp(mysql:3306)/admin_frame_prod?parseTime=true&loc=UTC&charset=utf8mb4}
+
+  config-api:
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      vault:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: config-api
+      ADMIN_FRAME_ID_NODE_ID: "1"
+      CONFIG_API_CLIENT_CERT: /certs/client-config-api.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-config-api.key
+      # make prod-start / prod-up 从 var/prod-vault/root.token 导出。
+      # 不用 ${VAULT_TOKEN:?…}：prod-deps 只起基础设施时也会解析整份文件。
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      # mTLS=require：健康检查须带客户端证书（CN=config-api）。
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "--cacert",
+          "/certs/ca.crt",
+          "--cert",
+          "/certs/client-config-api.crt",
+          "--key",
+          "/certs/client-config-api.key",
+          "https://127.0.0.1:8085/healthz",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  worker:
+    depends_on:
+      config-api:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: worker
+      ADMIN_FRAME_ID_NODE_ID: "5"
+      CONFIG_API_CLIENT_CERT: /certs/client-worker.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-worker.key
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 25s
+
+  admin-api:
+    depends_on:
+      config-api:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: admin-api
+      ADMIN_FRAME_ID_NODE_ID: "2"
+      CONFIG_API_CLIENT_CERT: /certs/client-admin-api.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-admin-api.key
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 25s
+
+  biz-api:
+    depends_on:
+      config-api:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: biz-api
+      ADMIN_FRAME_ID_NODE_ID: "3"
+      CONFIG_API_CLIENT_CERT: /certs/client-biz-api.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-biz-api.key
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 25s
+
+  c-api:
+    depends_on:
+      config-api:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: c-api
+      ADMIN_FRAME_ID_NODE_ID: "4"
+      CONFIG_API_CLIENT_CERT: /certs/client-c-api.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-c-api.key
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8083/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 25s

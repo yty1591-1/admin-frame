@@ -248,7 +248,7 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 
 	// 安装流程对所有环境统一（ADR-0018）：启动期只保证安装态行存在，
 	// 仅已 ready 的环境做幂等播种（补齐新增键）；pending/installing/failed
-	// 一律等待安装向导，由 scripts/local|prod 的安装步骤驱动 begin→apply→complete。
+	// 一律等待安装向导，由 deploy/compose 安装步骤或 Admin /setup/install 驱动。
 	if _, ensureErr := installService.EnsureState(context.Background(), deps.Config.Env, domain.InstallPending); ensureErr != nil {
 		return nil, fmt.Errorf("configcenter ensure install state: %w", ensureErr)
 	}

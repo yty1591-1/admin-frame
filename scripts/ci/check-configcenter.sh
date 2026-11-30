@@ -293,12 +293,12 @@ require_grep "cmd/c-api/main.go" "configboot.Load" "c-api 拉取启动"
 require_grep "cmd/worker/main.go" "configboot.Load" "worker 拉取启动"
 if grep -RIn --exclude-dir=.git --exclude='check-configcenter.sh' --exclude='_*' \
   -E 'snapshotconfig\.RequireLoad|CONFIGCENTER_SNAPSHOT_|CONFIGCENTER_ALLOW_MISSING_CONFIG' \
-  cmd pkg internal scripts/local docs/standards/config-standards.md docs/architecture/overview.md 2>/dev/null \
+  cmd pkg internal deploy/compose docs/standards/config-standards.md docs/architecture/overview.md 2>/dev/null \
   | grep -vE 'ADR-0016|deprecated|已移除|BREAKING|升级说明' >/dev/null; then
   fail "仍存在快照签名启动残留"
   grep -RIn --exclude-dir=.git --exclude='check-configcenter.sh' --exclude='_*' \
     -E 'snapshotconfig\.RequireLoad|CONFIGCENTER_SNAPSHOT_|CONFIGCENTER_ALLOW_MISSING_CONFIG' \
-    cmd pkg internal scripts/local docs/standards/config-standards.md docs/architecture/overview.md 2>/dev/null | head -n 40 >&2 || true
+    cmd pkg internal deploy/compose docs/standards/config-standards.md docs/architecture/overview.md 2>/dev/null | head -n 40 >&2 || true
 else
   ok "无 RequireLoad / 快照签名环境变量残留"
 fi

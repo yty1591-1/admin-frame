@@ -204,7 +204,7 @@ POST /internal/v1/install/complete {owner}
 | 门禁 | `scripts/ci/check-configcenter.sh` | 断言每个 `Required` 键可经向导填写（非敏感或带 `SecretRule`）；install 端点与状态机契约 |
 | 装配 | `cmd/internal/configcenterruntime/runtime.go` | 删除 `IsProdLikeEnv` 分支：一律 `EnsureState(pending)`，仅 `ready` 时幂等 `bootstrap`/`bootstrapSecrets`；删除 `MarkReady` |
 | 装配 | `internal/configcenter/app/install.go` | `RequireSetupTokenConfigured` 对所有环境强制；删除 `MarkReady` |
-| 本地编排 | `scripts/local/{dev-services.sh,dev-services.ps1,env.example}`、Makefile | dev 固定 token；`start` 在 config-api 就绪后自动驱动向导；新增 `install` 子命令与 `make local-install` |
+| 本地编排 | `deploy/compose/local.yml`、`deploy/compose/scripts/install-wizard.sh`、Makefile | dev 固定 token；Compose `install-runner` 在 config-api 就绪后自动驱动向导；`make local-install` 可重跑 |
 
 ## 实施状态（2026-11-21）
 

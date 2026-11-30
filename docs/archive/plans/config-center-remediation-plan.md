@@ -272,7 +272,7 @@
 
 | 风险 | 缓解 |
 |------|------|
-| Wave 0 收紧后本地开发摩擦 | 保留 local/dev 回退；`scripts/local` 与 runbook 给一份最小密钥播种步骤 |
+| Wave 0 收紧后本地开发摩擦 | 保留 local/dev 回退；`deploy/compose/local.yml` 与 runbook 给一份最小密钥播种步骤 |
 | 密钥迁入导致已有环境缺 grant | 提供一次性 migrate/grant 脚本；staging 先演练 |
 | dry-run Validate 与多进程配置子集不一致 | dry-run 按 namespace 使用与目标进程相同的 Validate 入口 |
 | mTLS 强制阻断现有联调 | 分环境开关；dev 可 optional，文档标明禁止用于 staging |

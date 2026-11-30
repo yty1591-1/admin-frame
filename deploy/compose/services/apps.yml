@@ -1,0 +1,71 @@
+# 共享：应用进程镜像构建定义（local / prod-rehearsal 入口覆盖 env、端口与依赖）。
+# 构建上下文为仓库根；target 与 CMD 对齐 deploy/docker/Dockerfile。
+# 相对路径以本文件所在目录为基准。
+
+x-build-args: &build-args
+  VERSION: ${VERSION:-local}
+  COMMIT: ${COMMIT:-none}
+  BUILD_TIME: ${BUILD_TIME:-unknown}
+
+services:
+  migrate:
+    image: admin-frame/migrate:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: migrate
+      args:
+        <<: *build-args
+        CMD: migrate
+    restart: "no"
+    command: ["-dir", "migrations", "-action", "up"]
+
+  config-api:
+    image: admin-frame/config-api:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: config-api
+      args:
+        <<: *build-args
+        CMD: config-api
+
+  worker:
+    image: admin-frame/worker:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: worker
+      args:
+        <<: *build-args
+        CMD: worker
+
+  admin-api:
+    image: admin-frame/admin-api:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: admin-api
+      args:
+        <<: *build-args
+        CMD: admin-api
+
+  biz-api:
+    image: admin-frame/biz-api:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: biz-api
+      args:
+        <<: *build-args
+        CMD: biz-api
+
+  c-api:
+    image: admin-frame/c-api:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: c-api
+      args:
+        <<: *build-args
+        CMD: c-api

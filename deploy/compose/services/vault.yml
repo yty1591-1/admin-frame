@@ -17,10 +17,10 @@ services:
     ports:
       - "127.0.0.1:8200:8200"
     volumes:
-      - ../../../scripts/prod/vault.hcl:/vault/config/vault.hcl:ro
+      - ../prod/vault.hcl:/vault/config/vault.hcl:ro
       - vault-data:/vault/file
     healthcheck:
-      # 未初始化 / 已封印也视为进程存活；真正解封由 scripts/prod/vault-init.sh 完成。
+      # 未初始化 / 已封印也视为进程存活；真正解封由 deploy/compose/prod/vault-init.sh 完成。
       test:
         [
           "CMD-SHELL",

@@ -6,7 +6,7 @@
 // 用法：
 //
 //	$env:ADMIN_FRAME_DB_DSN='root:root@tcp(127.0.0.1:3306)/admin_frame_dev?parseTime=true&loc=UTC&charset=utf8mb4'
-//	go run ./scripts/local/configcenter-drill -out docs/incident/drills/artifacts/configcenter-pull
+//	go run ./scripts/tools/configcenter-drill -out docs/incident/drills/artifacts/configcenter-pull
 package main
 
 import (

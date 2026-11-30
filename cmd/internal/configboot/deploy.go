@@ -29,8 +29,13 @@ func ApplyConfigAPIBootstrapValues(values map[string]string, env string) {
 	SetIfEmpty(values, "auth.jwt.audience", "internal")
 	SetIfEmpty(values, "auth.jwt.secret", configAPIProcessJWTSecret)
 	// 进程本地盘即可；业务快照仍按 prod-like overlay 播种 storage.driver=s3。
+	// 容器内 /app 对 appuser 只读：优先 ADMIN_FRAME_STORAGE_LOCAL_ROOT（如 /tmp/...）。
 	SetIfEmpty(values, "storage.driver", "local")
-	SetIfEmpty(values, "storage.local.root", "var/prod-storage")
+	if root := strings.TrimSpace(os.Getenv("ADMIN_FRAME_STORAGE_LOCAL_ROOT")); root != "" {
+		SetIfEmpty(values, "storage.local.root", root)
+	} else {
+		SetIfEmpty(values, "storage.local.root", "var/prod-storage")
+	}
 	SetIfEmpty(values, "audit.store", "db")
 	SetIfEmpty(values, "http.timeout", "30s")
 }

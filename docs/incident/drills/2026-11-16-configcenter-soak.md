@@ -26,7 +26,7 @@
 |---|--------|------|
 | 1 | MySQL / Redis 已起（integration compose） | 通过 |
 | 2 | 迁移 `000030`～`000032` 已 up | 通过 |
-| 3 | 演练脚本 `scripts/local/configcenter-drill` | 通过 |
+| 3 | 演练脚本 `scripts/tools/configcenter-drill` | 通过 |
 | 4 | 集成测试 `CONFIGCENTER_TEST_MYSQL_DSN` | 通过（见 §4） |
 
 ## 3. 场景矩阵与结果
@@ -88,7 +88,7 @@ docker compose -f docker-compose.integration.yml up -d mysql redis
 $env:ADMIN_FRAME_DB_DRIVER='mysql'
 $env:ADMIN_FRAME_DB_DSN='root:root@tcp(127.0.0.1:3306)/admin_frame_dev?parseTime=true&loc=UTC&charset=utf8mb4'
 .\bin\migrate.exe -dir migrations -action up
-go run ./scripts/local/configcenter-drill -out docs/incident/drills/artifacts/2026-11-16-configcenter
+go run ./scripts/tools/configcenter-drill -out docs/incident/drills/artifacts/2026-11-16-configcenter
 ```
 
 ## 7. T4 非密钥基线收缩（同日追加）

@@ -9,7 +9,7 @@ PYTHON ?= python3
 
 .PHONY: build build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate \
 	run-admin run-biz run-c run-worker run-config run-robot-tunnel \
-	local-deps local-env local-migrate local-start local-stop local-restart local-status local-up \
+	local-deps local-deps-object local-env local-migrate local-start local-stop local-restart local-status local-install local-up \
 	prod-deps prod-env prod-certs prod-vault-init prod-migrate prod-start prod-stop prod-restart prod-status prod-up \
 	test test-ci test-integration check-test-gates lint fmt fmt-check tidy tidy-check \
 	check-transport check-debug check-openapi openapi-docs openapi-client openapi-bundle openapi-changelog openapi-artifacts check-deps check-no-static-config \
@@ -43,9 +43,8 @@ build-robot-tunnel:
 build-migrate:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
 
-# 业务进程按 ADR-0016 从 config-api 拉取；先起 config-api，再导出
-# CONFIG_API_URL / CONFIG_SERVICE_IDENTITY / CONFIGCENTER_ENV 与 ADMIN_FRAME_DB_* /
-# ADMIN_FRAME_REDIS_*（见 docs/local-development.md）。
+# 业务进程按 ADR-0016 从 config-api 拉取；容器编排见 docs/guides/local-development.md。
+# 单进程排障仍可用下方 run-*（须自行 export 引导变量与 CONFIG_SERVICE_IDENTITY）。
 run-config: build-config
 	./$(BIN_DIR)/config-api
 
@@ -64,101 +63,87 @@ run-worker: build-worker
 run-robot-tunnel: build-robot-tunnel
 	./$(BIN_DIR)/robot-tunnel
 
-# ---------- 本地开发编排（五进程 + 依赖）----------
-# 文档：docs/local-development.md
-# Windows 原生 PowerShell 可用：pwsh -File scripts/local/dev-services.ps1 <action>
+# ---------- 本地开发编排（Docker Compose 五进程 + 依赖）----------
+# 文档：docs/guides/local-development.md
+COMPOSE_LOCAL = docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env
+COMPOSE_PROD = docker compose -f deploy/compose/prod-rehearsal.yml --env-file deploy/compose/prod.env
 
 local-deps:
-	docker compose -f deploy/compose/local.yml up -d
+	docker compose -f deploy/compose/local.yml up -d mysql redis
 
 local-deps-object:
 	docker compose -f deploy/compose/local.yml --profile object up -d
 
 local-env:
-	@bash -c 'test -f scripts/local/.env || cp scripts/local/env.example scripts/local/.env; echo "OK: scripts/local/.env"'
+	@bash -c 'test -f deploy/compose/local.env || cp deploy/compose/local.env.example deploy/compose/local.env; echo "OK: deploy/compose/local.env"'
 
-local-migrate: local-env build-migrate
-	@bash -c 'set -a; . scripts/local/.env; set +a; exec ./$(BIN_DIR)/migrate -dir migrations -action up'
+local-migrate: local-env
+	$(COMPOSE_LOCAL) run --rm --build migrate
 
 local-start: local-env
-	bash scripts/local/dev-services.sh start
+	$(COMPOSE_LOCAL) up -d --build --wait
 
 local-stop:
-	bash scripts/local/dev-services.sh stop
+	$(COMPOSE_LOCAL) stop config-api worker admin-api biz-api c-api
 
 local-restart: local-env
-	bash scripts/local/dev-services.sh restart
+	$(COMPOSE_LOCAL) up -d --build --force-recreate --wait config-api install-runner worker admin-api biz-api c-api
 
 local-status:
-	bash scripts/local/dev-services.sh status
+	$(COMPOSE_LOCAL) ps
 
 # 重跑安装向导（config-api 需已就绪；ready 时为空操作）
-local-install:
-	bash scripts/local/dev-services.sh install
+local-install: local-env
+	$(COMPOSE_LOCAL) run --rm install-runner
 
-# 一键：依赖 → env → 迁移 → 启动（首次本机推荐）
-local-up: local-deps local-env
-	bash scripts/local/dev-services.sh start --migrate
+# 一键：env → 构建并拉起依赖 + 迁移 + 安装向导 + 五进程
+local-up: local-env
+	$(COMPOSE_LOCAL) up -d --build --wait
 
-# ---------- 本机 prod 演练编排（Vault + mTLS + 五进程）----------
-# 文档：docs/prod-rehearsal.md
-# Windows_NT（原生 make）：直接走 prod-services.ps1。
-# 其它（含 WSL）：bash prod-services.sh；WSL/Git Bash 内会再转调 .ps1（路径已转换）。
-# 勿在 WSL 里用 nohup 拉 Windows .exe。
+# ---------- 本机 prod 演练编排（Vault + mTLS + Compose 五进程）----------
+# 文档：docs/guides/prod-rehearsal.md
 
 prod-deps:
-	docker compose -f deploy/compose/prod-rehearsal.yml up -d --wait
+	docker compose -f deploy/compose/prod-rehearsal.yml up -d --wait mysql redis rustfs rustfs-init vault
 
 prod-env:
-	@bash -c 'test -f scripts/prod/.env || cp scripts/prod/env.example scripts/prod/.env; echo "OK: scripts/prod/.env"'
+	@bash -c 'test -f deploy/compose/prod.env || cp deploy/compose/prod.env.example deploy/compose/prod.env; echo "OK: deploy/compose/prod.env"'
 
 prod-certs:
-	bash scripts/prod/gen-mtls-certs.sh
+	bash deploy/compose/prod/gen-mtls-certs.sh
 
 prod-vault-init:
-	bash scripts/prod/vault-init.sh
+	bash deploy/compose/prod/vault-init.sh
 
-ifeq ($(OS),Windows_NT)
-PROD_PS = powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prod/prod-services.ps1
+# 导出 Vault root token 后拉起应用栈（migrate 含在 compose 依赖图内）。
+define PROD_COMPOSE_UP
+	@test -f var/prod-vault/root.token || (echo "ERROR: missing var/prod-vault/root.token; run make prod-vault-init" >&2; exit 1)
+	@VAULT_TOKEN=$$(tr -d '[:space:]' < var/prod-vault/root.token) \
+		$(COMPOSE_PROD) up -d --build --wait
+endef
 
 prod-migrate: prod-env
-	$(PROD_PS) migrate
+	@test -f var/prod-vault/root.token || (echo "ERROR: missing var/prod-vault/root.token; run make prod-vault-init" >&2; exit 1)
+	@VAULT_TOKEN=$$(tr -d '[:space:]' < var/prod-vault/root.token) \
+		$(COMPOSE_PROD) run --rm --build migrate
 
-prod-start: prod-env prod-vault-init
-	$(PROD_PS) start
+prod-start: prod-env prod-certs prod-vault-init
+	$(PROD_COMPOSE_UP)
 
 prod-stop:
-	$(PROD_PS) stop
+	$(COMPOSE_PROD) stop config-api worker admin-api biz-api c-api
 
-prod-restart: prod-env prod-vault-init
-	$(PROD_PS) restart
+prod-restart: prod-env prod-certs prod-vault-init
+	@test -f var/prod-vault/root.token || (echo "ERROR: missing var/prod-vault/root.token; run make prod-vault-init" >&2; exit 1)
+	@VAULT_TOKEN=$$(tr -d '[:space:]' < var/prod-vault/root.token) \
+		$(COMPOSE_PROD) up -d --build --force-recreate --wait config-api worker admin-api biz-api c-api
 
 prod-status:
-	$(PROD_PS) status
+	$(COMPOSE_PROD) ps
 
 # 一键：依赖 → env → 证书 → Vault Transit → 迁移 → 启动
 prod-up: prod-deps prod-env prod-certs prod-vault-init
-	$(PROD_PS) start -Migrate
-else
-prod-migrate: prod-env
-	bash scripts/prod/prod-services.sh migrate
-
-prod-start: prod-env prod-vault-init
-	bash scripts/prod/prod-services.sh start
-
-prod-stop:
-	bash scripts/prod/prod-services.sh stop
-
-prod-restart: prod-env prod-vault-init
-	bash scripts/prod/prod-services.sh restart
-
-prod-status:
-	bash scripts/prod/prod-services.sh status
-
-# 一键：依赖 → env → 证书 → Vault Transit → 迁移 → 启动
-prod-up: prod-deps prod-env prod-certs prod-vault-init
-	bash scripts/prod/prod-services.sh start --migrate
-endif
+	$(PROD_COMPOSE_UP)
 
 test:
 	$(GO) test ./...
@@ -470,6 +455,7 @@ docker:
 	docker build --target biz-api --build-arg CMD=biz-api --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/biz-api:local .
 	docker build --target c-api --build-arg CMD=c-api --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/c-api:local .
 	docker build --target worker --build-arg CMD=worker --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/worker:local .
+	docker build --target config-api --build-arg CMD=config-api --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/config-api:local .
 	docker build --target robot-tunnel --build-arg CMD=robot-tunnel --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/robot-tunnel:local .
 	docker build --target migrate --build-arg CMD=migrate --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/migrate:local .
 
@@ -493,7 +479,7 @@ docker-push:
 		echo "error: set VERSION=<semver|sha>; the local tag must not be pushed (RELS-01/§9)" >&2; \
 		exit 1; \
 	fi
-	@set -e; for cmd in admin-api biz-api c-api worker robot-tunnel migrate; do \
+	@set -e; for cmd in admin-api biz-api c-api worker config-api robot-tunnel migrate; do \
 		img="$(IMAGE_REGISTRY)/$(IMAGE_NAMESPACE)/$$cmd:$(VERSION)"; \
 		echo "==> push $$img"; \
 		docker build --target $$cmd \
