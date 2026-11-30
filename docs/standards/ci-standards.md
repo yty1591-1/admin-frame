@@ -608,7 +608,8 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 |----|------|
 | 触发 | push `main`/`master`、push `v*` tag、手动 `workflow_dispatch`；**不在 PR 触发**（RELS-16：PR / fork 不得写入可被部署引用的仓库） |
 | 注册表 | 默认 `ghcr.io`（`GITHUB_TOKEN` 推送）；其它 registry 设 Repository variable `IMAGE_REGISTRY`，并配 `IMAGE_REGISTRY_USERNAME`（variable）+ `IMAGE_REGISTRY_PASSWORD`（secret）。**Gitea 的 `GITHUB_TOKEN` 对 ghcr.io 无效**，非 GitHub 平台必须显式配置，否则 `image` job 显式失败（见 §3.4.1） |
-| 镜像名 | `<registry>/<owner>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz 各自独立，RELS-05） |
+| 命名空间 | Repository variable `IMAGE_NAMESPACE`；未设时：`ghcr.io` → 仓库 owner，其它 registry（Harbor 等）→ `admin_frame`。生产 promote 目标由 `PROD_IMAGE_NAMESPACE`（默认 `admin_frame_prod`）控制 |
+| 镜像名 | `<registry>/<namespace>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz 各自独立，RELS-05） |
 | 标签 | 分支：`sha-<short>`；tag：`<semver>` 与 `<semver>-sha-<short>`；**禁止** `latest`（RELS-01） |
 | 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端 `frontend/scripts/deploy/Dockerfile` 的 `build` 阶段**同样固定 `--platform=$BUILDPLATFORM`**（产物是静态文件，与目标架构无关），仅 nginx 运行阶段按 `TARGETARCH` 取镜像；缓存 scope 按镜像名隔离 |
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |

@@ -2,7 +2,9 @@
 # 变更本文件须同步审查 docs/standards/ci-standards.md、docs/standards/release-standards.md。
 #
 # 触发：push 到 main/master、push v* tag、手动。
-# 产物：<registry>/<owner>/<cmd>:<version>，多架构 linux/amd64 + linux/arm64，推后 Trivy 扫描。
+# 产物：<registry>/<namespace>/<cmd>:<version>，多架构 linux/amd64 + linux/arm64，推后 Trivy 扫描。
+# namespace：Repository variable `IMAGE_NAMESPACE`；未设时 ghcr.io 用仓库 owner，
+# 其它 registry（Harbor 等）默认 `admin_frame`（与 retention / release.yml 对齐）。
 # 供应链（ENT-19 / RELEASE_STANDARDS §6）：按 **digest** 生成 CycloneDX SBOM 并上传 artifact，
 # 用 cosign keyless 对 digest 签名、把 SBOM 作为 attestation 附加到 digest 上。
 # 发布资产（RELS-15）：`v*` tag 额外产出 GitHub Release——5 个二进制的 linux/amd64+arm64
@@ -47,6 +49,8 @@ permissions:
 
 env:
   REGISTRY: ${{ vars.IMAGE_REGISTRY || 'ghcr.io' }}
+  # 镜像路径第二段。Harbor 候选项目为 admin_frame；ghcr.io 未覆盖时回落到仓库 owner。
+  IMAGE_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
   PLATFORMS: linux/amd64,linux/arm64
   # 供应链工具版本钉扎（SB-07）：禁止 latest / master，否则校验逻辑随上游漂移。
   COSIGN_VERSION: v2.4.1
@@ -114,13 +118,21 @@ jobs:
         run: |
           set -euo pipefail
           # RELS-01/§3：CI/预发用 <git-sha>，生产用 <semver>；本地 :local 不得推送。
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          # 路径：<registry>/<namespace>/<cmd>。Harbor 项目是 admin_frame，不是 GitHub owner。
+          if [[ -n "${IMAGE_NAMESPACE:-}" ]]; then
+            ns="${IMAGE_NAMESPACE}"
+          elif [[ "${REGISTRY}" == "ghcr.io" ]]; then
+            ns="${GITHUB_REPOSITORY_OWNER}"
+          else
+            ns="admin_frame"
+          fi
+          ns="${ns,,}"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
           else
             version="sha-${GITHUB_SHA::7}"
           fi
-          echo "owner=${owner}" >> "$GITHUB_OUTPUT"
+          echo "owner=${ns}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           commit="${GITHUB_SHA::7}"
           build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -136,9 +148,10 @@ jobs:
             echo "${extra_args}"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
-          echo "image=${REGISTRY}/${owner}/${MATRIX_CMD}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${ns}/${MATRIX_CMD}" >> "$GITHUB_OUTPUT"
         env:
           MATRIX_CMD: ${{ matrix.cmd }}
+          IMAGE_NAMESPACE: ${{ env.IMAGE_NAMESPACE }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -495,8 +508,18 @@ jobs:
 
       - name: Resolve release version
         id: ver
+        env:
+          IMAGE_NAMESPACE: ${{ env.IMAGE_NAMESPACE }}
         run: |
           set -euo pipefail
+          if [[ -n "${IMAGE_NAMESPACE:-}" ]]; then
+            ns="${IMAGE_NAMESPACE}"
+          elif [[ "${REGISTRY}" == "ghcr.io" ]]; then
+            ns="${GITHUB_REPOSITORY_OWNER}"
+          else
+            ns="admin_frame"
+          fi
+          echo "owner=${ns,,}" >> "$GITHUB_OUTPUT"
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
           echo "commit=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
           echo "build_time=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
@@ -540,23 +563,45 @@ jobs:
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Resolve registry credentials
+        id: reg
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${REGISTRY}" == "ghcr.io" ]]; then
+            echo "username=${GITHUB_ACTOR}" >> "$GITHUB_OUTPUT"
+            echo "password=${GITHUB_TOKEN}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "${REG_USER:-}" || -z "${REG_PASS:-}" ]]; then
+            echo "::error::REGISTRY=${REGISTRY} 需要 IMAGE_REGISTRY_USERNAME / IMAGE_REGISTRY_PASSWORD"
+            exit 1
+          fi
+          echo "username=${REG_USER}" >> "$GITHUB_OUTPUT"
+          echo "password=${REG_PASS}" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REG_USER: ${{ vars.IMAGE_REGISTRY_USERNAME }}
+          REG_PASS: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
+
       - name: Log in to registry
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ steps.reg.outputs.username }}
+          password: ${{ steps.reg.outputs.password }}
 
       - name: Resolve image digests
         env:
           VERSION: ${{ steps.ver.outputs.version }}
-          OWNER: ${{ github.repository_owner }}
+          NS: ${{ steps.ver.outputs.owner }}
         run: |
           set -euo pipefail
-          owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
+          ns="$(printf '%s' "${NS}" | tr '[:upper:]' '[:lower:]')"
           : > dist/digests.txt
           for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz; do
-            image="${REGISTRY}/${owner}/${cmd}:${VERSION}"
+            image="${REGISTRY}/${ns}/${cmd}:${VERSION}"
             digest=""
             for attempt in 1 2 3 4 5; do
               digest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"')"
@@ -578,10 +623,10 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
           COMMIT: ${{ steps.ver.outputs.commit }}
           BUILD_TIME: ${{ steps.ver.outputs.build_time }}
-          OWNER: ${{ github.repository_owner }}
+          NS: ${{ steps.ver.outputs.owner }}
         run: |
           set -euo pipefail
-          owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
+          ns="$(printf '%s' "${NS}" | tr '[:upper:]' '[:lower:]')"
           {
             echo "{"
             printf '  "version": "%s",\n' "${VERSION}"
@@ -592,7 +637,7 @@ jobs:
             while read -r cmd digest; do
               [[ "${first}" -eq 1 ]] || echo ","
               first=0
-              printf '    "%s": "%s/%s/%s@%s"' "${cmd}" "${REGISTRY}" "${owner}" "${cmd}" "${digest}"
+              printf '    "%s": "%s/%s/%s@%s"' "${cmd}" "${REGISTRY}" "${ns}" "${cmd}" "${digest}"
             done < dist/digests.txt
             echo ""
             echo "  }"
