@@ -209,7 +209,9 @@ func TestBizPermissionCatalogFiltersAdminOnly(t *testing.T) {
 	rt := f.router(auth.Principal{Channel: auth.ChannelBiz, SubjectID: "u-1", MerchantID: "m-1"})
 
 	// 即使显式传 channel=admin，也必须被强制收敛到 biz。
-	rec, env := rt.do(t, http.MethodGet, "/biz/v1/iam/permissions?channel=admin", nil)
+	// page_size 取上限：B 端可见权限点数量会随域增长，默认 20 会截断 items，
+	// 使 total == len(items) 这条分页一致性断言误报；这里只关心过滤语义。
+	rec, env := rt.do(t, http.MethodGet, "/biz/v1/iam/permissions?channel=admin&page_size=100", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("permissions status=%d body=%s", rec.Code, rec.Body.String())
 	}

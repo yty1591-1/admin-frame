@@ -564,6 +564,7 @@ jobs:
           go build -ldflags "-s -w" -o bin/biz-api ./cmd/biz-api
           go build -ldflags "-s -w" -o bin/c-api ./cmd/c-api
           go build -ldflags "-s -w" -o bin/worker ./cmd/worker
+          go build -ldflags "-s -w" -o bin/robot-tunnel ./cmd/robot-tunnel
           go build -ldflags "-s -w" -o bin/migrate ./cmd/migrate
 
   # ENT-05/ENT-06：Chart 渲染、告警规则与看板一致性（helm/promtool 由 job 安装）。

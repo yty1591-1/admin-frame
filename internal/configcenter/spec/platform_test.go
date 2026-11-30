@@ -15,7 +15,7 @@ func TestPlatformCatalog(t *testing.T) {
 	}
 	wantNamespaces := []string{
 		spec.NamespaceAudit, spec.NamespaceIAM, spec.NamespaceIdentity,
-		spec.NamespaceNotification, spec.NamespacePlatform, spec.NamespaceTenant,
+		spec.NamespaceNotification, spec.NamespacePlatform, spec.NamespaceRobotGateway, spec.NamespaceTenant,
 	}
 	gotNamespaces := registry.Namespaces()
 	if len(gotNamespaces) != len(wantNamespaces) {

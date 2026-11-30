@@ -7,8 +7,8 @@ GOIMPORTS ?= $(GO) run golang.org/x/tools/cmd/goimports@v0.30.0
 GOVULNCHECK ?= $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.1.4
 PYTHON ?= python3
 
-.PHONY: build build-admin build-biz build-c build-worker build-migrate \
-	run-admin run-biz run-c run-worker run-config \
+.PHONY: build build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate \
+	run-admin run-biz run-c run-worker run-config run-robot-tunnel \
 	local-deps local-env local-migrate local-start local-stop local-restart local-status local-up \
 	prod-deps prod-env prod-certs prod-vault-init prod-migrate prod-start prod-stop prod-restart prod-status prod-up \
 	test test-ci test-integration check-test-gates lint fmt fmt-check tidy tidy-check \
@@ -20,7 +20,7 @@ PYTHON ?= python3
         check-authn check-deploy check-alerts check-backup check-configcenter check-doclinks check-secret-provider gitee-job ci ci-deps mock migrate-up vuln docker docker-admin docker-push ops-image supply-chain-rehearsal \
         ci-full ci-strict ci-race image-scan
 
-build: build-admin build-biz build-c build-worker build-config build-migrate
+build: build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate
 
 build-admin:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/admin-api ./cmd/admin-api
@@ -36,6 +36,9 @@ build-worker:
 
 build-config:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/config-api ./cmd/config-api
+
+build-robot-tunnel:
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/robot-tunnel ./cmd/robot-tunnel
 
 build-migrate:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
@@ -57,6 +60,9 @@ run-c: build-c
 
 run-worker: build-worker
 	./$(BIN_DIR)/worker
+
+run-robot-tunnel: build-robot-tunnel
+	./$(BIN_DIR)/robot-tunnel
 
 # ---------- 本地开发编排（五进程 + 依赖）----------
 # 文档：docs/local-development.md
@@ -454,6 +460,7 @@ docker:
 	docker build --target biz-api --build-arg CMD=biz-api --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/biz-api:local .
 	docker build --target c-api --build-arg CMD=c-api --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/c-api:local .
 	docker build --target worker --build-arg CMD=worker --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/worker:local .
+	docker build --target robot-tunnel --build-arg CMD=robot-tunnel --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/robot-tunnel:local .
 	docker build --target migrate --build-arg CMD=migrate --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t admin-frame/migrate:local .
 
 docker-admin:
@@ -476,7 +483,7 @@ docker-push:
 		echo "error: set VERSION=<semver|sha>; the local tag must not be pushed (RELS-01/§9)" >&2; \
 		exit 1; \
 	fi
-	@set -e; for cmd in admin-api biz-api c-api worker migrate; do \
+	@set -e; for cmd in admin-api biz-api c-api worker robot-tunnel migrate; do \
 		img="$(IMAGE_REGISTRY)/$(IMAGE_NAMESPACE)/$$cmd:$(VERSION)"; \
 		echo "==> push $$img"; \
 		docker build --target $$cmd \

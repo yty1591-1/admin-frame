@@ -90,8 +90,10 @@ fi
 sbom_step="$(step_block "${IMG_WF}" 'SBOM')"
 if [[ -z "${sbom_step}" ]]; then
   err "无法定位 ${IMG_WF} 中的 SBOM step（SB-02）"
-elif printf '%s' "${sbom_step}" | grep -q 'steps\.build\.outputs\.digest'; then
-  ok "SBOM step 按 steps.build.outputs.digest"
+# 接受两种来源：构建步骤直接输出的 digest，或独立的 digest 记录步骤
+# （push-by-digest 流程会引入后者，用于把「构建」与「打标签」解耦）。
+elif printf '%s' "${sbom_step}" | grep -qE 'steps\.(build|digest)\.outputs\.digest'; then
+  ok "SBOM step 按构建产出的 digest"
 else
   err "SBOM step 未按构建产出的 digest 生成——按 tag 生成会与最终部署的 digest 脱钩（SB-02）"
 fi
@@ -123,6 +125,14 @@ else
     err "cosign sign 出现在构建之前（第 ${sign_line} 行 < 第 ${build_line} 行），签不到任何产物（SB-04）"
   else
     ok "sign 在 build 之后"
+  fi
+  # REL-D04：签名必须晚于扫描。签在扫描之前，等于给一个还没过关的产物背书；
+  # 若扫描失败，那个已签名的 digest 仍然带着「本仓库认可」的凭据。
+  scan_line="$(code_line "${IMG_WF}" 'Trivy scan')"
+  if [[ -n "${scan_line}" && "${sign_line}" -lt "${scan_line}" ]]; then
+    err "cosign sign 出现在 Trivy 扫描之前（第 ${sign_line} 行 < 第 ${scan_line} 行）：先签后扫会给未过扫描的产物背书（RELS-06 / REL-D04）"
+  else
+    ok "sign 在 scan 之后"
   fi
 fi
 

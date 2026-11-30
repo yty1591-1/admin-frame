@@ -108,6 +108,7 @@ case "${job}" in
     go build -ldflags "-s -w" -o bin/biz-api ./cmd/biz-api
     go build -ldflags "-s -w" -o bin/c-api ./cmd/c-api
     go build -ldflags "-s -w" -o bin/worker ./cmd/worker
+    go build -ldflags "-s -w" -o bin/robot-tunnel ./cmd/robot-tunnel
     go build -ldflags "-s -w" -o bin/migrate ./cmd/migrate
     ;;
   frontend)

@@ -409,6 +409,14 @@ paths:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-approve'
   /admin/v1/tenants/{id}/approval/reject:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-reject'
+  /admin/v1/robots/devices:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-devices'
+  /admin/v1/robots/devices/{robot_id}:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device'
+  /admin/v1/robots/devices/{robot_id}/status:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
+  /admin/v1/robots/devices/{robot_id}/keys:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
 components:
   securitySchemes:
     bearerAuth:

@@ -151,6 +151,11 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionAuditQuery:               true,
 		audit.ActionAuditExport:              true,
 		audit.ActionAuditRetentionPurge:      true,
+		audit.ActionRobotDeviceRegister:      true,
+		audit.ActionRobotDeviceStatus:        true,
+		audit.ActionRobotKeysStage:           true,
+		audit.ActionRobotKeysRevoke:          true,
+		audit.ActionRobotTokenIssue:          true,
 	}
 	for _, a := range actions {
 		if !want[a] {

@@ -70,6 +70,15 @@ app.kubernetes.io/component: {{ .component }}
 {{- $_ := set $cfg "service" $w.serviceName -}}
 {{- $_ := set $cfg "channel" $w.channel -}}
 {{- $_ := set $cfg "addr" (printf ":%d" (int $w.port)) -}}
+{{- if and $w.tunnel $w.tunnel.enabled -}}
+{{- $robot := default dict (get $cfg "robotgateway") -}}
+{{- $tunnel := default dict (get $robot "tunnel") -}}
+{{- $_ := set $tunnel "enabled" true -}}
+{{- $_ := set $tunnel "listen_addr" (printf ":%d" (int ($w.tunnel.port | default 9443))) -}}
+{{- $_ := set $tunnel "client_ca_ref" "robotgateway.tunnel.client_ca" -}}
+{{- $_ := set $robot "tunnel" $tunnel -}}
+{{- $_ := set $cfg "robotgateway" $robot -}}
+{{- end -}}
 {{- if $w.statefulset.enabled -}}
 {{- $_ := set $cfg "id" (dict "node_id_source" "statefulset") -}}
 {{- else -}}

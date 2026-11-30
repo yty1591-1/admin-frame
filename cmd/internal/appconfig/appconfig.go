@@ -18,6 +18,7 @@ import (
 	identityconfig "github.com/admin-frame/admin-frame/internal/identity/config"
 	notificationconfig "github.com/admin-frame/admin-frame/internal/notification/config"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
+	robotgatewayconfig "github.com/admin-frame/admin-frame/internal/robotgateway/config"
 	tenantconfig "github.com/admin-frame/admin-frame/internal/tenant/config"
 	"github.com/admin-frame/admin-frame/pkg/config"
 )
@@ -31,6 +32,7 @@ type Config struct {
 	Audit        auditconfig.AuditConfig               `yaml:"audit"`
 	Tenant       tenantconfig.TenantConfig             `yaml:"tenant"`
 	Notification notificationconfig.NotificationConfig `yaml:"notification"`
+	RobotGateway robotgatewayconfig.Config             `yaml:"robotgateway"`
 }
 
 // ApplyDefaults 依次填充平台段与各域默认值。
@@ -40,6 +42,7 @@ func (c *Config) ApplyDefaults() {
 	c.IAM.ApplyDefaults()
 	c.Audit.ApplyDefaults()
 	c.Notification.ApplyDefaults()
+	c.RobotGateway.ApplyDefaults()
 }
 
 // Normalize 补齐平台段派生值、归一化 IAM 模式，并在同一次 Provider 解析中
@@ -67,12 +70,14 @@ func (c *Config) domainSecretTargets() []platformconfig.SecretTarget {
 
 // Validate 聚合平台段与全部域配置的错误，保持启动期一次性列出所有问题。
 func (c *Config) Validate() error {
+	c.RobotGateway.ApplyDefaults()
 	errs := c.ValidateErrors(c.IAM.Mode)
 	errs = append(errs,
 		c.IAM.Validate(c.Env, c.Channel, c.DB.Driver, c.Redis.Enabled(), c.Async.Enabled),
 		c.Identity.Validate(c.Env, c.Channel, c.Auth.EffectiveMode(c.Env), c.DB.Driver, c.Redis.Enabled(), c.Async.Enabled),
 		c.Audit.Validate(c.Env, c.DB.Driver, c.Storage.Driver),
 		c.Tenant.Validate(),
+		c.RobotGateway.Validate(),
 		c.validateM2MScopes(),
 	)
 	return errors.Join(errs...)

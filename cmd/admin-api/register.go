@@ -12,6 +12,7 @@ import (
 	featureflagruntime "github.com/admin-frame/admin-frame/cmd/internal/featureflagruntime"
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
+	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	tenantruntime "github.com/admin-frame/admin-frame/cmd/internal/tenantruntime"
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
@@ -23,6 +24,9 @@ import (
 	notificationadmin "github.com/admin-frame/admin-frame/internal/notification/transport/admin"
 	notificationrest "github.com/admin-frame/admin-frame/internal/notification/transport/rest"
 	"github.com/admin-frame/admin-frame/internal/platform"
+	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
+	robotgatewayadmin "github.com/admin-frame/admin-frame/internal/robotgateway/transport/admin"
+	"github.com/admin-frame/admin-frame/internal/shared/audit"
 	"github.com/admin-frame/admin-frame/internal/tenant/app"
 	tenantadmin "github.com/admin-frame/admin-frame/internal/tenant/transport/admin"
 )
@@ -121,7 +125,53 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 		}
 		notificationadmin.Register(mux, notificationHandler, deps.AuthMW, deps.RequirePermission)
 	}
+	// 机器人网关管理面：设备注册表与验签公钥治理。
+	// 装配失败只降级本域路由，不阻断其它 A 端链路（与 featureflag / configcenter 口径一致）；
+	// 但失败原因必须进日志，否则会退化成「接口莫名 404」。
+	if err := registerRobotGateway(deps, mux); err != nil {
+		deps.Logger.Warn("robotgateway admin runtime unavailable, robot management disabled", "error", err)
+	}
 	return nil
+}
+
+// registerRobotGateway 装配机器人网关 A 端管理路由（设备 + 公钥）。
+//
+// 管理面不加载签名私钥：私钥只属于 biz-api 的签发链路（需求文档 §7）。
+func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
+	gatewayRT, err := robotgatewayruntime.NewAdmin(deps, robotgatewayruntime.Options{})
+	if err != nil {
+		return err
+	}
+	handler, err := robotgatewayadmin.NewHandler(robotgatewayadmin.HandlerOptions{
+		Devices: gatewayRT.DeviceAdmin,
+		Keys:    gatewayRT.KeyAdmin,
+		Audit:   robotGatewayEmitter(deps),
+		IDs:     deps.IDs,
+		Service: deps.Config.Service,
+	})
+	if err != nil {
+		return err
+	}
+	robotgatewayadmin.Register(mux, handler, deps.AuthMW, deps.RequirePermission)
+	return nil
+}
+
+// robotGatewayEmitter 选择机器人网关的审计出口。
+//
+// 与 notification / featureflag 一致：有 outbox 走 outbox（与业务事务同源），
+// 否则退到审计表 + 结构化日志双出口。设备与密钥变更属于必审动作（AUD-01）。
+func robotGatewayEmitter(deps *platform.Deps) audit.Emitter {
+	slogEmitter := platformaudit.SlogEmitter{Log: deps.Logger}
+	if deps.Async != nil && deps.Async.Store() != nil {
+		return platformaudit.OutboxEmitter{Topic: "robotgateway.audit", Events: deps.Async.Store()}
+	}
+	if deps.Database != nil {
+		return platformaudit.MultiEmitter{
+			platformaudit.SQLEmitter{DB: deps.Database.SQL()},
+			slogEmitter,
+		}
+	}
+	return slogEmitter
 }
 
 // registerInstallProxy 挂载 /admin/v1/install/* → config-api（mTLS 客户端）。

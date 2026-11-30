@@ -49,6 +49,8 @@ workloads:
       enabled: false
   biz:
     enabled: false
+    tunnel:
+      enabled: false
     replicas: 1
     statefulset:
       enabled: false
@@ -78,3 +80,5 @@ workloads:
       enabled: false
     pdb:
       enabled: false
+  tunnel:
+    enabled: false

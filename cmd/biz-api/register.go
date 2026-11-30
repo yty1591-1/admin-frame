@@ -1,16 +1,29 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
 	"net/http"
+	"strings"
 
 	iamruntime "github.com/admin-frame/admin-frame/cmd/internal/iamruntime"
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
+	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
 	iambiz "github.com/admin-frame/admin-frame/internal/iam/transport/biz"
 	identitybiz "github.com/admin-frame/admin-frame/internal/identity/transport/biz"
 	notificationbiz "github.com/admin-frame/admin-frame/internal/notification/transport/biz"
 	notificationrest "github.com/admin-frame/admin-frame/internal/notification/transport/rest"
 	"github.com/admin-frame/admin-frame/internal/platform"
+	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
+	robotgatewayconfig "github.com/admin-frame/admin-frame/internal/robotgateway/config"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/signing"
+	robotgatewaybiz "github.com/admin-frame/admin-frame/internal/robotgateway/transport/biz"
+	robotgatewayrest "github.com/admin-frame/admin-frame/internal/robotgateway/transport/rest"
+	"github.com/admin-frame/admin-frame/internal/shared/audit"
+	"github.com/admin-frame/admin-frame/internal/shared/deployenv"
 )
 
 // registerRoutes 装配 B 端依赖并注册本端路由。
@@ -18,13 +31,21 @@ import (
 // rt 由 NewAuthorizer 阶段构造并复用：IAM 自助管理与鉴权中间件必须看到同一份
 // 角色 / 绑定数据，否则本地内存模式下会出现「刚授权的角色不生效」。
 // identityRT 用于注册身份域（登录 / 刷新 / 登出）路由。
-func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runtime, identityRT *identityruntime.Runtime) error {
+func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runtime, identityRT *identityruntime.Runtime, privateKeyPEM string, gatewayConfig robotgatewayconfig.Config) error {
 	if rt != nil && rt.Handler != nil {
 		iambiz.Register(mux, rt.Handler, deps.AuthMW, deps.RequirePermission)
 	}
 	if identityRT != nil && identityRT.Handler != nil {
 		identitybiz.Register(mux, identityRT.Handler, deps.AuthMW)
 	}
+	if rt != nil && rt.Snapshots != nil {
+		if err := registerRobotGatewayToken(deps, mux, rt, privateKeyPEM, gatewayConfig); err != nil {
+			return err
+		}
+	}
+	// mTLS 设备隧道已迁至 cmd/robot-tunnel（见 robot-tunnel-process-split-plan RT-03）。
+	// biz-api 只保留 scoped token 签发，不再持有设备客户端 CA 与隧道服务端证书。
+
 	// ENT-10：B 端通知查询（强制 CurrentTenant 隔离，无权限点）。
 	if services, err := notificationruntime.NewAdminServices(deps); err != nil {
 		return err
@@ -39,4 +60,97 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runt
 		notificationbiz.Register(mux, handler, deps.AuthMW)
 	}
 	return nil
+}
+
+// registerRobotGatewayToken 装配 B 端 scoped token 签发路由。
+//
+// 签名私钥缺失时**不再静默跳过**（RG-06）：
+//   - 生产 / 预发：直接启动失败。缺私钥意味着机器人通道整体不可用，
+//     静默启动会表现为「路由 404」，与「权限不足」难以区分，排障方向被带偏。
+//   - 本地 / 开发 / 安装未完成：跳过路由并登记 /readyz 检查项，
+//     让环境明确呈现 degraded，而不是看起来一切正常。
+func registerRobotGatewayToken(deps *platform.Deps, mux *http.ServeMux, rt *iamruntime.Runtime, privateKeyPEM string, gatewayConfig robotgatewayconfig.Config) error {
+	provider := robotgatewayruntime.IAMPermissionProvider{Snapshots: rt.Snapshots}
+	if strings.TrimSpace(privateKeyPEM) == "" {
+		err := fmt.Errorf("robotgateway signing key is empty")
+		if deployenv.IsProdLike(deps.Config.Env) {
+			return fmt.Errorf("robotgateway signing key required in env=%s: %w", deps.Config.Env, err)
+		}
+		deps.Logger.Warn("robotgateway token route disabled: signing key missing",
+			"env", deps.Config.Env, "effect", "POST /biz/v1/robots/token unregistered")
+		if deps.Health != nil {
+			deps.Health.Register("robotgateway_signing_key", func() error { return err })
+		}
+		return nil
+	}
+	signer, err := buildRobotGatewaySigner(privateKeyPEM, gatewayConfig)
+	if err != nil {
+		return err
+	}
+	gatewayRT, err := robotgatewayruntime.New(deps, robotgatewayruntime.Options{
+		PermissionProvider: provider,
+		Signer:             signer,
+		Issuer:             gatewayConfig.Token.Issuer,
+		MaxTokenTTL:        gatewayConfig.Token.MaxTTL,
+	})
+	if err != nil {
+		return err
+	}
+	handler, err := robotgatewayrest.NewHandler(robotgatewayrest.HandlerOptions{
+		Issuer:      gatewayRT.Tokens,
+		Permissions: provider,
+		Audit:       robotGatewayEmitter(deps),
+		IDs:         deps.IDs,
+		Service:     deps.Config.Service,
+	})
+	if err != nil {
+		return err
+	}
+	robotgatewaybiz.Register(mux, handler, deps.AuthMW)
+	return nil
+}
+
+// buildRobotGatewaySigner 从 PEM 解析 ES256 私钥并构造签名器。
+//
+// 解析失败一律视为装配错误而非「降级为空签名器」：算法或曲线不匹配时
+// 签发出的 token 会被网关全部拒绝，错误暴露得越晚代价越大。
+func buildRobotGatewaySigner(privateKeyPEM string, gatewayConfig robotgatewayconfig.Config) (robotgatewayruntime.Signer, error) {
+	block, _ := pem.Decode([]byte(privateKeyPEM))
+	if block == nil {
+		return nil, fmt.Errorf("robotgateway signing key is not PEM encoded")
+	}
+	parsed, parseErr := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if parseErr != nil {
+		parsed, parseErr = x509.ParseECPrivateKey(block.Bytes)
+	}
+	if parseErr != nil {
+		return nil, fmt.Errorf("robotgateway signing key: %w", parseErr)
+	}
+	privateKey, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("robotgateway signing key must be ES256 P-256")
+	}
+	kid := strings.TrimSpace(gatewayConfig.Signing.KID)
+	if kid == "" {
+		kid = "v1"
+	}
+	return signing.NewES256Signer(privateKey, kid)
+}
+
+// robotGatewayEmitter 选择机器人网关的审计出口。
+//
+// 与 notification / featureflag 同口径：有 outbox 走 outbox（与业务事务同源），
+// 否则退到审计表 + 结构化日志双出口。签发与密钥治理都属于必审动作（AUD-01）。
+func robotGatewayEmitter(deps *platform.Deps) audit.Emitter {
+	slogEmitter := platformaudit.SlogEmitter{Log: deps.Logger}
+	if deps.Async != nil && deps.Async.Store() != nil {
+		return platformaudit.OutboxEmitter{Topic: "robotgateway.audit", Events: deps.Async.Store()}
+	}
+	if deps.Database != nil {
+		return platformaudit.MultiEmitter{
+			platformaudit.SQLEmitter{DB: deps.Database.SQL()},
+			slogEmitter,
+		}
+	}
+	return slogEmitter
 }

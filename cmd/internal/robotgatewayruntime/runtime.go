@@ -1,0 +1,260 @@
+// Package robotgatewayruntime assembles robot device persistence, key governance
+// and token issuing.
+//
+// 两个入口刻意分开：
+//   - New   装配完整运行时（仓储 + token 签发），需要签名私钥，供 biz-api 使用；
+//   - NewAdmin 只装配设备与公钥治理，不需要签名私钥，供 admin-api 使用。
+//
+// 这样签发私钥不会出现在管理面进程的配置里：需求文档 §7 明确要求
+// 私钥由 KMS/HSM 保护，不能因为「同一个仓库」就顺带暴露给另一个进程。
+package robotgatewayruntime
+
+import (
+	"crypto/ecdsa"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/admin-frame/admin-frame/internal/platform"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/memory"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/persistence"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/signing"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
+)
+
+type Options struct {
+	Issuer             string
+	KID                string
+	PrivateKeyPEM      string
+	MaxTokenTTL        time.Duration
+	PermissionProvider app.DevicePermissionProvider
+	Signer             app.TokenSigner
+	DeviceRepository   domain.DeviceRepository
+	KeySetRepository   app.ProvisionableKeySetProvider
+	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
+	Tunnel TunnelOptions
+}
+
+// Signer 是 token 签名器别名，便于 cmd 层在不引入 app 包的前提下声明类型。
+type Signer = app.TokenSigner
+
+type Runtime struct {
+	Devices domain.DeviceRepository
+	Keys    app.ProvisionableKeySetProvider
+	Tokens  *app.TokenService
+	// DeviceAdmin 是设备注册表管理用例（A 端）。
+	DeviceAdmin *app.DeviceService
+	// KeyAdmin 是公钥治理用例（A 端）。
+	KeyAdmin *app.KeySetAdminService
+	// Tunnel 是 mTLS 隧道服务；仅在 Options.EnableTunnel 时装配。
+	Tunnel *tunnel.Server
+	// Sessions 是隧道会话注册表，供运维查询在线隧道。
+	Sessions *app.TunnelSessionRegistry
+}
+
+// TunnelOptions 控制隧道监听装配。
+type TunnelOptions struct {
+	// Enable 为 true 时装配隧道服务；否则 Tunnel 保持 nil。
+	Enable bool
+	// ClientCA 是设备证书信任根；必填，空值视为装配错误。
+	ClientCA *x509.CertPool
+	// ServerCertificate 是隧道侧出示的服务端证书；必填。
+	//
+	// Go 的 tls.Listen 在 Certificates / GetCertificate / GetConfigForClient
+	// 全空时直接拒绝绑定；缺服务端证书会出现「装配成功但 Listen 失败」——
+	// 必须拦在 NewTunnel，而不是等到 Listen 才暴露。
+	ServerCertificate tls.Certificate
+	// ReadTimeout / WriteTimeout 覆盖默认帧读写超时（0 表示用默认值）。
+	ReadTimeout  time.Duration
+	WriteTimeout time.Duration
+}
+
+// New 装配需要签发能力的运行时（biz-api）。
+func New(deps *platform.Deps, opts Options) (*Runtime, error) {
+	rt, err := newBase(deps, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.PermissionProvider == nil {
+		return nil, errors.New("robotgateway runtime requires a permission provider")
+	}
+	issuer := opts.Issuer
+	if issuer == "" {
+		issuer = deps.Config.Service
+	}
+	if opts.MaxTokenTTL <= 0 {
+		opts.MaxTokenTTL = 5 * time.Minute
+	}
+	signer, err := resolveSigner(opts)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := app.NewTokenService(rt.Devices, opts.PermissionProvider, signer, deps.IDs, issuer, opts.MaxTokenTTL)
+	if err != nil {
+		return nil, err
+	}
+	rt.Tokens = tokens
+	return rt, nil
+}
+
+// NewAdmin 装配设备与公钥治理运行时（admin-api），不需要签名私钥。
+func NewAdmin(deps *platform.Deps, opts Options) (*Runtime, error) {
+	return newBase(deps, opts)
+}
+
+// NewTunnel 装配隧道监听运行时（仅设备通道），不需要 token 签发能力。
+//
+// 与 New 分开的意义：隧道进程既不需要签发私钥，也不需要权限快照——
+// 设备的信任来自 mTLS 客户端证书而不是 IAM；把两者拆开可让隧道进程
+// 不持有签名私钥（需求文档 §7：私钥只在签发侧）。
+func NewTunnel(deps *platform.Deps, opts Options) (*Runtime, error) {
+	if !opts.Tunnel.Enable {
+		return nil, errors.New("robotgateway: tunnel assembly requires Tunnel.Enable")
+	}
+	return newBase(deps, opts)
+}
+
+// newBase 装配共享部分：设备仓储、公钥仓储与两个管理用例。
+func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
+	if deps == nil || deps.Config == nil || deps.IDs == nil {
+		return nil, errors.New("robotgateway runtime requires platform config and ID generator")
+	}
+
+	devices := opts.DeviceRepository
+	keys := opts.KeySetRepository
+	if devices == nil || keys == nil {
+		if deps.Database != nil {
+			sqlDB := deps.Database.SQL()
+			if devices == nil {
+				repository, err := persistence.NewDeviceRepository(sqlDB)
+				if err != nil {
+					return nil, err
+				}
+				devices = repository
+			}
+			if keys == nil {
+				repository, err := persistence.NewKeySetRepository(sqlDB, deps.IDs)
+				if err != nil {
+					return nil, err
+				}
+				keys = repository
+			}
+		} else if devEnv(deps.Config.Env, deps.Config.DB.Driver) {
+			if devices == nil {
+				devices = memory.NewDeviceRepository()
+			}
+			if keys == nil {
+				keys = memory.NewKeySetRepository()
+			}
+		} else {
+			return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
+		}
+	}
+
+	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
+	if err != nil {
+		return nil, err
+	}
+	keyAdmin, err := app.NewKeySetAdminService(devices, keys, deps.IDs)
+	if err != nil {
+		return nil, err
+	}
+	rt := &Runtime{Devices: devices, Keys: keys, DeviceAdmin: deviceAdmin, KeyAdmin: keyAdmin}
+
+	if opts.Tunnel.Enable {
+		server, sessions, err := newTunnelServer(devices, keys, opts.Tunnel)
+		if err != nil {
+			return nil, err
+		}
+		rt.Tunnel = server
+		rt.Sessions = sessions
+	}
+	return rt, nil
+}
+
+// newTunnelServer 装配 mTLS 隧道监听。
+//
+// 三项依赖缺一不可：验证客户端证书的 CA、把证书身份映射到设备的认证器、
+// 以及在 auth.keys.ack 后才激活公钥的 provisioner。
+func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeySetProvider, opts TunnelOptions) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
+	if opts.ClientCA == nil || len(opts.ClientCA.Subjects()) == 0 {
+		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
+	}
+	if len(opts.ServerCertificate.Certificate) == 0 {
+		return nil, nil, errors.New("robotgateway tunnel requires a server certificate")
+	}
+	authenticator, err := app.NewTunnelAuthenticator(devices)
+	if err != nil {
+		return nil, nil, err
+	}
+	sessions := app.NewTunnelSessionRegistry()
+	provisioner, err := app.NewKeySetProvisioner(devices, keys, sessions)
+	if err != nil {
+		return nil, nil, err
+	}
+	server, err := tunnel.NewServer(tunnel.Options{
+		TLSConfig: &tls.Config{
+			Certificates: []tls.Certificate{opts.ServerCertificate},
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			ClientCAs:    opts.ClientCA,
+			MinVersion:   tls.VersionTLS13,
+		},
+		Authenticator: authenticator,
+		Provisioner:   provisioner,
+		Sessions:      sessions,
+		ReadTimeout:   opts.ReadTimeout,
+		WriteTimeout:  opts.WriteTimeout,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return server, sessions, nil
+}
+
+// resolveSigner 优先使用注入的 Signer（KMS/HSM），否则从 PEM 解析 ES256 私钥。
+func resolveSigner(opts Options) (app.TokenSigner, error) {
+	if opts.Signer != nil {
+		return opts.Signer, nil
+	}
+	if strings.TrimSpace(opts.PrivateKeyPEM) == "" {
+		return nil, errors.New("robotgateway runtime requires an explicit KMS/HSM-backed signer or resolved private key")
+	}
+	block, _ := pem.Decode([]byte(opts.PrivateKeyPEM))
+	if block == nil {
+		return nil, errors.New("robotgateway runtime: signing key is not PEM encoded")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		parsed, err = x509.ParseECPrivateKey(block.Bytes)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("robotgateway runtime: parse signing key: %w", err)
+	}
+	key, ok := parsed.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("robotgateway runtime: configured signing key must be ES256 P-256")
+	}
+	kid := strings.TrimSpace(opts.KID)
+	if kid == "" {
+		kid = "v1"
+	}
+	return signing.NewES256Signer(key, kid)
+}
+
+// devEnv 判断是否允许退回内存仓储。
+//
+// 与既有装配口径一致：显式 memory 驱动，或本地 / 测试 / 开发环境；
+// 其余环境必须拿到持久化数据库，否则密钥版本会随进程重启丢失。
+func devEnv(env, driver string) bool {
+	switch env {
+	case "local", "test", "dev":
+		return true
+	}
+	return driver == "memory"
+}

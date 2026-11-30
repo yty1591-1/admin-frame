@@ -66,6 +66,7 @@ func Platform() (*Registry, error) {
 		auditKeySpecs(),
 		tenantKeySpecs(),
 		notificationKeySpecs(),
+		robotGatewayKeySpecs(),
 	}
 	for _, specs := range groups {
 		if err := registry.Register(specs...); err != nil {

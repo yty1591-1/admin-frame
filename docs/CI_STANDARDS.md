@@ -4,7 +4,7 @@
 > **效力**：与 `docs/ARCHITECTURE.md` 同等；违反则 MR **不得合并**
 > **适用范围**：本仓库全部合入路径（PR → `main` / 默认保护分支）
 > **执行方式**：见下文「多平台」；本地统一 `make ci`
-> **最后更新**：2026-11-28（CI-19/CI-20 从「continue-on-error + 失败后兜底」改为「两平台 if 二选一」——run #29 实测前者会把 10 分钟预算的 job 整体拖超时；补记 `setup-node` 无 `mirror` 输入、Node 安装位置避开 `/usr/local`、前端异步断言的变异测试判定标准）
+> **最后更新**：2026-11-29（CI-24：新增 `scripts/ci/check-runner-proxy.sh` —— `github.com` 不可达时 runner 会在 `Prepare all required actions` 阶段成片 TLS 超时，该失败发生在业务代码执行前，极易被误判成「本次改动弄坏了 CI」；脚本对每个 action 验 `info/refs` 与 `archive` 双路径 + gzip magic，并补 §3.4.2.1 的判定表与排查顺序，记下 `ghproxy.net` 从 000 变为 200 的漂移与 PowerShell `$env:` 不传 bash 的坑。CI-23：运行镜像必须 `apk upgrade` —— run #39 前端构建修好后首次真正跑到 Trivy，扫出 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 的 5 个 HIGH，而 alpine 仓库已有 `-r5`；升级后扫描 0 漏洞。CI-22：前端 Dockerfile 的 build 阶段固定 `--platform=$BUILDPLATFORM`——此前多架构构建在 QEMU 下重跑 pnpm/turbo/vite，run #38 实测卡死 36 分钟后被 45 分钟 timeout 杀掉；判据是日志里不得出现 `[linux/arm64 build N/M]`）
 > **变更方式**：修改本规范须同步更新各平台流水线文件与 `ARCHITECTURE.md` §18.3，经架构 Owner Review
 
 ---
@@ -42,6 +42,10 @@
 | CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像双 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / `make frontend-check` |
 | CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
 | CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
+| CI-21 | **禁止让 `trivy-action` 自带安装 trivy**：其 `Install Trivy` 步骤在二进制缓存未命中时会 clone `github.com/aquasecurity/trivy` 源码，而 Gitea 的 `GITHUB_TOKEN` 对 github.com 无权限，必然 `could not read Username` → exit 128。必须先用 `scripts/ci/install-trivy.sh` 装好二进制，再对 `trivy-action` 传 `skip-setup-trivy: "true"`；版本由 workflow 级 `TRIVY_VERSION` 单点定义并三处对账（env / action `version` 输入 / 脚本 `DEFAULT_VERSION`）。二进制安装必须先验官方 `checksums.txt` 的 sha256，取不到即失败——扫描器二进制不得靠体量判断完整性 | `scripts/ci/install-trivy.sh`；门禁为 `Verify Trivy`（PATH + 版本对账） |
+| CI-22 | 多架构构建中，**产物与目标架构无关的编译/打包阶段必须固定 `FROM --platform=$BUILDPLATFORM`**，否则 buildx 会用 QEMU 模拟目标架构把整个构建再跑一遍（前端 vite 构建因此在 45 分钟 job 预算内跑不完）。运行阶段不指定平台，由 buildx 按 `TARGETARCH` 解析。`$BUILDPLATFORM` 是 Dockerfile 内置自动 ARG，**不得**再写 `ARG BUILDPLATFORM`。判据：`--progress plain` 日志里 `[linux/arm64 build N/M]` 必须一条都没有 | `scripts/ci/check-frontend-dockerfile.sh`（ARG 白名单）+ 构建日志审查 |
+| CI-23 | 以 alpine 为基础的**运行镜像必须 `apk upgrade --no-cache`**：基础镜像 tag 的重发布节奏落后于 alpine 仓库的补丁节奏，不升级就会带着已知高危进生产（run #39 实测 `nginx:stable-alpine` 内 `libxml2-2.13.9-r3` 命中 5 个 HIGH，而仓库已有 `-r5`）。多 target 共用基座时抽出中间阶段承载升级。**禁止**用 `apk add pkg=<精确版本>` 钉补丁号 | `image` job 的 Trivy 扫描（CRITICAL,HIGH + ignore-unfixed + exit 1）；本地复核 `docker run --rm <image> apk version -l '<'` |
+| CI-24 | 自建 runner 必须配 `github_mirror`，且**改前先用脚本实测**：`github.com` 在国内环境常常完全不可达，runner 会在 `Prepare all required actions` 阶段成片 TLS 超时——该失败发生在任何业务代码执行之前，日志里看不到构建步骤，极易被误判成「本次改动弄坏了 CI」。镜像地址写在 `deploy/ci/gitea-runner.config.sample.yaml`，判据是对 workflow 里每个 action 的 `info/refs` **与** `archive/*.tar.gz` 双路径都通且内容为 gzip，不能只看状态码。镜像可用性会漂移，**禁止照抄历史结论** | `scripts/ci/check-runner-proxy.sh`（CI-24） |
 
 **安全门禁（SECURITY_STANDARDS，与上表一并必跑）：** job/step `secrets`（gitleaks + 调试端点，SEC-01/SEC-08）；`lint` 内启用 gosec（SEC-09）。
 
@@ -162,9 +166,9 @@ Gitea（≥1.19）的 Actions 引擎（act）**直接读取 `.github/workflows/`
 | **job 执行位置** | 独立 VM，`127.0.0.1` 即宿主 | **job 本身跑在容器里**（`runner-images:ubuntu-latest`），`127.0.0.1` 是 job 容器自身 | `run-integration-tests.sh` 检测到容器内（`/.dockerenv` 或 PID 1 cgroup）时，把 compose 网络接到 job 容器，改用服务名（`mysql:3306`）寻址；宿主模式仍走 `127.0.0.1` |
 | Docker 宿主 | 每 job 独立 | **多 job 共用宿主 docker** | `run-integration-tests.sh` 在 `CI` 下用唯一 project name（`-p`）+ 随机空闲端口（探测去重，不钉死固定值） |
 | `secrets.GITHUB_TOKEN` | GitHub 签发，可推 GHCR | **Gitea 自己签发，对 ghcr.io 无权限** | `image.yml` 按 `env.REGISTRY` 分流凭据；非 ghcr.io 必须配 `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` |
-| OIDC / cosign keyless | 有 Fulcio | 无 | `image.yml` 的签名与 attestation 步骤 `if: github.server_url == 'https://github.com'` |
+| OIDC / cosign keyless | 有 Fulcio | 无 | GitHub 走 keyless；其它平台用 `COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY`（RELS-18） |
 | `gh release` | 支持 | 无 | `image.yml` 的 `release` job 加同款 `if` 跳过 |
-| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **三个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉 | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3） |
+| 外网出口 | Azure 机房，`github.com` / `docker.io` 均通畅 | **四个面都可能断**：action 从 `github.com` 拉、镜像从 `docker.io` 拉、工具链与 module 从 `go.dev` / `nodejs.org` / `proxy.golang.org` 拉、**action 内部还会再 clone 第三方仓库或拉 release 资产**（Trivy / cosign 这类工具型 action） | action 侧在 **runner** 配 `github_mirror`（见 §3.4.2）；镜像侧非 GitHub 平台默认指向 `harbor.xiaosu.org.cn/admin_frame`（`DOCKERHUB_MIRROR` 可覆盖）；module 侧用 workflow 级 `GOPROXY`（见 §3.4.3）；工具型 action 一律 `skip-*-setup` + 本地脚本装（见 §3.4.6） |
 
 > 「job 跑在容器里」这一条最容易被误判：compose 显示 `Healthy`、端口也映射成功，
 > 但 job 容器内连 `127.0.0.1:<映射端口>` 必然 `connection refused`。症状与「服务没起来」
@@ -202,9 +206,21 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 | `checkout` archive 字节数（反代 vs 直连） | 均为 `424587`，完全一致（原样透传） |
 | 连续 3 次探测稳定性 | 3/3 `200`，1.3s～1.7s |
 
-> 备选镜像地址（同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
-> `https://ghproxy.net/…` 实测返回 `000`（完全不通），**不要用**。
+> 备选镜像地址（2026-11-27 实测同样 15/15 通过）：`https://gh-proxy.com/…`、`https://gitclone.com/github.com`。
+> **镜像可用性会漂移，必须当场实测，不要照抄结论**：`https://ghproxy.net/…` 在 2026-11-27 返回 `000`（完全不通），
+> 但 2026-11-29 复测已能返回 `200` —— 既不能因为「以前不通」永久排除，也不能因为「现在通」就跳过自检。
+> 每次改 `github_mirror` 前先跑 `bash scripts/ci/check-runner-proxy.sh`（CI-24），它会对 workflow 里
+> 实际用到的每个 action 验证 `info/refs` 与 `archive` 两条路径，并按 420s 预算中止，避免探测本身拖死。
+> 另一类坑：镜像可能对 `info/refs` 返回 200、对 `archive` 返回 404，或返回 200 但内容是 HTML 错误页 ——
+> 脚本会校验 gzip magic（`1f 8b`），不只看状态码。
 > `gitea.com` 缺 `aquasecurity/trivy-action`、`sigstore/cosign-installer`、`azure/setup-helm`，覆盖不全。
+
+> **「慢」与「不通」必须分开判断**：反代带宽实测只有 80~500 KB/s，16 个 action 的全量 tarball 合计约 25MB，
+> 早期版本全量下载导致探测本身跑了 441s、超预算后被误报成失败。现在 `archive` 只用 `Range: bytes=0-511`
+> 取文件头验 gzip magic（耗时 441s → 114s）。预算耗尽时输出 `INCONCLUSIVE` 且 **exit 0**，
+> 因为它意味着「没测完」而不是「不可用」——runner 实际拉取没有这种时限，慢是可接受的。
+> 只有探不通（`refs`/`archive` 非 200、或 200 但非 gzip）才 exit 1。要完整结论就调大
+> `PROXY_CHECK_BUDGET_SECONDS` 重跑。
 
 **为什么不推荐 `DEFAULT_ACTIONS_URL = self`**：它要求把每个 action 镜像到本实例，
 且 owner 必须逐字匹配（`docker/setup-buildx-action` 需要一个叫 `docker` 的组织）。
@@ -213,6 +229,50 @@ runner 把 `uses: actions/checkout@v4` 解析出的 `https://github.com` 前缀�
 
 **风险提示**：公共反代能看到全部 action 拉取流量，且其故障会直接导致 CI 全停。
 生产环境长期应收敛为内网自建镜像（`DEFAULT_ACTIONS_URL=self` + 7 个组织）。
+
+#### 3.4.2.1 如何判定「失败是出网造成的，不是我改坏的」
+
+这个误判成本很高：出网故障会让**所有 job 全红**，看起来「你这次改动把 CI 搞崩了」，
+于是回头改代码、回滚提交，白折腾。
+
+判据是**失败发生在哪个阶段**，而不是看谁负责的模块：
+
+| 特征 | 出网故障 | 代码/配置缺陷 |
+|---|---|---|
+| 失败位置 | `Prepare all required actions`（job 容器刚起、还没执行任何 `run`） | 具体步骤内部，能看到该步骤自己的输出 |
+| 错误文案 | `Get "https://github.com/<owner>/<repo>/info/refs?...": net/http: TLS handshake timeout`，且**成片出现**（十几个 action 一起） | 单点报错，文案指向具体命令/断言 |
+| 是否执行到你的改动 | **没有**。日志里搜不到你新增的步骤名 | 能搜到 |
+| 影响面 | 矩阵里**所有** job 同时失败，包括你没碰过的 | 通常只影响相关 job |
+
+2026-11-29 实测（run #41/#42/#43，改动仅涉及 `image.yml` 构建步骤）：
+
+```text
+Prepare all required actions
+##[error]Get "https://github.com/actions/checkout/info/refs?service=git-upload-pack": TLS handshake timeout
+##[error]Get "https://github.com/docker/setup-buildx-action/info/refs?...": TLS handshake timeout
+  ... 共 12 个 action
+```
+
+对照 run #40（同一 enable 流程、改动前的 commit）：无 TLS 超时、`Prepare` 成功、
+日志里能看到 `pnpm run build`。两次唯一差别是「那段时间 github.com 是否可达」。
+
+**排查顺序**（不要跳过第 1 步）：
+
+```bash
+# 1. 本机直连对照：不通就基本确定是出网问题
+curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 \
+  'https://github.com/actions/checkout/info/refs?service=git-upload-pack'
+
+# 2. 用样例里配置的镜像自检（CI-24）
+bash scripts/ci/check-runner-proxy.sh
+
+# 3. 确认 runner 真的读到了新配置
+#    配置只在启动时读取一次，改完不重启 = 没改。看 runner 启动日志里的 mirror 值。
+```
+
+**最容易漏的一点**：`$env:FOO=...` 在 PowerShell 里不会传给 `bash`（`bash -c 'echo ${FOO}'` 为空）。
+用环境变量给脚本传参时，要写成 `bash -c 'FOO=... bash script.sh'`，否则脚本会用文件里的默认值，
+测出来的「通过」是假绿。本项目在验证镜像时踩过这个坑。
 
 ### 3.4.3 工具链与模块代理：外网出口的第三个面
 
@@ -418,6 +478,86 @@ act runner 只是把它当普通字符串打印，下载始终走 `github.com/ac
 `retry` 掩盖，也不得退化为弱断言 —— 判定标准是「变异测试能抓到回归」：
 把被测行为改坏（如泄漏原始值、不 emit）后用例必须失败。
 
+#### 3.4.6 工具型 action 的内部拉取（CI-21）
+
+前三个面（action 本体、镜像、工具链）之外还有**第四个面**：某些 action 在运行时
+还会自己去 clone 仓库或下载 release 资产。这类失败最容易被误判成网络抖动，因为它
+出现在 action 内部，日志里全是 `git` 的原生命令。
+
+2026-11-29 Gitea run #36（`image (admin-api)`，job 7298）实测：
+
+```text
+Run Restore Trivy binary from cache
+Cache not found for input keys: trivy-binary-v0.70.0-Linux-X64
+Run Checkout install script
+  repository: aquasecurity/trivy            # ← 缓存未命中就 clone 源码
+  ref: 75c4dc0f45c5d7ffd05ae26df1e0c666787bdf2a
+[command]/usr/bin/git remote add origin https://github.com/aquasecurity/trivy
+[command]/usr/bin/git config --file /tmp/git-credentials-*.config \
+  http.https://github.com/.extraheader AUTHORIZATION: basic ***
+[command]/usr/bin/git -c protocol.version=2 fetch --depth=1 origin 75c4dc0...
+fatal: could not read Username for 'https://github.com': terminal prompts disabled
+The process '/usr/bin/git' failed with exit code 128
+Waiting 11 seconds before trying again      # 再等 20s，第 3 次后判失败
+::error::The process '/usr/bin/git' failed with exit code 128
+```
+
+三个要点：
+
+1. **是确定性失败，不是抖动**。`could not read Username` 说明 TCP 已连通、服务端
+   回了 401，git 转而索要凭据；而 runner 禁用了交互输入。注入的 `token` 是 Gitea
+   签发的 `GITHUB_TOKEN`，在 github.com 上等同匿名 → 每次必 401。**重跑必然复现**。
+2. **缓存 key 带版本号**，所以每次升级 trivy、或每个新 runner 首跑都必 miss，
+   「等缓存命中就好了」不成立。
+3. **为何现在才暴露**：此前 `image` 流程都在更早的 `docker.io` 拉基础镜像阶段就失败，
+   根本没走到 Trivy；Harbor pull-through cache 生效后第一次推进到这里。
+
+对策（`scripts/ci/install-trivy.sh` + `skip-setup-trivy`）：
+
+| 环节 | 做法 | 原因 |
+|---|---|---|
+| 绕开自带安装 | workflow 传 `skip-setup-trivy: "true"` | action 的 `Install Trivy` 步骤带 `if: inputs.skip-setup-trivy == 'false'`，置真即整步跳过，不再 clone 源码 |
+| 谁来装 | `scripts/ci/install-trivy.sh` | 执行扫描的 `entrypoint.sh` 只按 PATH 找二进制（`TRIVY_CMD="${TRIVY_CMD:-trivy}"`），装进 PATH 即可 |
+| 下载源 | gh-proxy → ghfast → github.com 直连 | release 资产与源码 clone 是两条链路：前者只要 HTTP GET，可被反代；后者要 git 协议 + 凭据 |
+| 校验 | 官方 `trivy_<ver>_checksums.txt` 的 sha256，取不到即 `exit 1` | 扫描器二进制是供应链信任根，**不得**用「体量像不像」兜底 |
+| 漏洞库源 | `public.ecr.aws/aquasecurity/trivy-db:2`（`TRIVY_DB_REPOSITORY`） | 见下 |
+| 安装位置 | 默认 `/opt/trivy-toolchain`，`GITHUB_PATH` 前置 | 与 Node 同理，不污染 runner harness |
+| 版本 | workflow 级 `TRIVY_VERSION` 单点定义 | 三处对账：`env.TRIVY_VERSION` / action `version: v${{ env.TRIVY_VERSION }}` / 脚本 `DEFAULT_VERSION`；不一致会让「扫的版本」与「装好的版本」错位 |
+| 断言 | `Verify Trivy` 检查 PATH + 版本 | 把「没装上」提前暴露，不伪装成后续扫描失败 |
+
+本地实测（2026-11-29）：47,748,408 字节下载完成，sha256
+`8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9` 与官方
+checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命中「已存在，
+跳过安装」，幂等成立。
+
+**漏洞库（trivy-db）是独立的一环**，不要与二进制混淆：trivy 仍需拉漏洞库，
+默认指向 `ghcr.io/aquasecurity/trivy-db`。Harbor 的 `admin_frame` 项目
+**只代理 docker.io，不代理 ghcr.io**（2026-11-29 实测：`/api/v2.0/projects` 只有
+`library` 一个公开项目；registry 协议拉 `admin_frame/aquasecurity/trivy-db`
+返回 `401 UNAUTHORIZED`，而同一令牌拉 docker.io 代理路径正常）。
+
+因此 db 统一改用 **`public.ecr.aws/aquasecurity/trivy-db:2`**（`TRIVY_DB_REPOSITORY`
++ `TRIVY_JAVA_DB_REPOSITORY`）：
+
+| 项 | 结果 |
+|---|---|
+| 匿名 token 端点 | `200`（`public.ecr.aws/token`，需跟随 301 到带斜杠的路径，否则 `400`） |
+| `trivy-db:2` manifest | `200`（匿名 bearer 即可拉） |
+| 与本地一致 | `scripts/ci/check-image-scan.sh` 早已用同一地址 —— **两边同源，扫描结论才可比** |
+
+两个易踩点：
+
+1. `TRIVY_DB_REPOSITORY` 必须在 workflow 里**显式下发到 trivy 步骤的 `env:`**，
+   不要依赖 workflow 级 `env` 的隐式继承：composite action 的步骤环境在 act runner
+   上继承行为不稳定，漏传会静默退回 `ghcr.io`，又变成「本地绿、远端红」。
+2. 仍拉不动时才用重手段：把 db 同步到自建 registry，或预置 db 文件并用
+   `--skip-db-update`。**不要**为此关闭扫描。
+
+**推广口径**：凡 `uses:` 的 action 若在其 `action.yaml` 里有 `skip-*-setup` /
+`skip-*-install` 类输入，或运行时会 clone 第三方仓库，一律按本节处理 ——
+自建 runner 上**不依赖 action 自带的安装逻辑**。
+
+
 **配置前置（Gitea 侧首次接入必须完成）**：
 
 1. 仓库 Settings → Actions → Variables 设 `IMAGE_REGISTRY`（如 `gitea.xiaosu.org.cn`）与 `IMAGE_REGISTRY_USERNAME`；
@@ -447,16 +587,18 @@ act runner 只是把它当普通字符串打印，下载始终走 `github.com/ac
 
 | 项 | 约定 |
 |----|------|
-| 触发 | push `main`/`master`、push `v*` tag、手动 `workflow_dispatch`；**不在 PR 触发** |
+| 触发 | push `main`/`master`、push `v*` tag、手动 `workflow_dispatch`；**不在 PR 触发**（RELS-16：PR / fork 不得写入可被部署引用的仓库） |
 | 注册表 | 默认 `ghcr.io`（`GITHUB_TOKEN` 推送）；其它 registry 设 Repository variable `IMAGE_REGISTRY`，并配 `IMAGE_REGISTRY_USERNAME`（variable）+ `IMAGE_REGISTRY_PASSWORD`（secret）。**Gitea 的 `GITHUB_TOKEN` 对 ghcr.io 无效**，非 GitHub 平台必须显式配置，否则 `image` job 显式失败（见 §3.4.1） |
 | 镜像名 | `<registry>/<owner>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz 各自独立，RELS-05） |
 | 标签 | 分支：`sha-<short>`；tag：`<semver>` 与 `<semver>-sha-<short>`；**禁止** `latest`（RELS-01） |
-| 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端镜像走 buildx（QEMU 下安装依赖并构建，缓存 scope 按镜像名隔离） |
+| 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端 `frontend/scripts/deploy/Dockerfile` 的 `build` 阶段**同样固定 `--platform=$BUILDPLATFORM`**（产物是静态文件，与目标架构无关），仅 nginx 运行阶段按 `TARGETARCH` 取镜像；缓存 scope 按镜像名隔离 |
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |
-| 扫描 | 推送后 Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败（RELS-06 / §6）；含 OS 包与 Go 二进制 |
+| 扫描 | **先构建按 digest 推送（无 tag）→ 扫 → 通过后打标**（§3.4 / REL-D04）：Trivy `CRITICAL,HIGH`（`ignore-unfixed`）命中即 job 失败，坏镜像永不获得可引用 tag；含 OS 包与 Go 二进制。构建须 `provenance: false`，否则 digest 随构建漂移 |
 | SBOM | 按推送后的 **digest** 生成 CycloneDX，作为 `sbom-<cmd>` artifact 上传（缺文件即失败）；同一 digest 上以 `cosign attest --type cyclonedx` 附加（RELS-13） |
-| 签名 | `cosign sign`（keyless，`id-token: write`）签 **digest**，不签 tag；cosign 版本经 `COSIGN_VERSION` 钉扎（RELS-13）。仅 GitHub 执行（`github.server_url == 'https://github.com'`）：Gitea 无 OIDC/Fulcio，签名步骤在该平台跳过，SBOM artifact 仍保留 |
-| 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」 |
+| 签名 | 签 **digest**，不签 tag；cosign 经 `COSIGN_VERSION` 钉扎（RELS-13）。GitHub：keyless（`id-token: write`）。其它平台：`COSIGN_KEY_SIGNING=true` + Secret `COSIGN_PRIVATE_KEY` 走本地密钥对；未开启时打印降级警告并跳过（RELS-18），不得据此宣称供应链闭合 |
+| 验签 | 不在本流水线：由 `release.yml` 的 `verify` job 在部署前完成（RELS-14）；本流水线只负责「签得对」。key 模式见 `COSIGN_PUBLIC_KEY` |
+| promote | `release.yml` 的 `promote_image` 用 `cosign copy` 按 digest 复制到生产项目，并断言 `.sig/.att` 随迁（RELS-17）；禁止改成 `crane`/`skopeo` |
+| retention | Harbor `admin_frame` / `admin_frame_prod` 已按 `docs/release/retention.md` 配置（RELS-19）；可复现：`bash scripts/ci/apply-harbor-retention.sh`；定期 `--dry-run-only` 防漂移 |
 | 基础镜像 | 后端运行镜像 OS 必须在支持期内（当前 `alpine:3.24` 起） |
 | 并发 | 不取消进行中的发布构建，避免「一半已推送」的不可追溯状态（与 CI-11 的区别在此：发布不适用取消） |
 | 构建上下文 | matrix 每项带 `context` / `dockerfile`：后端为仓库根 + 根 `Dockerfile`，前端为 `frontend/` + `frontend/scripts/deploy/Dockerfile`，`target` 即镜像名 |
@@ -465,6 +607,87 @@ act runner 只是把它当普通字符串打印，下载始终走 `github.com/ac
 - 镜像推送**不是**合并门禁；但 `arch` job 内的 `check-release.sh` 会静态校验该文件（无 `:latest`、已禁用隐式 `latest`、扫描与版本注入齐备），`check-sbom.sh` 校验 SBOM/签名/验签结构（SB-01～SB-11）。
 - 供应链门禁是**静态**的：`make check-sbom` 不联网、不需要 cosign，因此可在合并门禁里跑；真实密码学链路由 `release.yml` 首跑与 `scripts/ci/supply-chain-rehearsal.sh` 覆盖。
 - Gitee 端暂未接入（需组织 registry 凭据）；接入前镜像只由 GitHub 流水线产出，Gitee 只跑质量门禁。
+
+#### 3.5.1 多架构构建必须固定 BUILDPLATFORM（CI-22）
+
+**规则**：任何 `FROM` 里做编译/打包的阶段，若产物与目标架构无关，必须写
+`FROM --platform=$BUILDPLATFORM <image> AS <stage>`。只有真正需要按目标架构运行的
+运行阶段，才允许不指定平台、由 buildx 按 `TARGETARCH` 解析基础镜像。
+
+**为什么**：不固定时，buildx 会为 `linux/arm64` 用 QEMU 模拟整个构建阶段。
+后端 `Dockerfile` 早就固定了（交叉编译），但前端 `frontend/scripts/deploy/Dockerfile`
+漏了这一步 —— 后果是 `pnpm install` + `turbo build` + `vite` 在模拟器里各跑一遍。
+
+2026-11-29 Gitea run #38 实测：
+
+```text
+image (web-admin) in_progress  s=03:24:04
+#30 138.3 @vben/web-admin:build: vite v8.3.5 building client environment for production...
+#30 138.6 @vben/web-admin:build: transforming...
+                        ← 之后 36 分钟无任何输出
+##[error]context deadline exceeded        （job timeout-minutes: 45 触发）
+```
+
+同一时刻 4 个后端镜像（03:18～03:24）已全部 success，说明不是 runner 整体卡死，
+而是**前端构建阶段在 QEMU 里跑**。修复后本地实测：
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| `[linux/amd64 build ...]` 步骤 | 有 | 有（5 步全在此平台） |
+| `[linux/arm64 build ...]` 步骤 | **有**（QEMU 模拟） | **无** |
+| arm64 分支执行的阶段 | build + nginx 运行阶段 | 仅 nginx 运行阶段 |
+
+验证口径：`docker buildx build --platform linux/amd64,linux/arm64 --progress plain`
+的日志里，`[linux/arm64 build N/M]` 必须**一条都没有**。这是可断言的判据，
+不要靠「快了很多」这种主观感受判定。
+
+**易混淆点**：`--platform=$BUILDPLATFORM` 是 **Dockerfile 内置的自动 ARG**，
+不需要也不应该在文件里写 `ARG BUILDPLATFORM`；写成普通 `ARG` 反而会拿到空值。
+`check-frontend-dockerfile.sh` 的 build arg 白名单只放行 `NODE_VERSION` /
+`PNPM_VERSION` / `GIT_SHA`，所以不能靠新增 ARG 绕过——直接用内置变量即可。
+
+#### 3.5.2 运行镜像必须 `apk upgrade`（CI-23）
+
+**规则**：以 `alpine` 为基础运行镜像的阶段，必须执行 `apk upgrade --no-cache`。
+若多个 target 共用运行基座，应抽出一个中间阶段（如 `nginx-base`）承载升级，
+避免每个 target 各升一遍、也避免漏掉某个 target。
+
+**为什么**：基础镜像 tag（如 `nginx:stable-alpine`）的**重新发布节奏**与
+alpine 仓库的**补丁节奏**不同步。tag 是「某天构建时的快照」，仓库里的补丁包
+可能早已发布，但 tag 没重建，镜像内就一直是旧包。Trivy 扫的是镜像内的实际
+OS 包，因此会被扫描门禁（RELS-06）拦下。
+
+2026-11-29 run #39 实测（前端构建修好后第一次真正跑到扫描）：
+
+```text
+│ libxml2 │ CVE-2026-11979 │ HIGH │ fixed │ 2.13.9-r3 │ 2.13.9-r5 │
+│         │ CVE-2026-86138 │ HIGH │ ...   │ 2.13.9-r3 │ 2.13.9-r4 │
+│         │ CVE-2026-86139 │ HIGH │ ...   │ 2.13.9-r3 │ 2.13.9-r4 │
+│         │ CVE-2026-86140 │ HIGH │ ...   │ 2.13.9-r3 │ 2.13.9-r4 │
+│         │ CVE-2026-86142 │ HIGH │ ...   │ 2.13.9-r3 │ 2.13.9-r4 │
+│         │ CVE-2026-86143 │ HIGH │ ...   │ 2.13.9-r3 │ 2.13.9-r4 │
+```
+
+镜像内是 `2.13.9-r3`，而 `apk policy libxml2` 明确显示 alpine v3.24 仓库已有
+`2.13.9-r5` 可升级 —— 即 **官方 tag 落后于补丁**。加上 `apk upgrade` 后实测：
+
+| 项 | 修复前 | 修复后 |
+|---|---|---|
+| 镜像内 libxml2 | `2.13.9-r3` | `2.13.9-r5` |
+| Trivy 结果（CRITICAL,HIGH, ignore-unfixed） | 5 个 HIGH | `Vulnerabilities: 0`，exit 0 |
+| `nginx -t` | — | `syntax is ok` |
+
+**不要**改成 `apk add libxml2=<精确版本>`：补丁号会随上游漂移，钉死版本会让下次
+补丁发布时又变红，且容易漏掉别的包。`apk upgrade` 取当前仓库最新，扫描门禁才是
+真正的回归防线——不能为了「构建稳定」而放过已知高危。
+
+**副作用提示**：`apk upgrade` 会更新整个基础系统的包，导致镜像层 cache 失效、
+构建变慢（每次都要查仓库）。这是有意的取舍：漏洞门禁优先于构建速度；若确实需要
+加速，应在内网自建 rebase 过的 base 镜像，而不是去掉 upgrade。
+
+**反向检查**：`docker run --rm <image> apk version -l '<'` 能列出镜像内所有
+「有更新但未装」的包。这条命令可用于本地快速复核，不必等 CI 扫描。
+
 
 ---
 

@@ -55,6 +55,12 @@ else
   echo "ERROR: ${PIPELINE} missing tracing.HTTPMiddleware" >&2
   FAIL=1
 fi
+# HTTP 业务入口进程必须走 platform.Run（鉴权 / 限流 / 探针 / 指标统一装配）。
+# worker / robot-tunnel / config-api / migrate 不是对外 HTTP 入口：
+#   - worker：Outbox Relay，自建 /healthz|/readyz|/metrics
+#   - robot-tunnel：mTLS 设备隧道（9443）+ 探针（8091），不挂业务 HTTP
+# 故不在本白名单；勿把它们加进来要求 platform.Run。
+echo "==> PLAT-08: HTTP entry processes must use platform.Run"
 for cmd in admin-api biz-api c-api; do
   main="cmd/${cmd}/main.go"
   if [[ ! -f "${main}" ]]; then
@@ -67,6 +73,21 @@ for cmd in admin-api biz-api c-api; do
     FAIL=1
   else
     echo "    OK: ${cmd} platform.Run"
+  fi
+done
+# 非 HTTP 入口进程：只断言探针端点存在，不要求 platform.Run。
+for cmd in worker robot-tunnel; do
+  main="cmd/${cmd}/main.go"
+  if [[ ! -f "${main}" ]]; then
+    echo "ERROR: missing ${main} (daemon process)" >&2
+    FAIL=1
+    continue
+  fi
+  if ! grep -q '/healthz' "${main}" || ! grep -q '/readyz' "${main}" || ! grep -q '/metrics' "${main}"; then
+    echo "ERROR: ${main} must expose /healthz /readyz /metrics without platform.Run" >&2
+    FAIL=1
+  else
+    echo "    OK: ${cmd} probe endpoints (exempt from platform.Run)"
   fi
 done
 

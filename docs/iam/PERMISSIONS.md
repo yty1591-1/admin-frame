@@ -1,6 +1,6 @@
 # IAM 权限点目录（PERMISSIONS）
 
-> **状态**：生效中（50 条：46 条活跃 + 4 条已弃用）
+> **状态**：生效中（66 条：62 条活跃 + 4 条已弃用）
 > **唯一真相**：`internal/iam/catalog/catalog.go` 的 `entries`；本文件、`internal/iam/perm.go` 与 `migrations/*_seed_*.up.sql` 由 Go 测试强制一致
 > **门禁**：`go test ./internal/iam/catalog/...`（已纳入 `make test-ci` → `make ci`）
 > **关联**：[`docs/rbac-iam.md`](../rbac-iam.md) §4.3 / §5.3.1、[`docs/adr/0004-rbac-iam-domain.md`](../adr/0004-rbac-iam-domain.md)
@@ -82,6 +82,27 @@
 | `iam:certification:read` | admin | 否 | 活跃 | 查看访问复核活动、任务清单并导出证据（CSV / JSON）；不包含裁决与回收 |
 | `iam:certification:write` | admin | 否 | 活跃 | 创建 / 激活 / 关闭复核活动并生成任务清单；激活幂等，不覆盖已裁决任务 |
 | `iam:certification:decide` | admin | 否 | 活跃 | 确认保留或驳回回收复核任务；驳回前二次校验绑定指纹，与 write 分离以落实职责分离 |
+| `robot:state:read` | biz | 否 | 活跃 | 签发 scope=state.read 的机器人令牌，允许读取状态类数据；不代表设备已启用该能力 |
+| `robot:state:subscribe` | biz | 否 | 活跃 | 签发 scope=state.subscribe 的机器人令牌，仅可订阅网关只读白名单话题 |
+| `robot:motion:acquire` | biz | 否 | 活跃 | 签发 scope=motion.acquire 的机器人令牌，用于租约 acquire / release；不含运动指令下发 |
+| `robot:motion:command` | biz | 否 | 活跃 | 签发 scope=motion.command 的机器人令牌；仍需先持租约，不能绕过仲裁模式 |
+| `robot:motion:speed` | biz | 否 | 活跃 | 签发 scope=motion.speed 的机器人令牌，用于速度档位与循迹速度调整 |
+| `robot:control:mode` | biz | 否 | 活跃 | 签发 scope=control.mode 的机器人令牌；该能力仅允许隧道入口，LAN 侧一律拒绝 |
+| `robot:network:cellular` | biz | 否 | 活跃 | 签发 scope=network.cellular 的机器人令牌；仅允许隧道入口 |
+| `robot:network:wifi` | biz | 否 | 活跃 | 签发 scope=network.wifi 的机器人令牌；仅允许隧道入口 |
+| `robot:auth:revoke` | biz | 否 | 活跃 | 签发 scope=auth.revoke 的机器人令牌；仅允许隧道入口，网关版本可返回不支持 |
+| `robot:body:connect` | biz | 否 | 活跃 | 签发 scope=body.connect 的机器人令牌，用于 connect / disconnect 与控制通道切换；仅允许隧道入口 |
+| `robot:body:stand` | biz | 否 | 活跃 | 签发 scope=body.stand 的机器人令牌，允许调用起身动作 |
+| `robot:body:lie` | biz | 否 | 活跃 | 签发 scope=body.lie 的机器人令牌，允许调用卧倒动作 |
+| `robot:body:skill` | biz | 否 | 活跃 | 签发 scope=body.skill 的机器人令牌，允许跳跃、翻滚等特技动作；仅允许隧道入口 |
+| `robot:navigation:mission` | biz | 否 | 活跃 | 签发 scope=nav.mission 的机器人令牌，允许导航任务请求、暂停、继续与取消 |
+| `robot:navigation:charge` | biz | 否 | 活跃 | 签发 scope=nav.charge 的机器人令牌，允许充电开始 / 取消 / 退出与电源控制；仅允许隧道入口 |
+| `robot:voice:control` | biz | 否 | 活跃 | 签发 scope=voice.control 的机器人令牌，允许语音唤醒与会话结束 |
+| `robot:hmi:alarm` | biz | 否 | 活跃 | 签发 scope=hmi.alarm 的机器人令牌，允许告警静音与按钮控制；受入口策略限制 |
+| `robot:device:read` | admin | 否 | 活跃 | 查看设备注册信息、证书指纹摘要与隧道在线状态；不返回证书私钥与 JWKS 私钥材料 |
+| `robot:device:write` | admin | 否 | 活跃 | 注册机器人设备、绑定证书指纹、启停设备；每次变更写 robot.device.* 审计 |
+| `robot:keys:read` | admin | 否 | 活跃 | 查看机器人验签公钥集合的版本与状态；JWKS 只含公钥，不含私钥成员 |
+| `robot:keys:write` | admin | 否 | 活跃 | 预置、轮换与全量吊销机器人验签公钥集合；吊销会影响该设备后续全部 WS 鉴权 |
 
 > `order:*` / `file:*` 为历史遗留权限点：目录条目与常量保留以解释既有授权与审计，
 > 状态统一为 `deprecated`（随目录种子 `migrations/000003_seed_iam_baseline.up.sql` 写入）。

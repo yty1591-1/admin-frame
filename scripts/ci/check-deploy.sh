@@ -20,12 +20,53 @@ done
 for t in _helpers.tpl _workload.tpl configmap.yaml serviceaccount.yaml service.yaml \
         service-headless.yaml ingress.yaml hpa.yaml pdb.yaml networkpolicy.yaml \
         servicemonitor.yaml migrate-job.yaml migrate-config.yaml deployment-admin.yaml \
-        deployment-biz.yaml deployment-c.yaml deployment-worker.yaml NOTES.txt; do
+        deployment-biz.yaml deployment-c.yaml deployment-worker.yaml \
+        deployment-robot-tunnel.yaml service-robot-tunnel.yaml NOTES.txt; do
   if [[ ! -f "${CHART}/templates/${t}" ]]; then
     echo "ERROR: missing ${CHART}/templates/${t} (AC-ENT-05-2)" >&2
     FAIL=1
   fi
 done
+
+echo "==> ENT-05: robot-tunnel workload exclusivity (≤1 tunnel host)"
+# 会话注册表在内存：两个 workload 同时 tunnel.enabled=true 会争抢 :9443 并分区会话。
+# 用 python 解析 YAML，避免裸文本误匹配注释。
+if ! python3 - <<'PY'
+import sys
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    # CI 通常有 PyYAML；本地缺库时跳过，不阻断静态检查。
+    print("    SKIP: PyYAML not installed")
+    sys.exit(0)
+
+chart = Path("deploy/helm/admin-frame")
+fail = 0
+for path in sorted(chart.glob("values*.yaml")):
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    workloads = data.get("workloads") or {}
+    hosts = []
+    for key, w in workloads.items():
+        if not isinstance(w, dict):
+            continue
+        # overlay 可能只写子段；缺 enabled 时继承 base（视为未显式关闭）
+        w_enabled = w.get("enabled", True)
+        tunnel = w.get("tunnel") or {}
+        t_enabled = bool(tunnel.get("enabled"))
+        if w_enabled and t_enabled:
+            hosts.append(key)
+    if len(hosts) > 1:
+        print(f"ERROR: {path.name}: multiple tunnel hosts {hosts}; at most one workload may enable tunnel", file=sys.stderr)
+        fail = 1
+    else:
+        print(f"    OK: {path.name} tunnel hosts={hosts or ['(none)']}")
+sys.exit(fail)
+PY
+then
+  FAIL=1
+fi
 
 echo "==> ENT-05: workload hardening (probes / resources / securityContext)"
 WORKLOAD="${CHART}/templates/_workload.tpl"
@@ -124,7 +165,8 @@ fi
 
 echo "==> ENT-05: helm render"
 HELM_BIN="${HELM_BIN:-helm}"
-if command -v "${HELM_BIN}" >/dev/null 2>&1; then
+# 接受 PATH 中的 helm，或 HELM_BIN 指向的文件（Windows 上 .exe 未必带 +x）。
+if command -v "${HELM_BIN}" >/dev/null 2>&1 || [[ -f "${HELM_BIN}" ]]; then
   "${HELM_BIN}" lint "${CHART}"
   # --api-versions 声明「渲染目标集群已安装 Prometheus Operator」：
   # staging/prod 的 serviceMonitor.enabled=true 依赖 monitoring.coreos.com/v1，
@@ -146,9 +188,48 @@ if command -v "${HELM_BIN}" >/dev/null 2>&1; then
         echo "ERROR: rendered manifest contains :latest image" >&2
         FAIL=1
       fi
+      # 默认 overlay 不启用隧道；biz 不得残留 9443。
+      if grep -n 'containerPort: 9443' "${out}"; then
+        echo "ERROR: values-${env}.yaml rendered containerPort 9443 while tunnel workload is disabled" >&2
+        FAIL=1
+      fi
     fi
     rm -f "${out}"
   done
+
+  # 启用 robot-tunnel 时：9443 只属于 component=tunnel，biz 不再暴露。
+  out="$(mktemp)"
+  if ! "${HELM_BIN}" template admin-frame "${CHART}" -f "${CHART}/values-prod.yaml" \
+    --api-versions "${RENDER_API_VERSIONS}" \
+    --set workloads.tunnel.enabled=true \
+    --set workloads.tunnel.tunnel.tls.secretName=admin-frame-robot-tunnel-tls \
+    >"${out}" 2>&1; then
+    echo "ERROR: helm template with workloads.tunnel.enabled=true failed:" >&2
+    cat "${out}" >&2
+    FAIL=1
+  else
+    if ! grep -q 'app.kubernetes.io/component: tunnel' "${out}"; then
+      echo "ERROR: enabled tunnel workload missing component label" >&2
+      FAIL=1
+    fi
+    if ! grep -q 'containerPort: 9443' "${out}"; then
+      echo "ERROR: enabled tunnel workload missing containerPort 9443" >&2
+      FAIL=1
+    fi
+    # 9443 不得出现在 biz Deployment/StatefulSet 片段。
+    if awk '
+      /kind: (Deployment|StatefulSet)/ { keep=0 }
+      /app.kubernetes.io\/component: biz/ { keep=1 }
+      keep && /containerPort: 9443/ { found=1 }
+      END { exit found ? 0 : 1 }
+    ' "${out}"; then
+      echo "ERROR: biz workload still exposes containerPort 9443 after tunnel split" >&2
+      FAIL=1
+    else
+      echo "    OK: 9443 only on tunnel workload when enabled"
+    fi
+  fi
+  rm -f "${out}"
 else
   echo "    SKIP: helm not installed; CI deploy job must run helm template"
 fi

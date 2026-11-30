@@ -135,4 +135,56 @@ const (
 	PermFeatureFlagRead PermissionCode = "featureflag:read"
 	// PermFeatureFlagWrite 管理特性开关（启停 / 规则 / 到期治理）（ENT-11）。
 	PermFeatureFlagWrite PermissionCode = "featureflag:write"
+
+	// ---- 机器人网关（ros-gateway 接入）----
+	//
+	// 以下 17 条是「机器人能力授权码」，与 internal/robotgateway/domain 的
+	// Scope 一一对应：端上能拿到的 token scope 由这里授予的权限点取交集得出，
+	// 因此它们必须可在 B 端（商户）授予——B 端操作员才是实际控制机器人的人。
+	// 命名刻意与 scope 保持同构（robot.<scope 前半>:<scope 后半>），
+	// 映射关系的唯一真相是 cmd/internal/robotgatewayruntime/iam_permissions.go。
+
+	// PermRobotStateRead 读取机器人状态类数据。
+	PermRobotStateRead PermissionCode = "robot:state:read"
+	// PermRobotStateSubscribe 订阅机器人只读白名单话题。
+	PermRobotStateSubscribe PermissionCode = "robot:state:subscribe"
+	// PermRobotMotionAcquire 申领与释放运动租约。
+	PermRobotMotionAcquire PermissionCode = "robot:motion:acquire"
+	// PermRobotMotionCommand 下发运动指令（速度、停车）。
+	PermRobotMotionCommand PermissionCode = "robot:motion:command"
+	// PermRobotMotionSpeed 调整运动速度档位。
+	PermRobotMotionSpeed PermissionCode = "robot:motion:speed"
+	// PermRobotControlMode 切换仲裁控制模式（隧道专属能力）。
+	PermRobotControlMode PermissionCode = "robot:control:mode"
+	// PermRobotNetworkCellular 配置蜂窝网络策略（隧道专属能力）。
+	PermRobotNetworkCellular PermissionCode = "robot:network:cellular"
+	// PermRobotNetworkWiFi 配置 Wi-Fi（隧道专属能力）。
+	PermRobotNetworkWiFi PermissionCode = "robot:network:wifi"
+	// PermRobotAuthRevoke 触发机器人侧凭证吊销（隧道专属能力）。
+	PermRobotAuthRevoke PermissionCode = "robot:auth:revoke"
+	// PermRobotBodyConnect 连接 / 断开机体控制通道（隧道专属能力）。
+	PermRobotBodyConnect PermissionCode = "robot:body:connect"
+	// PermRobotBodyStand 执行起身动作。
+	PermRobotBodyStand PermissionCode = "robot:body:stand"
+	// PermRobotBodyLie 执行卧倒动作。
+	PermRobotBodyLie PermissionCode = "robot:body:lie"
+	// PermRobotBodySkill 执行特技动作集（隧道专属能力）。
+	PermRobotBodySkill PermissionCode = "robot:body:skill"
+	// PermRobotNavigationMission 导航任务请求、暂停、继续、取消。
+	PermRobotNavigationMission PermissionCode = "robot:navigation:mission"
+	// PermRobotNavigationCharge 充电开始与取消、电源控制（隧道专属能力）。
+	PermRobotNavigationCharge PermissionCode = "robot:navigation:charge"
+	// PermRobotVoiceControl 语音唤醒与会话控制。
+	PermRobotVoiceControl PermissionCode = "robot:voice:control"
+	// PermRobotHMIAlarm 告警静音与按钮控制。
+	PermRobotHMIAlarm PermissionCode = "robot:hmi:alarm"
+
+	// PermRobotDeviceRead 查看机器人网关设备注册与在线状态（A 端专属）。
+	PermRobotDeviceRead PermissionCode = "robot:device:read"
+	// PermRobotDeviceWrite 注册 / 停用机器人网关设备并绑定证书指纹（A 端专属）。
+	PermRobotDeviceWrite PermissionCode = "robot:device:write"
+	// PermRobotKeysRead 查看机器人验签公钥集合版本（A 端专属，不含私钥）。
+	PermRobotKeysRead PermissionCode = "robot:keys:read"
+	// PermRobotKeysWrite 预置 / 轮换 / 全量吊销机器人验签公钥集合（A 端专属）。
+	PermRobotKeysWrite PermissionCode = "robot:keys:write"
 )

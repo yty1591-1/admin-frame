@@ -33,6 +33,8 @@ workloads:
       host: admin.localhost
       path: /admin
   biz:
+    tunnel:
+      enabled: false
     ingress:
       enabled: true
       className: nginx
@@ -46,6 +48,8 @@ workloads:
       path: /c
   # 内存 DB 不满足 async.enabled 的持久化要求，开发环境默认不跑 worker。
   worker:
+    enabled: false
+  tunnel:
     enabled: false
 
 migrate:

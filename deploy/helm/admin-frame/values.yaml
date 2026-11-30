@@ -270,6 +270,15 @@ workloads:
     image:
       repository: biz-api
     port: 8080
+    # 设备隧道已迁至 workloads.tunnel（cmd/robot-tunnel）；biz-api 只签发 token。
+    # 保留本段仅作兼容：必须为 false，否则与 robot-tunnel 争抢 :9443。
+    tunnel:
+      enabled: false
+      port: 9443
+      allowedCIDRs: []
+      service:
+        enabled: false
+        type: ClusterIP
     replicas: 1
     statefulset:
       enabled: false
@@ -380,6 +389,63 @@ workloads:
     ingress:
       enabled: false
 
+  # 机器人 mTLS 设备隧道（独立进程 cmd/robot-tunnel）。
+  #
+  # 单副本 StatefulSet：会话注册表在内存，多副本会分区；启用前确认
+  # ROBOT_TUNNEL_TLS_* 证书 Secret 已挂载，且密钥子域有 client_ca。
+  # 与 workloads.biz.tunnel 互斥：全局最多一个 workload 的 tunnel.enabled=true。
+  tunnel:
+    enabled: false
+    serviceName: robot-tunnel
+    channel: internal
+    nodeID: 6
+    image:
+      repository: robot-tunnel
+    # 探针 /metrics 端口（设备流量走下方 tunnel.port=9443）。
+    port: 8091
+    replicas: 1
+    statefulset:
+      enabled: true
+    configOverrides: {}
+    probes:
+      enabled: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # 会话态进程禁止水平扩缩；副本数固定为 1。
+    autoscaling:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 1
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+    service:
+      enabled: true
+      port: 80
+    ingress:
+      enabled: false
+    tunnel:
+      enabled: true
+      port: 9443
+      allowedCIDRs: []
+      service:
+        enabled: true
+        type: ClusterIP
+      # 服务端证书：挂载后注入 ROBOT_TUNNEL_TLS_CERT / ROBOT_TUNNEL_TLS_KEY。
+      # secret 内需含 tls.crt / tls.key（或通过 certKey/keyKey 改名）。
+      tls:
+        secretName: ""
+        certKey: tls.crt
+        keyKey: tls.key
+        certPath: /etc/admin-frame/robot-tunnel/tls.crt
+        keyPath: /etc/admin-frame/robot-tunnel/tls.key
+
   # M2：内部密钥解析；无公网 Ingress；KEK / mTLS 证书由 envFrom / secretMounts 注入。
   config:
     enabled: false
@@ -484,6 +550,8 @@ networkPolicy:
   ingressNamespaceSelector:
     matchLabels:
       kubernetes.io/metadata.name: ingress-nginx
+  # Prometheus / 抓取端所在命名空间；空则只放行本 Release 内 Pod 访问隧道探针。
+  monitoringNamespaceSelector: {}
   # 允许出站的依赖端口（DB/Redis/OTel/OAuth/短信 HTTPS）。
   # 443 用于 C 端 OAuth2 IdP 与云短信 API；如强调最小权限，可改为
   # 基于 to.namespaceSelector / ipBlock 的域名级策略。

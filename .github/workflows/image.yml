@@ -18,7 +18,12 @@
 #   - Gitea 等其它平台：必须设 Repository variable `IMAGE_REGISTRY`，并用
 #     `IMAGE_REGISTRY_USERNAME` / `IMAGE_REGISTRY_PASSWORD` 注入该 registry 的凭据；
 #     未配置时 image job 显式失败并打印修法，避免静默产出半成品。
-# 供应链签名（cosign keyless）依赖 GitHub OIDC（Fulcio），非 GitHub 平台跳过。
+# 供应链签名：
+#   - GitHub：cosign keyless（OIDC → Fulcio → Rekor）
+#   - 其它平台（Gitea 等，RELS-18 / REL-D03）：用仓库 Secret `COSIGN_PRIVATE_KEY`
+#     （+ 可选 `COSIGN_PASSWORD`）走长期密钥对；缺密钥时显式跳过并打印降级原因，
+#     不得用 continue-on-error / || true 伪装成「已签名」。
+#     部署侧用 `COSIGN_PUBLIC_KEY` 调 verify-supply-chain.sh 的 key 模式验签。
 
 name: Image
 
@@ -45,6 +50,16 @@ env:
   PLATFORMS: linux/amd64,linux/arm64
   # 供应链工具版本钉扎（SB-07）：禁止 latest / master，否则校验逻辑随上游漂移。
   COSIGN_VERSION: v2.4.1
+  # Trivy 版本。必须与下面两处 trivy-action 的 version 输入、以及
+  # scripts/ci/install-trivy.sh 的 DEFAULT_VERSION 一致，三处不同会让
+  # 「扫的版本」与「装好的版本」错位。
+  TRIVY_VERSION: 0.70.0
+  # 漏洞库来源。默认 ghcr.io，但 Harbor 的 pull-through cache 只代理 docker.io
+  # （2026-11-29 实测：admin_frame 项目拉 ghcr 镜像返回 401），自建 runner 上
+  # ghcr 大文件易中断。public.ecr.aws 是 AWS 官方公开镜像库，匿名可拉，且本地
+  # scripts/ci/check-image-scan.sh 已统一用它 —— 两边同源，扫出的结论才可比。
+  TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
   # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。自建 runner 到 docker.io
   # 的链路可能极慢甚至中断（2026-11-27 Gitea 实测：15MB blob 拉了 183s 后 EOF），
   # 非 GitHub 平台统一走 Harbor 的 pull-through cache（对 docker.io 匿名可读）。
@@ -71,6 +86,9 @@ jobs:
             context: .
             dockerfile: ./Dockerfile
           - cmd: worker
+            context: .
+            dockerfile: ./Dockerfile
+          - cmd: robot-tunnel
             context: .
             dockerfile: ./Dockerfile
           - cmd: migrate
@@ -209,43 +227,115 @@ jobs:
           labels: |
             org.opencontainers.image.title=${{ matrix.cmd }}
 
-      - name: Build and push (multi-arch)
+      - name: Build and push by digest (no tag yet)
         id: build
+        # REL-D04 / RELS-06：先构建成一个「无标签、只按 digest 可达」的对象，
+        # 扫描通过后才打标签 —— 这样未过扫描的镜像从未获得可被引用/部署的 tag。
+        #
+        # 为什么用 push-by-digest=true：
+        #   1. 不打 tag 也仍然落在 registry 里，后续步骤按 digest 扫/签名；
+        #   2. digest 由构建内容决定，与「叫什么名字」解耦，杜绝 TOCTOU。
+        #
+        # 为什么必须 provenance=false：默认 provenance attestation 会被写进
+        # index，其中含每次构建都不同的字段，导致**相同输入两次构建 digest 不同**
+        # （2026-11-29 本地实测：默认 true 时两次为 defac8c5… / 0ff4a10c…；
+        # 置 false 后两次均为 5edacb21…）。digest 不稳定会让「扫这个、签那个」
+        # 的断言失去意义。
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.cmd }}
           platforms: ${{ env.PLATFORMS }}
-          push: true
-          tags: ${{ steps.tags.outputs.tags }}
+          push: false
+          provenance: false
+          outputs: type=image,name=${{ steps.ver.outputs.image }},push-by-digest=true,push=true
           labels: ${{ steps.tags.outputs.labels }}
           build-args: |
             ${{ steps.ver.outputs.extra_args }}
           cache-from: type=gha,scope=image-${{ matrix.cmd }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.cmd }}
 
+      # 记录 digest 供后续扫描/打标/签名使用。build-push-action 在
+      # push-by-digest 模式下把 index digest 写进 outputs.digest。
+      - name: Record built digest
+        id: digest
+        shell: bash
+        env:
+          RAW_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "${RAW_DIGEST}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::构建未产出合法 digest：'${RAW_DIGEST}'（RELD-04：后续步骤全靠它定位对象）"
+            exit 1
+          fi
+          echo "digest=${RAW_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "已构建（未打标签）：${{ steps.ver.outputs.image }}@${RAW_DIGEST}"
+
+      # Trivy 二进制自带安装会 clone github.com/aquasecurity/trivy 源码，自建 runner
+      # 上必然 401 失败（CI-21，详见 scripts/ci/install-trivy.sh 文件头）。
+      # 这里统一用本地脚本装，再对 trivy-action 传 skip-setup-trivy 绕开它。
+      - name: Restore Trivy binary from cache
+        id: trivy-bin
+        uses: actions/cache@v5
+        with:
+          path: /opt/trivy-toolchain/bin
+          # key 带版本：升级 trivy 必须重新下载，否则扫的是旧版。
+          key: trivy-bin-${{ env.TRIVY_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Trivy (multi-source)
+        run: bash scripts/ci/install-trivy.sh "${TRIVY_VERSION}"
+
+      - name: Verify Trivy
+        # 断言前置：把「没装上」的失败提前到这里，不再伪装成后续步骤的扫描失败。
+        run: |
+          if ! command -v trivy >/dev/null 2>&1; then
+            echo "::error::trivy 未在 PATH 中，install-trivy.sh 未生效" >&2
+            exit 1
+          fi
+          trivy --version
+          # 与 workflow 期望版本对账，避免缓存里躺着别的版本。
+          if ! trivy --version | grep -q "Version: ${TRIVY_VERSION}"; then
+            echo "::error::trivy 版本与 TRIVY_VERSION=${TRIVY_VERSION} 不符" >&2
+            exit 1
+          fi
+
       - name: Trivy scan (HIGH/CRITICAL)
         # 推后扫描：命中高危则 job 失败，禁止该 digest 进入生产（RELS-06 / §6）。
         # 按 digest 扫而不是按 tag：tag 可以被重新指向，扫 tag 等于扫了一个「当时的样子」。
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          # 显式下发而不是依赖 workflow env 的隐式继承：composite action 的
+          # 步骤环境在 act runner 上继承行为不稳定，漏传会静默退回 ghcr.io。
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORY }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
-          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.digest.outputs.digest }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
           format: table
+          # version 在 skip-setup-trivy 为真时不再用于安装，保留是为了让
+          # 「期望版本」在 YAML 里可见，并与 Verify Trivy 的断言同源。
+          version: v${{ env.TRIVY_VERSION }}
+          # 跳过 action 内建的 setup-trivy（它会 clone github.com 源码）。
+          skip-setup-trivy: "true"
 
       - name: SBOM (CycloneDX, by digest)
         # RELS-13：SBOM 与镜像同源（同一个 digest），不做「先造 SBOM 再补镜像」的事。
         uses: aquasecurity/trivy-action@v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORY }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
         with:
           scan-type: image
-          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.build.outputs.digest }}
+          image-ref: ${{ steps.ver.outputs.image }}@${{ steps.digest.outputs.digest }}
           format: cyclonedx
           output: sbom-${{ matrix.cmd }}.cdx.json
           exit-code: "0"
+          version: v${{ env.TRIVY_VERSION }}
+          skip-setup-trivy: "true"
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v7
@@ -255,10 +345,48 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Tag verified digest
+        # REL-D04：**扫描通过后才让镜像获得可被引用的 tag**。
+        # 这一步之前，该镜像只按 digest 存在于 registry 里，任何 Deployment
+        # 都无法用 tag 引用到它；扫描失败则 job 在上面就停了，tag 永不产生。
+        #
+        # 用 imagetools create 而不是重新 push：它是纯粹的「打标签」操作，
+        # 把 manifest 指针复制到新 tag 上，不重新计算内容。
+        # 2026-11-29 本地实测：push-by-digest 得到的 sha256:defac8c5…，
+        # 打标后 tag 解析出的 digest 仍是 sha256:defac8c5…（一致）。
+        shell: bash
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAGS}" ]; then
+            echo "::error::metadata-action 未产出任何 tag，无法打标（检查 tags 配置）"
+            exit 1
+          fi
+          # 逐个 tag 打标；任一失败即整体失败，不留「部分标签」的中间态。
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            echo "==> ${tag} -> ${DIGEST}"
+            docker buildx imagetools create -t "${tag}" "${IMAGE}@${DIGEST}"
+          done <<< "${TAGS}"
+          # 断言：每个 tag 解析出的 digest 必须与构建产出一致（防「打标改变内容」）。
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            got="$(docker buildx imagetools inspect "${tag}" --format '{{.Manifest.Digest}}' 2>/dev/null | tr -d '"' | tr -d '\r')"
+            if [ "${got}" != "${DIGEST}" ]; then
+              echo "::error::${tag} 解析出 ${got}，与构建产物 ${DIGEST} 不一致" >&2
+              exit 1
+            fi
+          done <<< "${TAGS}"
+          echo "==> 已打标并校验 digest 一致（${TAGS//$'\n'/, }）"
+
       - name: Install cosign
-        # keyless 签名依赖 GitHub OIDC → Fulcio。Gitea 等平台没有该身份源，
-        # 强行执行只会拿到空证书；显式跳过并保留 SBOM artifact 作为追溯凭据。
-        if: github.server_url == 'https://github.com'
+        # GitHub 走 keyless；其它平台走本地密钥对（有 COSIGN_PRIVATE_KEY 才装）。
+        # 用 vars 开关而不是 secrets 做 if：secrets 在表达式里判空行为因平台而异，
+        # 且会把「未配置密钥」伪装成「条件不匹配、步骤被跳过、看起来像成功」。
+        if: github.server_url == 'https://github.com' || vars.COSIGN_KEY_SIGNING == 'true'
         uses: sigstore/cosign-installer@v3.9.1
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
@@ -267,22 +395,75 @@ jobs:
         if: github.server_url == 'https://github.com'
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
         run: |
           set -euo pipefail
           # RELS-13：签的是 digest，不是 tag——签 tag 等于什么都没签（tag 可变）。
           cosign sign --yes "${IMAGE}@${DIGEST}"
 
-      - name: Attest SBOM (CycloneDX)
+      - name: Attest SBOM (CycloneDX, keyless)
         if: github.server_url == 'https://github.com'
         env:
           IMAGE: ${{ steps.ver.outputs.image }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
           SBOM: sbom-${{ matrix.cmd }}.cdx.json
         run: |
           set -euo pipefail
           # attestation 挂到 digest 上（OCI referrer），发布侧用 verify-attestation 取回。
           cosign attest --yes --type cyclonedx --predicate "${SBOM}" "${IMAGE}@${DIGEST}"
+
+      - name: Sign image digest (local key, non-OIDC)
+        # RELS-18 / REL-D03：无 Fulcio 的平台用长期密钥对。缺密钥时失败而不是跳过——
+        # 既然开了 COSIGN_KEY_SIGNING=true，就表示「本平台要签」，静默跳过等于假签名。
+        # --tlog-upload=false：国内网络常到不了 Rekor；部署侧用 key 模式 + ignore-tlog。
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING == 'true'
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+            echo "::error::COSIGN_KEY_SIGNING=true 但未配置 Secret COSIGN_PRIVATE_KEY（RELS-18）"
+            exit 1
+          fi
+          # 私钥只落盘到 runner 临时目录，step 结束由 runner 清理；禁止 echo 到日志。
+          key="$(mktemp)"
+          trap 'rm -f "${key}"' EXIT
+          printf '%s' "${COSIGN_PRIVATE_KEY}" > "${key}"
+          chmod 600 "${key}"
+          cosign sign --yes --key "${key}" --tlog-upload=false "${IMAGE}@${DIGEST}"
+
+      - name: Attest SBOM (CycloneDX, local key)
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING == 'true'
+        env:
+          IMAGE: ${{ steps.ver.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          SBOM: sbom-${{ matrix.cmd }}.cdx.json
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COSIGN_PRIVATE_KEY:-}" ]; then
+            echo "::error::COSIGN_KEY_SIGNING=true 但未配置 Secret COSIGN_PRIVATE_KEY（RELS-18）"
+            exit 1
+          fi
+          key="$(mktemp)"
+          trap 'rm -f "${key}"' EXIT
+          printf '%s' "${COSIGN_PRIVATE_KEY}" > "${key}"
+          chmod 600 "${key}"
+          cosign attest --yes --key "${key}" --tlog-upload=false \
+            --type cyclonedx --predicate "${SBOM}" "${IMAGE}@${DIGEST}"
+
+      - name: Acknowledge unsigned on non-OIDC without key mode
+        # 未开启 COSIGN_KEY_SIGNING 时，非 GitHub 平台明确承认「本构建未签名」。
+        # 这不是成功，是降级留痕——禁止据此宣称满足 RELS-13/14。
+        if: github.server_url != 'https://github.com' && vars.COSIGN_KEY_SIGNING != 'true'
+        run: |
+          echo "::warning::本平台无 OIDC，且未开启 COSIGN_KEY_SIGNING；镜像未签名（RELS-18 / REL-D03）"
+          echo "开启方式：Repository variable COSIGN_KEY_SIGNING=true + Secret COSIGN_PRIVATE_KEY"
+          echo "部署侧验签：COSIGN_PUBLIC_KEY=<公钥路径> bash scripts/ci/verify-supply-chain.sh <image>@<digest>"
 
   # RELS-15：只读镜像的人也能核对一次发版——bundle 可直接运行，images.json 给出
   # 镜像→digest 的对应关系，SBOM 与 SHA256SUMS 让制品在本地可校验。
@@ -334,7 +515,7 @@ jobs:
             bundle="admin-frame-${VERSION}-linux-${arch}"
             work="dist/${bundle}"
             mkdir -p "${work}"
-            for cmd in admin-api biz-api c-api worker migrate; do
+            for cmd in admin-api biz-api c-api worker robot-tunnel migrate; do
               CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build \
                 -ldflags "${LD}" -o "${work}/${cmd}" "./cmd/${cmd}"
             done
@@ -374,7 +555,7 @@ jobs:
           set -euo pipefail
           owner="$(printf '%s' "${OWNER}" | tr '[:upper:]' '[:lower:]')"
           : > dist/digests.txt
-          for cmd in admin-api biz-api c-api worker migrate web-admin web-biz; do
+          for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz; do
             image="${REGISTRY}/${owner}/${cmd}:${VERSION}"
             digest=""
             for attempt in 1 2 3 4 5; do

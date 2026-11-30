@@ -1,0 +1,25 @@
+{{- range $key, $w := .Values.workloads }}
+{{- if and $w.enabled $w.tunnel $w.tunnel.enabled ($w.tunnel.service).enabled }}
+---
+# 机器人网关 mTLS 隧道 Service。
+#
+# 独立于 HTTP Service：设备侧只认这一个入口，且它必须配合 NetworkPolicy
+# 限来源网段；与 HTTP 复用同一个 Service 会让「谁能连隧道」变得无法审计。
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "admin-frame.fullname" $ }}-{{ $key }}-robot-tunnel
+  labels:
+    {{- include "admin-frame.labels" (dict "root" $ "component" $key) | nindent 4 }}
+    app.kubernetes.io/part-of: robot-gateway
+spec:
+  type: {{ $w.tunnel.service.type | default "ClusterIP" }}
+  selector:
+    {{- include "admin-frame.selectorLabels" (dict "root" $ "component" $key) | nindent 4 }}
+  ports:
+    - name: robot-tunnel
+      port: {{ $w.tunnel.port | default 9443 }}
+      targetPort: robot-tunnel
+      protocol: TCP
+{{- end }}
+{{- end }}

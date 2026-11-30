@@ -42,6 +42,8 @@ paths:
     $ref: './paths/biz/probe.yaml#/version'
   /biz/v1/auth/login:
     $ref: './paths/biz/auth.yaml#/biz-v1-auth-login'
+  /biz/v1/robots/token:
+    $ref: './paths/biz/robotgateway.yaml#/biz-v1-robots-token'
   /biz/v1/notifications:
     $ref: './paths/biz/notification.yaml#/biz-v1-notifications'
   /biz/v1/notifications/{id}:

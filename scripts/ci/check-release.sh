@@ -172,6 +172,192 @@ else
   echo "    OK: bundle only ships config examples"
 fi
 
+echo "==> RELS-16: image pipeline must not push on pull_request"
+# PR / fork 改一行 RUN 就能把镜像写进生产仓库路径，这是最典型的供应链入口。
+# 触发面必须是 push/tag 白名单式，出现 pull_request 即失败。
+# 在此处显式赋值：release.yml 的变量原本在后面才定义，提前引用会静默退化成空路径。
+REL_WF_EARLY=".github/workflows/release.yml"
+STD_EARLY="docs/RELEASE_STANDARDS.md"
+if grep -qE '^[[:space:]]{2}pull_request' "${IMG_WF}"; then
+  echo "ERROR: ${IMG_WF} 不得在 pull_request 上触发（PR/fork 不可写入可被部署引用的仓库，RELS-16）" >&2
+  FAIL=1
+else
+  echo "    OK: no pull_request trigger"
+fi
+# 推送目标必须由 registry 变量驱动；写死单一路径会让分环境/分 project 无法落地。
+if grep -qF 'REGISTRY' "${IMG_WF}"; then
+  echo "    OK: registry resolved from variable"
+else
+  echo "ERROR: ${IMG_WF} 必须经 REGISTRY 变量解析推送目标（RELS-16）" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-18: no-OIDC platforms must skip signing explicitly"
+# 降级必须是「显式 if 条件」，不是 continue-on-error / || true。
+# 判据：cosign 步骤带平台条件，且全文件不出现软失败写法。
+if grep -qE "github\.server_url[[:space:]]*==[[:space:]]*'https://github\.com'" "${IMG_WF}"; then
+  echo "    OK: signing gated on GitHub OIDC platform"
+else
+  echo "ERROR: ${IMG_WF} 的 cosign 步骤必须带平台 if 条件（无 OIDC 平台不能假装签成功，RELS-18）" >&2
+  FAIL=1
+fi
+if grep -nE 'continue-on-error:[[:space:]]*true' "${IMG_WF}" "${REL_WF_EARLY}" 2>/dev/null; then
+  echo "ERROR: 发布链路禁止 continue-on-error（验签/扫描软失败等于没有门禁，RELS-18）" >&2
+  FAIL=1
+else
+  echo "    OK: no continue-on-error in publish chain"
+fi
+
+echo "==> REL-D04 / RELS-06: scan must gate the publishable tag"
+# 「先推后扫」的风险是坏镜像已获得可被部署的 tag；正确顺序是
+# 构建→推 digest（无 tag）→扫描→通过后打标。这里断言三者存在且顺序正确。
+# 取非注释行，避免文件头/步骤注释里的关键字把行号拉到最前造成假通过。
+first_code_line_img() {
+  grep -nE -- "$2" "$1" 2>/dev/null |
+    awk -F: '{ln=$1; sub(/^[0-9]+:/,""); if ($0 !~ /^[[:space:]]*#/) {print ln; exit}}'
+}
+push_by_digest_line="$(first_code_line_img "${IMG_WF}" 'push-by-digest=true')"
+tag_verified_line="$(first_code_line_img "${IMG_WF}" 'imagetools create')"
+scan_img_line="$(first_code_line_img "${IMG_WF}" 'Trivy scan')"
+if [[ -z "${push_by_digest_line}" ]]; then
+  echo "ERROR: ${IMG_WF} 必须以 push-by-digest=true 构建：不带 tag 推上去，扫描通过后才打标（RELS-06 / REL-D04）" >&2
+  FAIL=1
+elif [[ -z "${tag_verified_line}" ]]; then
+  echo "ERROR: ${IMG_WF} 缺少扫描后的打标步骤（docker buildx imagetools create）（REL-D04）" >&2
+  FAIL=1
+elif [[ -n "${scan_img_line}" && "${tag_verified_line}" -lt "${scan_img_line}" ]]; then
+  echo "ERROR: 打标出现在扫描之前（第 ${tag_verified_line} 行 < 第 ${scan_img_line} 行）：未过扫描的镜像将获得可部署 tag（REL-D04）" >&2
+  FAIL=1
+else
+  echo "    OK: 构建按 digest 推送，打标晚于扫描"
+fi
+# provenance 必须关闭：默认 provenance 含每次构建都变化的字段，会让相同输入
+# 得到不同 digest（2026-11-29 实测），使「扫/签/部署同一个 digest」的断言失效。
+if grep -qE '^[[:space:]]+provenance:[[:space:]]*false' "${IMG_WF}"; then
+  echo "    OK: provenance disabled (digest stable)"
+else
+  echo "ERROR: ${IMG_WF} 必须设 provenance: false，否则 digest 随构建漂移（REL-D04）" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-17: digest promote wired or tracked (no rebuild in production)"
+# 判定「promote 用的是 cosign copy」必须只看**可执行语句**。
+# 踩过两个坑：
+#   1. 早期用 `grep -E 'cosign[[:space:]]+copy'` 匹配，结果命中的全是注释里的
+#      说明文字（"为什么必须用 cosign copy"），把实际执行语句换成 crane 也照样通过；
+#   2. 剥掉注释后，`echo "正确做法：cosign copy <src> <dst>"` 这种**报错提示文本**
+#      仍在，于是又匹配上了 —— 断言必须排除 echo/printf 这类纯输出行。
+# 因此：先剥注释，再剔除 echo/printf 行，最后只看剩下真正会执行的语句。
+promote_uses_cosign_copy() {
+  local f="$1"
+  sed -e 's/#.*$//' "${f}" |
+    grep -vE '^[[:space:]]*(echo|printf|log|die[[:space:]]+")' |
+    grep -qE '("?\$\{?COSIGN_BIN\}?"?|cosign)[[:space:]]+copy'
+}
+# crane/skopeo 一旦成为**实际执行**的复制手段就是错的（丢签名），也要拦。
+promote_uses_wrong_copier() {
+  local f="$1"
+  sed -e 's/#.*$//' "${f}" |
+    grep -vE '^[[:space:]]*(echo|printf|log)' |
+    grep -qE '(^|[[:space:];|&])(crane|skopeo)[[:space:]]+copy'
+}
+# 两种可接受状态：
+#   A) 已落地：存在 promote 脚本且用 cosign copy（不是 crane/skopeo，见下方说明）
+#   B) 未落地：RELEASE_STANDARDS 显式挂账 REL-D01
+# 两者都不满足 = 默认允许重建，必须报错。
+STD="${STD_EARLY}"
+PROMOTE_SCRIPT="scripts/ci/promote-image.sh"
+if [[ -f "${STD}" ]]; then
+  if [[ -f "${PROMOTE_SCRIPT}" ]] && promote_uses_wrong_copier "${PROMOTE_SCRIPT}"; then
+    echo "ERROR: ${PROMOTE_SCRIPT} 实际执行了 crane/skopeo copy —— 它们只搬镜像 manifest，签名与 SBOM 不会跟过去（REL-D01）" >&2
+    FAIL=1
+  elif [[ -f "${PROMOTE_SCRIPT}" ]] && promote_uses_cosign_copy "${PROMOTE_SCRIPT}"; then
+    echo "    OK: digest promote wired (${PROMOTE_SCRIPT} 用 cosign copy)"
+    # promote 必须校验「目标仓库仍有签名」，否则 digest 对了但签名丢了（crane copy 的坑）。
+    if grep -qE '\.sig|\.att' "${PROMOTE_SCRIPT}"; then
+      echo "    OK: promote 断言签名/attestation 已迁移"
+    else
+      echo "ERROR: ${PROMOTE_SCRIPT} 未断言 .sig/.att 存在 —— crane/skopeo 能让 digest 一致但丢签名（REL-D01）" >&2
+      FAIL=1
+    fi
+  elif grep -qF 'REL-D01' "${STD}"; then
+    echo "    ACK: promote 未落地，已挂账 REL-D01（生产不得重新 build，RELS-17）"
+  else
+    echo "ERROR: RELS-17 既未落地 promote 也无挂账 REL-D01，等于默认允许重建（RELS-17）" >&2
+    FAIL=1
+  fi
+else
+  echo "ERROR: missing ${STD}" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-19: retention policy documented"
+# registry 后台配置不在版本控制里，仓库侧只能保证「该配什么」有据可查。
+# 因此要求存在配置表文档，且其中给出可验收的步骤（而不是一句「配一下保留期」）。
+RETENTION_DOC="docs/release/retention.md"
+if [[ -f "${RETENTION_DOC}" ]]; then
+  echo "    OK: ${RETENTION_DOC}"
+  # 光有文档不够：必须写明 v* 不可丢、sha-* 才可丢，否则读者会把两类混为一谈。
+  if grep -qE 'v\*' "${RETENTION_DOC}" && grep -qE 'sha-\*' "${RETENTION_DOC}"; then
+    echo "    OK: 区分了 v*（发版，不可丢）与 sha-*（可丢弃）"
+  else
+    echo "ERROR: ${RETENTION_DOC} 未区分 v* 与 sha-* 的保留语义（RELS-19）" >&2
+    FAIL=1
+  fi
+  # 必须含验收步骤；没有验收的保留策略等于没配。
+  if grep -qE 'dry-run|验收' "${RETENTION_DOC}"; then
+    echo "    OK: 含验收步骤"
+  else
+    echo "ERROR: ${RETENTION_DOC} 缺验收步骤 —— 策略配错（比如清掉 v*）事后无法发现（RELS-19）" >&2
+    FAIL=1
+  fi
+  if grep -qF 'REL-D02' "${STD_EARLY}" 2>/dev/null && grep -qE '仍为挂账|尚未在后台' "${STD_EARLY}" 2>/dev/null; then
+    echo "    ACK: 后台配置未执行，仍挂账 REL-D02（文档已给出参数与验收清单）"
+  elif grep -qE 'REL-D02.*已关闭|已关闭.*REL-D02' "${STD_EARLY}" "${RETENTION_DOC}" 2>/dev/null; then
+    echo "    OK: REL-D02 已关闭（后台已配 + dry-run 留档）"
+  fi
+  if [[ -f scripts/ci/apply-harbor-retention.sh ]]; then
+    echo "    OK: scripts/ci/apply-harbor-retention.sh（可复现）"
+  else
+    echo "ERROR: 缺 scripts/ci/apply-harbor-retention.sh —— 后台配置不可复现时等于没配（RELS-19）" >&2
+    FAIL=1
+  fi
+else
+  echo "ERROR: 缺 ${RETENTION_DOC}（RELS-19：保留策略必须可照做、可验收，不能只写「配保留期」）" >&2
+  FAIL=1
+fi
+
+echo "==> RELS-18: 无 OIDC 平台的验签模式"
+# keyless 与 key 两种模式必须共存于同一个验签脚本，且降级必须可见。
+VERIFY_SH="scripts/ci/verify-supply-chain.sh"
+if [[ -f "${VERIFY_SH}" ]]; then
+  if grep -qE 'COSIGN_PUBLIC_KEY' "${VERIFY_SH}"; then
+    echo "    OK: 支持 key 模式（无 OIDC 平台可验签）"
+    # 降级必须打印警告：静默降级会让使用者以为强度等同 keyless。
+    if grep -qE 'WARNING.*key 模式|WARNING.*OIDC' "${VERIFY_SH}"; then
+      echo "    OK: key 模式打印降级警告"
+    else
+      echo "ERROR: ${VERIFY_SH} 的 key 模式未打印降级警告 —— 使用者会误以为与 keyless 等价（RELS-18）" >&2
+      FAIL=1
+    fi
+    # 两种模式语义不同，混用必须被拒绝。
+    if grep -qE 'COSIGN_PUBLIC_KEY.*COSIGN_IDENTITY_REGEXP|COSIGN_IDENTITY_REGEXP.*COSIGN_PUBLIC_KEY' "${VERIFY_SH}"; then
+      echo "    OK: 拒绝 key 模式与 OIDC 身份混用"
+    else
+      echo "ERROR: ${VERIFY_SH} 未拒绝 key 模式与 OIDC 身份混用（RELS-18）" >&2
+      FAIL=1
+    fi
+  elif grep -qF 'REL-D03' "${STD_EARLY}" 2>/dev/null; then
+    echo "    ACK: key 模式未落地，已挂账 REL-D03"
+  else
+    echo "ERROR: RELS-18 既无 key 模式也无挂账 REL-D03（RELS-18）" >&2
+    FAIL=1
+  fi
+else
+  echo "ERROR: 缺 ${VERIFY_SH}（RELS-14/18）" >&2
+  FAIL=1
+fi
+
 echo "==> RELS-07: release checklist present"
 if [[ -f docs/release/CHECKLIST.md ]]; then
   echo "    OK: docs/release/CHECKLIST.md"

@@ -1,0 +1,29 @@
+biz-v1-robots-token:
+  post:
+    tags: [auth]
+    summary: 签发机器人访问令牌
+    description: 用户须在当前商户拥有目标机器人的相应能力权限。访问令牌仅返回一次，不写入缓存；审计记录不包含令牌原文。
+    operationId: issueRobotToken
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../components.yaml#/components/schemas/RobotTokenRequest"
+    responses:
+      "201":
+        description: 机器人 scoped token
+        content:
+          application/json:
+            schema:
+              $ref: "../../components.yaml#/components/schemas/RobotTokenResponse"
+      "400":
+        description: 请求格式、scope 或有效期无效
+      "401":
+        description: 未认证
+      "403":
+        description: 商户、设备或能力授权拒绝
+      "500":
+        description: 签发或审计依赖不可用
