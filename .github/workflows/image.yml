@@ -253,7 +253,7 @@ jobs:
         # （2026-11-29 本地实测：默认 true 时两次为 defac8c5… / 0ff4a10c…；
         # 置 false 后两次均为 5edacb21…）。digest 不稳定会让「扫这个、签那个」
         # 的断言失去意义。
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
