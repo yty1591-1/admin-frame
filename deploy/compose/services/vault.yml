@@ -1,0 +1,34 @@
+# 共享：Vault（file 存储；仅 prod 演练入口引入）。
+# 口令 / root token 均为演练固定值，禁止用于任何真实环境。
+# 相对路径以本文件所在目录为基准。
+
+services:
+  vault:
+    image: hashicorp/vault:2.2.2
+    cap_add:
+      - IPC_LOCK
+    # file 存储：Transit 密钥材料落盘，避免 -dev 重启后无法 unwrap 已播种密文。
+    # 只传子命令 server：镜像 entrypoint 会追加 -config=/vault/config（目录），
+    # 若再写 -config=vault.hcl 会加载两次 listener，触发 bind address already in use。
+    command: ["server"]
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      SKIP_SETCAP: "true"
+    ports:
+      - "127.0.0.1:8200:8200"
+    volumes:
+      - ../../../scripts/prod/vault.hcl:/vault/config/vault.hcl:ro
+      - vault-data:/vault/file
+    healthcheck:
+      # 未初始化 / 已封印也视为进程存活；真正解封由 scripts/prod/vault-init.sh 完成。
+      test:
+        [
+          "CMD-SHELL",
+          "vault status -address=http://127.0.0.1:8200 >/dev/null 2>&1; c=$$?; [ $$c -eq 0 ] || [ $$c -eq 2 ]",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  vault-data:

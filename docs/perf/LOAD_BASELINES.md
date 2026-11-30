@@ -3,7 +3,7 @@
 > **状态**：生效中（2026-11-04）
 > **定位**：登记**已实际执行**的全链路压测基线，并提供可复现命令；不定义新的合并门禁
 > **效力**：与 [`BASELINES.md`](./BASELINES.md)（微基准）互补——微基准管「纯逻辑不回归」，本表管「整条链路在本机 / staging 的实际水位」
-> **关联**：[`PERFORMANCE_STANDARDS.md`](../PERFORMANCE_STANDARDS.md) PERF-06、[`../identity-slo.md`](../identity-slo.md) §1、[`../../tests/load/`](../../tests/load/)、[`../../tests/e2e/load_baseline_test.go`](../../tests/e2e/load_baseline_test.go)
+> **关联**：[`PERFORMANCE_STANDARDS.md`](../standards/performance-standards.md) PERF-06、[`../identity-slo.md`](../design/identity/identity-slo.md) §1、[`../../tests/load/`](../../tests/load/)、[`../../tests/e2e/load_baseline_test.go`](../../tests/e2e/load_baseline_test.go)
 > **执行方式**：`make load-baseline`（本机）/ `k6 run tests/load/identity_login.js`（staging）+ `make check-load-baseline`（登记一致性门禁）
 > **最后更新**：2026-11-10（STG-01 四档由 STG-EQ-01 等价环境读数通过，决议与残余风险见 §4.4）
 > **变更方式**：新增 / 修改登记行须附产物 JSON 与执行环境；删除登记行须说明替代观测手段
@@ -121,7 +121,7 @@ HTTP 中间件链（trace / metrics / body limit / timeout）
 
 | 项 | 值 |
 |---|---|
-| 依赖 | MySQL 8.0（`docker-compose.integration.yml`，loopback 3306）+ Redis 7（6379），全新库执行 29 个迁移 |
+| 依赖 | MySQL 8.0（`deploy/compose/local.yml`，loopback 3306）+ Redis 7（6379），全新库执行 29 个迁移 |
 | 服务 | `admin-api` 真实二进制，`identity.enabled=true`、`identity.scim.enabled=true`（provider=okta）、`iam.mode=enforce` |
 | 鉴权 | bootstrap 管理员首登改密 → 经 `POST /admin/v1/auth/scim/tokens` 签发 `scim_` 令牌（库内只存 SHA-256） |
 | 限流 | 演练期把通道限流与 SCIM 单令牌限流都提到 5000 rps / burst 10000，避免用 429 污染吞吐读数 |

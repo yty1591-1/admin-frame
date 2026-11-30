@@ -26,11 +26,11 @@ if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>
   exit 0
 fi
 
-COMPOSE_FILE="docker-compose.integration.yml"
+COMPOSE_FILE="deploy/compose/ci.yml"
 
 # 共享 runner 上的隔离（2026-11-26 Gitea 实测）：
 # Act Runner 让多个 job 共用宿主 docker，compose 文件里的
-# `name: admin-frame-integration` 与默认 3306 会让并发 job 互相撞车 ——
+# `name: admin-frame-ci` 与默认 3306 会让并发 job 互相撞车 ——
 #   Bind for 127.0.0.1:3306 failed: port is already allocated
 # 因此在 CI 里改用唯一 project name（-p）+ 临时端口。
 #
@@ -60,27 +60,27 @@ pick_port() {
 }
 
 if [[ -n "${CI:-}" ]]; then
-  PROJECT_NAME="${COMPOSE_PROJECT_NAME:-admin-frame-integration-${GITHUB_RUN_ID:-$$}}"
+  PROJECT_NAME="${COMPOSE_PROJECT_NAME:-admin-frame-ci-${GITHUB_RUN_ID:-$$}}"
   MYSQL_PORT="${INTEGRATION_MYSQL_PORT:-}"
   if [[ -z "${MYSQL_PORT}" ]]; then pick_port 13306; MYSQL_PORT="${PICK_PORT}"; fi
   REDIS_PORT="${INTEGRATION_REDIS_PORT:-}"
   if [[ -z "${REDIS_PORT}" ]]; then pick_port 16379; REDIS_PORT="${PICK_PORT}"; fi
-  MINIO_PORT="${INTEGRATION_MINIO_PORT:-}"
-  if [[ -z "${MINIO_PORT}" ]]; then pick_port 19000; MINIO_PORT="${PICK_PORT}"; fi
-  MINIO_CONSOLE_PORT="${INTEGRATION_MINIO_CONSOLE_PORT:-}"
-  if [[ -z "${MINIO_CONSOLE_PORT}" ]]; then pick_port 19500; MINIO_CONSOLE_PORT="${PICK_PORT}"; fi
+  RUSTFS_PORT="${INTEGRATION_RUSTFS_PORT:-${INTEGRATION_MINIO_PORT:-}}"
+  if [[ -z "${RUSTFS_PORT}" ]]; then pick_port 19000; RUSTFS_PORT="${PICK_PORT}"; fi
+  RUSTFS_CONSOLE_PORT="${INTEGRATION_RUSTFS_CONSOLE_PORT:-${INTEGRATION_MINIO_CONSOLE_PORT:-}}"
+  if [[ -z "${RUSTFS_CONSOLE_PORT}" ]]; then pick_port 19500; RUSTFS_CONSOLE_PORT="${PICK_PORT}"; fi
 else
   PROJECT_NAME="${COMPOSE_PROJECT_NAME:-}"
   MYSQL_PORT="${INTEGRATION_MYSQL_PORT:-3306}"
   REDIS_PORT="${INTEGRATION_REDIS_PORT:-6379}"
-  MINIO_PORT="${INTEGRATION_MINIO_PORT:-9000}"
-  MINIO_CONSOLE_PORT="${INTEGRATION_MINIO_CONSOLE_PORT:-9001}"
+  RUSTFS_PORT="${INTEGRATION_RUSTFS_PORT:-${INTEGRATION_MINIO_PORT:-9000}}"
+  RUSTFS_CONSOLE_PORT="${INTEGRATION_RUSTFS_CONSOLE_PORT:-${INTEGRATION_MINIO_CONSOLE_PORT:-9001}}"
 fi
 # 端口以导出变量交给 compose 做 `${VAR:-default}` 插值；-p 覆盖文件里的 name。
 export INTEGRATION_MYSQL_PORT="${MYSQL_PORT}"
 export INTEGRATION_REDIS_PORT="${REDIS_PORT}"
-export INTEGRATION_MINIO_PORT="${MINIO_PORT}"
-export INTEGRATION_MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT}"
+export INTEGRATION_RUSTFS_PORT="${RUSTFS_PORT}"
+export INTEGRATION_RUSTFS_CONSOLE_PORT="${RUSTFS_CONSOLE_PORT}"
 
 compose() {
   if [[ -n "${PROJECT_NAME}" ]]; then
@@ -101,7 +101,7 @@ compose() {
 #   dial tcp 127.0.0.1:13638: connect: connection refused
 # 这不是端口冲突（随机端口已避开），而是网络命名空间不通。
 #
-# 对策：把 compose 的默认网络接到 job 容器上，之后用服务名（mysql/redis/minio）
+# 对策：把 compose 的默认网络接到 job 容器上，之后用服务名（mysql/redis/rustfs）
 # 走 Docker 内建 DNS 寻址，完全绕开宿主端口映射。
 # GitHub hosted runner 与本地开发都不是这种形态（127.0.0.1 直连可用），
 # 保持原路径，不引入额外依赖。
@@ -115,10 +115,10 @@ inside_container() {
 SERVICE_MODE="host"   # host=127.0.0.1 + 宿主端口；network=Docker 服务名 + 容器内端口
 MYSQL_HOST="127.0.0.1"
 REDIS_HOST="127.0.0.1"
-MINIO_HOST="127.0.0.1"
+RUSTFS_HOST="127.0.0.1"
 MYSQL_ACCESS_PORT="${MYSQL_PORT}"
 REDIS_ACCESS_PORT="${REDIS_PORT}"
-MINIO_ACCESS_PORT="${MINIO_PORT}"
+RUSTFS_ACCESS_PORT="${RUSTFS_PORT}"
 COMPOSE_NETWORK=""
 
 if inside_container; then
@@ -126,12 +126,12 @@ if inside_container; then
   # 容器内端口是 compose 文件里写死的服务端口，与宿主映射端口无关。
   MYSQL_HOST="mysql"; MYSQL_ACCESS_PORT="3306"
   REDIS_HOST="redis"; REDIS_ACCESS_PORT="6379"
-  MINIO_HOST="minio"; MINIO_ACCESS_PORT="9000"
+  RUSTFS_HOST="rustfs"; RUSTFS_ACCESS_PORT="9000"
   if [[ -n "${PROJECT_NAME}" ]]; then
     COMPOSE_NETWORK="${PROJECT_NAME}_default"
   else
-    # 文件里 name: admin-frame-integration 时，默认网络名即 <name>_default。
-    COMPOSE_NETWORK="admin-frame-integration_default"
+    # 文件里 name: admin-frame-ci 时，默认网络名即 <name>_default。
+    COMPOSE_NETWORK="admin-frame-ci_default"
   fi
   echo "==> job 运行在容器内：集成服务改走 Docker 网络 ${COMPOSE_NETWORK}（服务名寻址）"
 fi
@@ -144,9 +144,9 @@ export NOTIFY_TEST_MYSQL_DSN="${TEST_MYSQL_DSN}"
 export FEATUREFLAG_TEST_MYSQL_DSN="${TEST_MYSQL_DSN}"
 export CONFIGCENTER_TEST_MYSQL_DSN="${TEST_MYSQL_DSN}"
 export TEST_REDIS_ADDR="${REDIS_HOST}:${REDIS_ACCESS_PORT}"
-export TEST_S3_ENDPOINT="http://${MINIO_HOST}:${MINIO_ACCESS_PORT}"
-export TEST_S3_ACCESS_KEY="minioadmin"
-export TEST_S3_SECRET_KEY="minioadmin"
+export TEST_S3_ENDPOINT="http://${RUSTFS_HOST}:${RUSTFS_ACCESS_PORT}"
+export TEST_S3_ACCESS_KEY="rustfsadmin"
+export TEST_S3_SECRET_KEY="rustfsadmin"
 export TEST_S3_BUCKET="admin-frame"
 
 # 把 compose 网络接到当前 job 容器，使服务名可解析。
@@ -262,8 +262,8 @@ if [[ "${INV_FAIL}" -ne 0 ]]; then
   exit 1
 fi
 
-echo "==> docker compose up: mysql / redis / minio"
-compose up -d --wait --wait-timeout 120 mysql redis minio
+echo "==> docker compose up: mysql / redis / rustfs"
+compose up -d --wait --wait-timeout 120 mysql redis rustfs
 
 # 探测目标与实际寻址方式一致：容器内走服务名 + 容器端口，宿主走 127.0.0.1 + 映射端口。
 # compose 的 healthcheck 只证明「容器内」就绪；Windows Docker Desktop 的主机端口
@@ -293,10 +293,10 @@ fi
 echo "==> wait for services reachable"
 wait_host_port "${MYSQL_HOST}" "${MYSQL_ACCESS_PORT}"
 wait_host_port "${REDIS_HOST}" "${REDIS_ACCESS_PORT}"
-wait_host_port "${MINIO_HOST}" "${MINIO_ACCESS_PORT}"
+wait_host_port "${RUSTFS_HOST}" "${RUSTFS_ACCESS_PORT}"
 
 echo "==> create test bucket"
-compose run --rm minio-init
+compose run --rm rustfs-init
 
 # 各包共用同一套 MySQL 实例，且 IAM 用例会清空 async 表；串行执行包避免相互清表。
 echo "==> go test -count=1 -p 1 ./tests/integration/..."

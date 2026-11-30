@@ -1,5 +1,5 @@
 # 发版镜像流水线（RELEASE_STANDARDS + CI_STANDARDS §3.5）
-# 变更本文件须同步审查 docs/CI_STANDARDS.md、docs/RELEASE_STANDARDS.md。
+# 变更本文件须同步审查 docs/standards/ci-standards.md、docs/standards/release-standards.md。
 #
 # 触发：push 到 main/master、push v* tag、手动。
 # 产物：<registry>/<owner>/<cmd>:<version>，多架构 linux/amd64 + linux/arm64，推后 Trivy 扫描。
@@ -78,22 +78,22 @@ jobs:
         include:
           - cmd: admin-api
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           - cmd: biz-api
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           - cmd: c-api
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           - cmd: worker
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           - cmd: robot-tunnel
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           - cmd: migrate
             context: .
-            dockerfile: ./Dockerfile
+            dockerfile: ./deploy/docker/Dockerfile
           # 前端镜像：frontend/ 为构建上下文，目标为 Dockerfile 内的 web-admin / web-biz
           - cmd: web-admin
             context: frontend

@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
 FAIL=0
-DF="Dockerfile"
+DF="deploy/docker/Dockerfile"
 
 echo "==> RELS-01: Dockerfile must not use :latest"
 if [[ ! -f "${DF}" ]]; then
@@ -177,7 +177,7 @@ echo "==> RELS-16: image pipeline must not push on pull_request"
 # 触发面必须是 push/tag 白名单式，出现 pull_request 即失败。
 # 在此处显式赋值：release.yml 的变量原本在后面才定义，提前引用会静默退化成空路径。
 REL_WF_EARLY=".github/workflows/release.yml"
-STD_EARLY="docs/RELEASE_STANDARDS.md"
+STD_EARLY="docs/standards/release-standards.md"
 if grep -qE '^[[:space:]]{2}pull_request' "${IMG_WF}"; then
   echo "ERROR: ${IMG_WF} 不得在 pull_request 上触发（PR/fork 不可写入可被部署引用的仓库，RELS-16）" >&2
   FAIL=1
@@ -366,10 +366,10 @@ else
   FAIL=1
 fi
 
-if [[ -f docs/RELEASE_STANDARDS.md ]]; then
-  echo "    OK: docs/RELEASE_STANDARDS.md"
+if [[ -f docs/standards/release-standards.md ]]; then
+  echo "    OK: docs/standards/release-standards.md"
 else
-  echo "ERROR: missing docs/RELEASE_STANDARDS.md" >&2
+  echo "ERROR: missing docs/standards/release-standards.md" >&2
   FAIL=1
 fi
 

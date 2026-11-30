@@ -2,7 +2,7 @@
 # 清空本机 prod 演练库中的配置中心密钥表，便于换 KEK 后由 config-api 重新播种。
 #
 # 用法：bash scripts/prod/reset-config-secrets.sh
-# 仅针对 docker-compose.prod-rehearsal.yml 的 MySQL（admin_frame_prod）。
+# 仅针对 deploy/compose/prod-rehearsal.yml 的 MySQL（admin_frame_prod）。
 # 请先 make prod-stop，避免 config-api 在 truncate 期间仍读写密文。
 
 set -euo pipefail

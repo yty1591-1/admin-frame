@@ -4,6 +4,8 @@
 
 | 交付物 | 说明 |
 |---|---|
+| [docker/Dockerfile](./docker/Dockerfile) | 后端多 target 镜像（admin-api / biz-api / c-api / worker / config-api / robot-tunnel / migrate） |
+| [compose/](./compose/README.md) | 本地 / CI / prod 演练依赖矩阵（MySQL、Redis、RustFS、Vault） |
 | [helm/admin-frame](./helm/admin-frame/README.md) | 后端 Helm Chart：三端 API + worker + migrate Job、探针、HPA、PDB、NetworkPolicy、ServiceMonitor |
 | [observability](./observability/README.md) | OTel Collector、Prometheus 告警规则、SLO、Alertmanager、Grafana 看板 |
 | [backup](./backup/cronjob.yaml) | 数据库备份 CronJob（脚本见 `scripts/backup/`） |
@@ -21,4 +23,4 @@
 - 生产发布使用 `helm upgrade --install --atomic --wait`：
   **迁移 Job 是 `pre-install,pre-upgrade` hook，先于 API 启动**，迁移失败会阻断整次发布并自动回滚
 - 没有 staging 集群时，用 kind 完整跑一遍部署 / 冒烟 / 回滚：
-  见 [docs/deploy-kind-verify.md](../docs/deploy-kind-verify.md)
+  见 [docs/guides/deploy-kind-verify.md](../docs/guides/deploy-kind-verify.md)

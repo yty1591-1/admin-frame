@@ -48,12 +48,12 @@ trap cleanup EXIT
 FAIL=0
 for cmd in ${IMAGES}; do
   if [[ ! -d "cmd/${cmd}" ]]; then
-    echo "error: cmd/${cmd} 不存在（可选值见 Dockerfile 的 target）" >&2
+    echo "error: cmd/${cmd} 不存在（可选值见 deploy/docker/Dockerfile 的 target）" >&2
     exit 1
   fi
   img="admin-frame/${cmd}:${TAG}"
-  echo "==> docker build --target ${cmd}"
-  docker build --target "${cmd}" --build-arg CMD="${cmd}" -t "${img}" . >/dev/null
+  echo "==> docker build -f deploy/docker/Dockerfile --target ${cmd}"
+  docker build -f deploy/docker/Dockerfile --target "${cmd}" --build-arg CMD="${cmd}" -t "${img}" . >/dev/null
   built+=("${img}")
 
   echo "==> trivy image ${img} (CRITICAL,HIGH, ignore-unfixed)"

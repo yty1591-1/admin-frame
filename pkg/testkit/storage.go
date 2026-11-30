@@ -10,7 +10,7 @@ import (
 	_ "github.com/admin-frame/admin-frame/pkg/storage/s3"
 )
 
-// Storage 打开 MinIO（S3 兼容）测试存储；未配置 TEST_S3_* 时跳过用例。
+// Storage 打开 S3 兼容测试存储（本地/CI 默认 RustFS）；未配置 TEST_S3_* 时跳过用例。
 //
 // 测试基座统一使用 path-style 与测试 bucket；http 端点自动关闭 TLS，
 // https 端点保持 TLS 校验，不提供跳过证书校验的开关。

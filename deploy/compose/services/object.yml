@@ -1,0 +1,52 @@
+# 共享：RustFS（S3 兼容对象存储）+ 一次性建桶。
+# 钉扎 rustfs/rustfs:1.0.7（RELS-01 禁止 :latest）。
+# 端口由上层入口文件声明；测试默认凭据 rustfsadmin，禁止用于任何真实环境。
+
+services:
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_REGION: us-east-1
+      RUSTFS_OBS_LOGGER_LEVEL: error
+    volumes:
+      - rustfs-data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl -fsS http://127.0.0.1:9000/health && curl -fsS http://127.0.0.1:9001/rustfs/console/health",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  rustfs-init:
+    image: amazon/aws-cli:2.15.17
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: rustfsadmin
+      AWS_SECRET_ACCESS_KEY: rustfsadmin
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: >
+      /bin/sh -c "
+      i=0;
+      until aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket admin-frame 2>/dev/null; do
+        i=$$((i+1));
+        if [ $$i -ge 30 ]; then echo 'rustfs not ready' >&2; exit 1; fi;
+        aws --endpoint-url http://rustfs:9000 s3 mb s3://admin-frame >/dev/null 2>&1 || true;
+        sleep 2;
+      done;
+      exit 0;
+      "
+
+volumes:
+  rustfs-data:

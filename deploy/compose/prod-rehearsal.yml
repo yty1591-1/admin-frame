@@ -1,0 +1,41 @@
+# 本机 prod 演练依赖入口。
+#
+# 能力：MySQL + Redis（鉴权）+ RustFS + Vault（file 存储）。
+# 口令 / root token 均为演练固定值，禁止用于任何真实环境。
+#
+# 用法：
+#   docker compose -f deploy/compose/prod-rehearsal.yml up -d --wait
+#   make prod-deps
+#   bash scripts/prod/vault-init.sh
+#
+# 端口均绑 127.0.0.1：MySQL 3306、Redis 6379、RustFS 19000/19001、Vault 8200。
+# 与 local/ci compose 端口冲突时请先停掉另一套。
+
+name: admin-frame-prod-rehearsal
+
+include:
+  - path: services/core.yml
+  - path: services/object.yml
+  - path: services/vault.yml
+
+services:
+  mysql:
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: admin_frame_prod
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports:
+      - "127.0.0.1:3306:3306"
+
+  redis:
+    # 与首次安装写入的 redis.password（演练固定值）对齐；容器重建后仍须鉴权。
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "prod-rehearsal-redis"]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  rustfs:
+    ports:
+      # 宿主机用 19000/19001，避免与本机其它 S3 兼容服务占用 :9000 冲突。
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # P1-5：IAM 变更行覆盖率门禁。
 #
-# 计算 PR/MR 相对基线新增或修改的可执行行中，被 IAM 覆盖率档案命中的比例。
-# 基线由 GIT_BASE_REF 指定（CI 传 origin/<base>）；本地未设置或基线不可达时跳过，
-# 避免阻断无完整历史的本地 `make ci`。
+# 计算相对基线新增或修改的可执行行中，被 IAM 覆盖率档案命中的比例。
+# 基线由 GIT_BASE_REF 指定；未设置时回退 origin/main、gitea/main、main。
+# 本地与远端判定等价（CI-17）：仍无可用基线则失败，不得静默跳过。
 #
 # 用法: bash scripts/ci/check-iam-diff-coverage.sh <coverage-profile>
 set -euo pipefail
@@ -16,20 +16,29 @@ MIN="${IAM_DIFF_COVERAGE_MIN:-70}"
 BASE="${GIT_BASE_REF:-}"
 
 if [[ -z "${PROFILE}" || ! -s "${PROFILE}" ]]; then
-  echo "SKIP: diff coverage needs a coverage profile (P1-5)"
-  exit 0
+  echo "ERROR: diff coverage needs a coverage profile (P1-5)" >&2
+  exit 1
 fi
 if [[ -z "${BASE}" ]]; then
-  echo "SKIP: GIT_BASE_REF empty; diff coverage only runs on PR/MR (P1-5)"
-  exit 0
+  for candidate in origin/main gitea/main main; do
+    if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
+      BASE="${candidate}"
+      echo "==> GIT_BASE_REF defaulted to ${BASE}"
+      break
+    fi
+  done
+fi
+if [[ -z "${BASE}" ]]; then
+  echo "ERROR: GIT_BASE_REF empty and no main ref found (P1-5)" >&2
+  exit 1
 fi
 if ! git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null; then
-  echo "WARN: base ref '${BASE}' not found; diff coverage skipped (P1-5)"
-  exit 0
+  echo "ERROR: base ref '${BASE}' not found (P1-5)" >&2
+  exit 1
 fi
 if ! command -v awk >/dev/null 2>&1; then
-  echo "WARN: awk not found; diff coverage skipped (P1-5)"
-  exit 0
+  echo "ERROR: awk not found; required for IAM diff coverage (P1-5)" >&2
+  exit 1
 fi
 
 ranges="$(mktemp)"

@@ -1,8 +1,8 @@
 # 技术栈清单与部署建议
 
 > 适用范围：`admin-api` / `biz-api` / `c-api` / `worker` 四个进程与 `migrate` 一次性任务的生产部署。
-> 本文所有版本与配置项均来自仓库实现（[go.mod](../go.mod)、[configs](../configs)、[internal/platform/config.go](../internal/platform/config.go)、[Dockerfile](../Dockerfile)），资源数值为建议基线，需按压测结果调整。
-> 相关标准：[ARCHITECTURE.md](../docs/ARCHITECTURE.md)、[CONFIG_STANDARDS.md](../docs/CONFIG_STANDARDS.md)、[OBSERVABILITY_STANDARDS.md](../docs/OBSERVABILITY_STANDARDS.md)、[RELEASE_STANDARDS.md](../docs/RELEASE_STANDARDS.md)、[SECURITY_STANDARDS.md](../docs/SECURITY_STANDARDS.md)。
+> 本文所有版本与配置项均来自仓库实现（[go.mod](../go.mod)、[配置规范](../docs/standards/config-standards.md)、[启动配置实现](../cmd/internal/appconfig/)、[Dockerfile](./docker/Dockerfile)），资源数值为建议基线，需按压测结果调整。
+> 相关标准：[ARCHITECTURE.md](../docs/architecture/overview.md)、[CONFIG_STANDARDS.md](../docs/standards/config-standards.md)、[OBSERVABILITY_STANDARDS.md](../docs/standards/observability-standards.md)、[RELEASE_STANDARDS.md](../docs/standards/release-standards.md)、[SECURITY_STANDARDS.md](../docs/standards/security-standards.md)。
 
 ## 1. 运行形态
 
@@ -23,7 +23,7 @@
 | 项 | 版本 / 选型 | 说明 |
 |---|---|---|
 | Go | `1.26.11`（[go.mod](../go.mod#L3)） | 使用 `net/http` 方法化路由，需 Go ≥ 1.22 |
-| HTTP 框架 | 标准库 `net/http` | 无 Web 框架，中间件在 [internal/platform](../internal/platform/middleware.go) |
+| HTTP 框架 | 标准库 `net/http` | 无 Web 框架，中间件在 [internal/platform](../internal/platform/) |
 | 请求校验 | `go-playground/validator/v10 v10.27.0` | 传输层 DTO 校验 |
 | 配置 | `gopkg.in/yaml.v3 v3.0.1` + `ADMIN_FRAME_` 环境变量 | 优先级：环境变量 > 配置文件 > 默认值 |
 
@@ -65,10 +65,10 @@
 | 格式化 | `gofmt` + `goimports v0.30.0`（本地前缀 `github.com/admin-frame/admin-frame`） | `make fmt-check` |
 | 依赖漏洞 | `govulncheck v1.1.4` | `make vuln` |
 | 镜像扫描 | Trivy（CRITICAL/HIGH，`ignore-unfixed`） | [.github/workflows/image.yml](../.github/workflows/image.yml) |
-| 镜像构建 | Docker Buildx，多架构 `linux/amd64,linux/arm64`，`CGO_ENABLED=0` | [Dockerfile](../Dockerfile) |
+| 镜像构建 | Docker Buildx，多架构 `linux/amd64,linux/arm64`，`CGO_ENABLED=0` | [Dockerfile](./docker/Dockerfile) |
 | 迁移 | 自研 `cmd/migrate`（up/down/status/version，支持 dry-run、advisory lock） | `make build-migrate` |
 | 账号开通 | 首个管理员由迁移 `000005_seed_bootstrap_admin` 创建（账号 + 凭据 + system_admin + 绑定，首次登录强制改密） | `make migrate-up` |
-| 集成测试依赖 | MySQL 8.0、Redis 7、MinIO | [docker-compose.integration.yml](../docker-compose.integration.yml) |
+| 集成测试依赖 | MySQL 8.0、Redis 7、RustFS 1.0.7 | [compose/ci.yml](./compose/ci.yml) |
 
 ## 3. 部署拓扑
 

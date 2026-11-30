@@ -78,12 +78,13 @@ for key in "startupProbe" "livenessProbe" "readinessProbe" "resources:" "securit
 done
 
 echo "==> ENT-05: migrate image support"
-if ! grep -q 'FROM runtime AS migrate' Dockerfile; then
-  echo "ERROR: Dockerfile must define migrate target (migrate-job.yaml)" >&2
+DF="deploy/docker/Dockerfile"
+if ! grep -q 'FROM runtime AS migrate' "${DF}"; then
+  echo "ERROR: ${DF} must define migrate target (migrate-job.yaml)" >&2
   FAIL=1
 fi
-if ! grep -q 'COPY migrations /app/migrations' Dockerfile; then
-  echo "ERROR: Dockerfile must copy migrations for migrate Job" >&2
+if ! grep -q 'COPY migrations /app/migrations' "${DF}"; then
+  echo "ERROR: ${DF} must copy migrations for migrate Job" >&2
   FAIL=1
 fi
 

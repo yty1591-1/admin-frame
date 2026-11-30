@@ -32,7 +32,7 @@ Windows 原生 PowerShell：
 
 ```powershell
 Copy-Item scripts\local\env.example scripts\local\.env
-docker compose -f docker-compose.integration.yml up -d mysql redis
+docker compose -f deploy/compose/local.yml up -d
 pwsh -File scripts/local/dev-services.ps1 start -Migrate
 ```
 

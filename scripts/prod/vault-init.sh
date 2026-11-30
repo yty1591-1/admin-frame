@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 本机 prod 演练：初始化 / 解封 file 存储 Vault，启用 Transit 并创建 configcenter 密钥。
 #
-# 前提：docker compose -f docker-compose.prod-rehearsal.yml up -d vault
+# 前提：docker compose -f deploy/compose/prod-rehearsal.yml up -d vault
 # 用法：bash scripts/prod/vault-init.sh
 #
 # 首次 init 会把 unseal key / root token 写入 var/prod-vault/（gitignore）；

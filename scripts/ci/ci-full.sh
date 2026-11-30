@@ -2,7 +2,7 @@
 # 本地一条命令复现 GitHub CI 的「测试面」全集（CI-05 + CI-06 + Image 扫描）。
 #
 # 覆盖 make ci 覆盖不到的三处：
-#   1. 真实 MySQL / Redis / MinIO —— 否则 IAM 总体覆盖率与 persistence 门禁静默消失；
+#   1. 真实 MySQL / Redis / RustFS —— 否则 IAM 总体覆盖率与 persistence 门禁静默消失；
 #   2. tests/integration/... 全包串行（CI 的 integration job，与 test ci 不是同一批）；
 #   3. -race 与镜像 Trivy 扫描（本地 CGO 缺失、Image workflow 不在 make ci 里）。
 #
@@ -17,7 +17,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
-COMPOSE_FILE="docker-compose.integration.yml"
+COMPOSE_FILE="deploy/compose/ci.yml"
 SKIP_RACE=0
 SKIP_IMAGE=0
 SKIP_INTEGRATION=0
@@ -37,7 +37,7 @@ done
 
 if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
   echo "error: ci-full 需要 docker + compose v2（它负责提供 CI 的 service 容器）" >&2
-  echo "      只想跑不带容器的门禁请用: make ci-strict" >&2
+  echo "      只想跑不带容器的门禁请用: make ci（仍需自行提供 IAM_TEST_MYSQL_DSN）" >&2
   exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
@@ -57,8 +57,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-step 1/5 "拉起 MySQL / Redis / MinIO"
-docker compose -f "${COMPOSE_FILE}" up -d --wait --wait-timeout 180 mysql redis minio
+step 1/5 "拉起 MySQL / Redis / RustFS"
+docker compose -f "${COMPOSE_FILE}" up -d --wait --wait-timeout 180 mysql redis rustfs
 
 # compose healthcheck 只证明容器内就绪；Windows Docker Desktop 的主机端口转发会晚几秒。
 wait_host_port() {
@@ -75,9 +75,9 @@ wait_host_port() {
 }
 MYSQL_PORT="${INTEGRATION_MYSQL_PORT:-3306}"
 REDIS_PORT="${INTEGRATION_REDIS_PORT:-6379}"
-MINIO_PORT="${INTEGRATION_MINIO_PORT:-9000}"
-for port in "${MYSQL_PORT}" "${REDIS_PORT}" "${MINIO_PORT}"; do wait_host_port "${port}"; done
-docker compose -f "${COMPOSE_FILE}" run --rm minio-init >/dev/null
+RUSTFS_PORT="${INTEGRATION_RUSTFS_PORT:-${INTEGRATION_MINIO_PORT:-9000}}"
+for port in "${MYSQL_PORT}" "${REDIS_PORT}" "${RUSTFS_PORT}"; do wait_host_port "${port}"; done
+docker compose -f "${COMPOSE_FILE}" run --rm rustfs-init >/dev/null
 
 # 每个 step 的环境必须与该 step 对应的 CI job **完全一致**，不能图省事一次性全导出：
 # GitHub 的 test job 只注入 4 个 DSN（services.mysql），Redis/S3 变量只属于 integration job。
@@ -85,7 +85,7 @@ docker compose -f "${COMPOSE_FILE}" run --rm minio-init >/dev/null
 # 制造出 CI 根本不会出现的失败（2026-11-07 实测：multiinstance / tenant 三个用例假红）。
 MYSQL_DSN="app:app@tcp(127.0.0.1:${MYSQL_PORT})/admin_frame_test?parseTime=true&loc=UTC"
 REDIS_ADDR="127.0.0.1:${REDIS_PORT}"
-S3_ENDPOINT="http://127.0.0.1:${MINIO_PORT}"
+S3_ENDPOINT="http://127.0.0.1:${RUSTFS_PORT}"
 S3_BUCKET="admin-frame"
 
 # 变更行覆盖率（P1-5）只有在拿到 base ref 时才运行，这里补上，避免它变成永久 SKIP。
@@ -96,14 +96,14 @@ for base in origin/main main; do
   fi
 done
 
-step 2/5 "make ci（严格模式：任何未豁免跳过即失败）"
+step 2/5 "make ci-gates（严格模式：任何跳过即失败）"
 # 对齐 CI `test` job 的 env（.github/workflows/ci.yml 的 jobs.test.env）。
 IAM_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   TENANT_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   NOTIFY_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   FEATUREFLAG_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   CONFIGCENTER_TEST_MYSQL_DSN="${MYSQL_DSN}" \
-  CI_STRICT=1 bash scripts/ci/ci-run.sh ci
+  CI_STRICT=1 bash scripts/ci/ci-run.sh ci-gates
 
 if [[ "${SKIP_INTEGRATION}" -eq 0 ]]; then
   step 3/5 "tests/integration/...（CI integration job，-p 1 串行）"
@@ -116,8 +116,8 @@ if [[ "${SKIP_INTEGRATION}" -eq 0 ]]; then
     CONFIGCENTER_TEST_MYSQL_DSN="${MYSQL_DSN}" \
     TEST_REDIS_ADDR="${REDIS_ADDR}" \
     TEST_S3_ENDPOINT="${S3_ENDPOINT}" \
-    TEST_S3_ACCESS_KEY="minioadmin" \
-    TEST_S3_SECRET_KEY="minioadmin" \
+    TEST_S3_ACCESS_KEY="rustfsadmin" \
+    TEST_S3_SECRET_KEY="rustfsadmin" \
     TEST_S3_BUCKET="${S3_BUCKET}" \
     go test -count=1 -p 1 ./tests/integration/...
 else

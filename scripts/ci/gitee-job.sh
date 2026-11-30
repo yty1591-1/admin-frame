@@ -64,6 +64,21 @@ case "${job}" in
     golangci-lint run ./...
     ;;
   test)
+    # 与本地 / GitHub 判定等价：IAM 覆盖率门禁要求真实 MySQL，禁止空 DSN 静默跳过。
+    if [[ -z "${IAM_TEST_MYSQL_DSN:-}" ]]; then
+      echo "ERROR: IAM_TEST_MYSQL_DSN is required for Gitee test job (P1-5 / CI-17)" >&2
+      echo "      在 Gitea/Gitee 控制台配置同名变量，指向 MySQL 8.0 测试库。" >&2
+      exit 1
+    fi
+    if [[ -z "${GIT_BASE_REF:-}" ]]; then
+      for candidate in origin/main gitea/main main; do
+        if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
+          export GIT_BASE_REF="${candidate}"
+          echo "==> GIT_BASE_REF defaulted to ${GIT_BASE_REF}"
+          break
+        fi
+      done
+    fi
     bash scripts/ci/run-tests.sh
     ;;
   vuln)

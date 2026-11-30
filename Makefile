@@ -17,7 +17,7 @@ PYTHON ?= python3
 	check-ci-paths check-ci-parity \
 	check-git check-release check-sbom check-runbooks check-oncall check-audit \
         check-license check-codegen check-perf check-idempotency check-outbox secrets \
-        check-authn check-deploy check-alerts check-backup check-configcenter check-doclinks check-secret-provider gitee-job ci ci-deps mock migrate-up vuln docker docker-admin docker-push ops-image supply-chain-rehearsal \
+        check-authn check-deploy check-alerts check-backup check-configcenter check-doclinks check-secret-provider gitee-job ci ci-gates ci-deps mock migrate-up vuln docker docker-admin docker-push ops-image supply-chain-rehearsal \
         ci-full ci-strict ci-race image-scan
 
 build: build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate
@@ -69,7 +69,10 @@ run-robot-tunnel: build-robot-tunnel
 # Windows 原生 PowerShell 可用：pwsh -File scripts/local/dev-services.ps1 <action>
 
 local-deps:
-	docker compose -f docker-compose.integration.yml up -d mysql redis
+	docker compose -f deploy/compose/local.yml up -d
+
+local-deps-object:
+	docker compose -f deploy/compose/local.yml --profile object up -d
 
 local-env:
 	@bash -c 'test -f scripts/local/.env || cp scripts/local/env.example scripts/local/.env; echo "OK: scripts/local/.env"'
@@ -104,7 +107,7 @@ local-up: local-deps local-env
 # 勿在 WSL 里用 nohup 拉 Windows .exe。
 
 prod-deps:
-	docker compose -f docker-compose.prod-rehearsal.yml up -d --wait
+	docker compose -f deploy/compose/prod-rehearsal.yml up -d --wait
 
 prod-env:
 	@bash -c 'test -f scripts/prod/.env || cp scripts/prod/env.example scripts/prod/.env; echo "OK: scripts/prod/.env"'
@@ -422,20 +425,23 @@ gitee-job:
 	@if [ -z "$(JOB)" ]; then echo "usage: make gitee-job JOB=fmt|mod|lint|test|vuln|arch|secrets|openapi|build|frontend"; exit 2; fi
 	bash scripts/ci/gitee-job.sh $(JOB)
 
-# 本地一键对齐 CI 必跑项（含 LIC/GEN/PERF 等门禁）。
-ci: fmt-check tidy-check lint test-ci vuln check-deps check-transport check-layering check-ci-paths check-ci-parity check-debug secrets check-no-static-config check-migrations check-reliability check-observability check-git check-release check-sbom check-runbooks check-oncall check-audit check-license check-codegen check-perf check-openapi check-idempotency check-outbox check-authn check-alerts check-backup check-configcenter check-secret-provider check-tenant check-authz check-featureflag check-resilience check-notification check-filestore check-load-baseline check-migration-gate build
+# 本地一键对齐远端 CI（CI-17）：严格模式，任何跳过即失败；需 IAM_TEST_MYSQL_DSN。
+# 无 MySQL 时用 make ci-full 拉起 compose 再跑。调试门禁可 CI_STRICT=0。
+ci:
+	CI_STRICT=1 bash scripts/ci/ci-run.sh ci-gates
+
+# 门禁目标清单（被 ci-run / ci-full 调用；不要直接当「可跳过版」入口）。
+ci-gates: fmt-check tidy-check lint test-ci vuln check-deps check-transport check-layering check-ci-paths check-ci-parity check-debug secrets check-no-static-config check-migrations check-reliability check-observability check-git check-release check-sbom check-runbooks check-oncall check-audit check-license check-codegen check-perf check-openapi check-idempotency check-outbox check-authn check-alerts check-backup check-configcenter check-secret-provider check-tenant check-authz check-featureflag check-resilience check-notification check-filestore check-load-baseline check-migration-gate build
 
 # CI-16：workflow job ↔ 本地入口一致性（防「某个 job 在本地根本没有入口」）。
 check-ci-parity:
 	bash scripts/ci/check-ci-parity.sh
 
-# 跑 make ci 并把「本次跳过了什么」汇总成一张表；CI_STRICT=1 时未豁免跳过即失败。
-# 缺 MySQL 时 IAM 总体覆盖率门禁会静默消失，严格模式能把它抓出来。
-ci-strict:
-	CI_STRICT=1 bash scripts/ci/ci-run.sh ci
+# 兼容旧名：与 make ci 相同（已默认严格、不允许跳过）。
+ci-strict: ci
 
 # 本地复现 CI 测试面全集（需 docker）：service 容器 + DSN + integration + -race + 镜像扫描。
-# 比 make ci 慢（约 25min），但判定与 GitHub 等价；提交前建议跑这个。
+# 比 make ci 慢（约 25min），但判定与远端等价；合并前应跑这个。
 ci-full:
 	bash scripts/ci/ci-full.sh
 

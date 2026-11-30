@@ -1,0 +1,29 @@
+# CI / 集成测试依赖入口（与远端 test + integration job 对齐）。
+#
+# 能力：MySQL + Redis + RustFS（含建桶）。无 profile——缺任一项即失败。
+#
+# 用法：
+#   docker compose -f deploy/compose/ci.yml up -d --wait mysql redis rustfs
+#   docker compose -f deploy/compose/ci.yml run --rm rustfs-init
+#   bash scripts/ci/ci-full.sh
+#   bash scripts/ci/run-integration-tests.sh
+#
+# CI runner 上由脚本注入唯一 project name 与临时端口，避免并发 job 撞车。
+
+name: admin-frame-ci
+
+include:
+  - path: services/core.yml
+  - path: services/object.yml
+
+services:
+  mysql:
+    ports:
+      - "${INTEGRATION_MYSQL_PORT:-3306}:3306"
+  redis:
+    ports:
+      - "${INTEGRATION_REDIS_PORT:-6379}:6379"
+  rustfs:
+    ports:
+      - "${INTEGRATION_RUSTFS_PORT:-9000}:9000"
+      - "${INTEGRATION_RUSTFS_CONSOLE_PORT:-9001}:9001"
