@@ -183,7 +183,7 @@ jobs:
           REG_PASS: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ steps.reg.outputs.username }}
@@ -255,7 +255,7 @@ jobs:
       - name: Log in to registry
         # cosign 要读 registry 里的签名与 attestation（OCI referrer）；
         # 私有仓库未登录时 verify 会以 401 失败，看起来像「没有签名」，容易误判。
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ steps.reg.outputs.username }}
@@ -327,7 +327,7 @@ jobs:
           REG_PASS: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ steps.reg.outputs.username }}
