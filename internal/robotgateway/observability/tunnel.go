@@ -2,6 +2,8 @@
 package observability
 
 import (
+	"strconv"
+
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
@@ -12,10 +14,14 @@ import (
 type TunnelMetrics struct {
 	listening prometheus.Gauge
 	sessions  prometheus.Gauge
+	hello     *prometheus.CounterVec
+	manifests *prometheus.CounterVec
+	pings     prometheus.Counter
+	inbound   *prometheus.CounterVec
 	registry  *app.TunnelSessionRegistry
 }
 
-// RegisterTunnel 注册隧道监听就绪与在线会话数指标。
+// RegisterTunnel 注册隧道监听就绪、在线会话数与协议处置计数。
 //
 // sessions 非 nil 时，SetSessionsFrom 可按注册表刷新 gauge；listening
 // 由宿主在 Listen 成功 / Serve 退出时置 1/0。
@@ -31,13 +37,32 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_sessions",
 		Help: "Number of currently connected robot tunnel sessions",
 	})
-	if err := met.Register(listening); err != nil {
-		return nil, err
+	hello := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_hello_total",
+		Help: "Tunnel logins by device-declared profile and whether firmware_version is parseable",
+	}, []string{"profile", "firmware_known"})
+	manifests := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_manifest_total",
+		Help: "Capability manifest handling outcome (granted/empty/rejected)",
+	}, []string{"result"})
+	pings := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_ping_total",
+		Help: "Inbound ping frames answered with pong",
+	})
+	inbound := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_inbound_op_total",
+		Help: "Inbound frames by op and disposition (ok/ignored/rejected/unsupported)",
+	}, []string{"op", "result"})
+	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound} {
+		if err := met.Register(collector); err != nil {
+			return nil, err
+		}
 	}
-	if err := met.Register(sessionsGauge); err != nil {
-		return nil, err
-	}
-	return &TunnelMetrics{listening: listening, sessions: sessionsGauge, registry: sessions}, nil
+	return &TunnelMetrics{
+		listening: listening, sessions: sessionsGauge,
+		hello: hello, manifests: manifests, pings: pings, inbound: inbound,
+		registry: sessions,
+	}, nil
 }
 
 // SetListening 更新监听就绪 gauge（1=就绪，0=未监听）。
@@ -62,4 +87,36 @@ func (m *TunnelMetrics) RefreshSessions() {
 		return
 	}
 	m.sessions.Set(float64(len(m.registry.List())))
+}
+
+// ObserveHello 记录一次登录及其版本可识别性。
+func (m *TunnelMetrics) ObserveHello(firmwareKnown bool, profile string) {
+	if m == nil || m.hello == nil {
+		return
+	}
+	m.hello.WithLabelValues(profile, strconv.FormatBool(firmwareKnown)).Inc()
+}
+
+// ObserveManifest 记录一次清单装载结果。
+func (m *TunnelMetrics) ObserveManifest(result string) {
+	if m == nil || m.manifests == nil {
+		return
+	}
+	m.manifests.WithLabelValues(result).Inc()
+}
+
+// ObservePing 记录一次心跳应答。
+func (m *TunnelMetrics) ObservePing() {
+	if m == nil || m.pings == nil {
+		return
+	}
+	m.pings.Inc()
+}
+
+// ObserveInboundOp 记录一次入站帧处置结果。
+func (m *TunnelMetrics) ObserveInboundOp(op, result string) {
+	if m == nil || m.inbound == nil {
+		return
+	}
+	m.inbound.WithLabelValues(op, result).Inc()
 }

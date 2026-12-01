@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net"
 	"strings"
@@ -144,10 +145,11 @@ func (f *fakeDevices) GetByCertificateFingerprint(_ context.Context, fp string) 
 
 // fakeKeys 记录下发与激活，便于断言 auth.keys / ack 语义。
 type fakeKeys struct {
-	mu      sync.Mutex
-	sets    map[string]domain.KeySet
-	active  map[string]string
-	revoked bool
+	mu          sync.Mutex
+	sets        map[string]domain.KeySet
+	active      map[string]string
+	activations int
+	revoked     bool
 }
 
 func newFakeKeys() *fakeKeys {
@@ -175,6 +177,7 @@ func (f *fakeKeys) ActivateAfterProvision(_ context.Context, robotID, version st
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.active[robotID] = version
+	f.activations++
 	return nil
 }
 
@@ -183,6 +186,13 @@ func (f *fakeKeys) RevokeAll(context.Context, string) error {
 	defer f.mu.Unlock()
 	f.revoked = true
 	return nil
+}
+
+// snapshot 返回密钥状态的浅拷贝，供断言避免并发读写。
+func (f *fakeKeys) snapshot() (active string, activations int, revoked bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.active["robot-1"], f.activations, f.revoked
 }
 
 func (f *fakeKeys) Versions(_ context.Context, _ string) ([]domain.KeySetVersion, error) {
@@ -426,41 +436,29 @@ func TestTunnelProvisionsKeysAndActivatesOnAck(t *testing.T) {
 	}, "ack 后应激活 v1")
 }
 
-// 需求 §8：auth.revoke_keys 必须触发全量吊销并回 ack。
-func TestTunnelRevokesKeys(t *testing.T) {
-	pki := newTestPKI(t)
-	devices, _ := registeredDevice(t, pki, "robot-1")
-	keys := newFakeKeys()
-	if err := keys.Put(domain.KeySet{
-		RobotID: "robot-1", Version: "v1",
-		JWKS:      `{"keys":[{"kid":"k1","kty":"EC"}]}`,
-		UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-	h := startTunnel(t, pki, devices, keys)
-
-	conn := dial(t, h, pki, &pki.clientCert)
-	if conn == nil {
-		t.Fatal("合法证书应能建连")
-	}
+// 契约 §6.7：吊销方向是平台→设备，设备发来的同名帧不再触发吊销。
+func TestTunnelIgnoresInboundRevokeKeys(t *testing.T) {
+	pki, h, keys := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
 	defer func() { _ = conn.Close() }()
-	reader := bufio.NewReader(conn)
-
-	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
-	if ack := readJSON(t, reader); ack == nil || ack["ok"] != true {
-		t.Fatalf("登录失败: %v", ack)
-	}
-	if keysFrame := readJSON(t, reader); keysFrame == nil {
-		t.Fatal("应收到 auth.keys")
-	}
 
 	writeLine(t, conn, map[string]any{"op": "auth.revoke_keys"})
-	waitFor(t, 2*time.Second, func() bool {
-		keys.mu.Lock()
-		defer keys.mu.Unlock()
-		return keys.revoked
-	}, "revoke_keys 应触发全量吊销")
+	reply := readOp(t, reader, "status")
+	if reply["code"] != "unsupported_op" {
+		t.Fatalf("入站吊销应回 unsupported_op，实际 %v", reply)
+	}
+	_, _, revoked := keys.snapshot()
+	if revoked {
+		t.Fatal("设备主动发来的吊销不应触发密钥吊销")
+	}
+	if _, online := isOnline(h, "robot-1"); !online {
+		t.Fatal("会话不应因此断开")
+	}
+	// 会话仍可用：再发 ping 应得到 pong。
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 42})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(42) {
+		t.Fatalf("pong 回填错误: %v", pong)
+	}
 }
 
 // 需求 §8：首帧不是 tunnel_hello 必须拒绝。
@@ -537,6 +535,366 @@ func TestTunnelSessionClearedOnDisconnect(t *testing.T) {
 		_, online := isOnline(h, "robot-1")
 		return !online
 	}, "断开后应清理会话")
+}
+
+// newHarness 装配一套带 v1 公钥集的隧道环境。
+func newHarness(t *testing.T) (*testPKI, *harness, *fakeKeys) {
+	t.Helper()
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{
+		RobotID: "robot-1", Version: "v1",
+		JWKS:      `{"keys":[{"kid":"k1","kty":"EC"}]}`,
+		UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return pki, startTunnel(t, pki, devices, keys), keys
+}
+
+// loginTunnel 完成 TLS + hello + 读登录确认 + 读 auth.keys。
+func loginTunnel(t *testing.T, pki *testPKI, h *harness, hello map[string]any) (*tls.Conn, *bufio.Reader) {
+	t.Helper()
+	conn := dial(t, h, pki, &pki.clientCert)
+	if conn == nil {
+		t.Fatal("合法证书应能建连")
+	}
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	reader := bufio.NewReader(conn)
+	writeLine(t, conn, hello)
+	ack := readOp(t, reader, "tunnel_login_ack")
+	if ack["ok"] != true {
+		t.Fatalf("登录失败: %v", ack)
+	}
+	keysFrame := readOp(t, reader, "auth.keys")
+	if keysFrame["version"] != "v1" {
+		t.Fatalf("auth.keys 版本错误: %v", keysFrame["version"])
+	}
+	return conn, reader
+}
+
+// readOp 跳过中间帧直到读到指定 op；连续 5 帧不符即失败。
+func readOp(t *testing.T, reader *bufio.Reader, want string) map[string]any {
+	t.Helper()
+	for i := 0; i < 5; i++ {
+		frame := readJSON(t, reader)
+		if frame == nil {
+			t.Fatalf("未收到 %s（连接已关闭或超时）", want)
+		}
+		if frame["op"] == want {
+			return frame
+		}
+	}
+	t.Fatalf("连续 5 帧都不是 %s", want)
+	return nil
+}
+
+// GA-02：登录上报的版本矩阵必须进台账，且不阻断登录。
+func TestTunnelRecordsHelloFirmwareMatrix(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{
+		"op": "tunnel_hello", "robot_id": "robot-1",
+		"firmware_version": "0.1.0", "ros_profile": "rk3588", "ros_distro": "humble",
+	})
+	defer func() { _ = conn.Close() }()
+
+	record, ok := h.server.Ledger().Get("robot-1")
+	if !ok {
+		t.Fatal("台账应记录登录设备")
+	}
+	if record.FirmwareVersion != "0.1.0" || !record.FirmwareKnown || record.ROSProfile != "rk3588" || !record.ProfileKnown {
+		t.Fatalf("台账字段错误: %+v", record)
+	}
+	if len(record.Issues) != 0 {
+		t.Fatalf("完整 hello 不应有问题: %v", record.Issues)
+	}
+	state, _ := h.sessions.Snapshot("robot-1")
+	if state.ROSProfile != "rk3588" || !state.ProfileKnown {
+		t.Fatalf("会话应记录 profile: %+v", state)
+	}
+}
+
+// GA-02：旧固件无版本字段时登录照常成功，问题只记录。
+func TestTunnelAcceptsLegacyHelloWithIssues(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	record, ok := h.server.Ledger().Get("robot-1")
+	if !ok || record.FirmwareKnown || record.ProfileKnown {
+		t.Fatalf("旧固件应记录为未知版本: %+v", record)
+	}
+	joined := strings.Join(record.Issues, "|")
+	if !strings.Contains(joined, "firmware_version missing") || !strings.Contains(joined, "ros_profile missing") {
+		t.Fatalf("应记录缺失问题: %v", record.Issues)
+	}
+}
+
+// GA-03：清单 → 裁剪 → ack，授权落入会话状态。
+func TestTunnelManifestGrantsAndAcks(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{
+		"op": "tunnel_hello", "robot_id": "robot-1", "firmware_version": "0.1.0", "ros_profile": "rk3588",
+	})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{
+		"op": "capability_manifest", "schema": 1, "revision": "fnv1a:84ae266a5b320200", "profile": "rk3588",
+		"topics": []map[string]any{
+			{"name": "/battery_state", "dir": "read", "scope": "state.subscribe", "present": true},
+			{"name": "/cmd_vel_limited", "dir": "write", "scope": "motion.command", "present": true},
+		},
+		"services":   []map[string]any{{"name": "/stand_up", "scope": "body.stand", "entry": "tunnel"}},
+		"extensions": []map[string]any{{"id": "motion", "available": true}},
+	})
+	ack := readOp(t, reader, "capability_ack")
+	if ack["revision"] != "fnv1a:84ae266a5b320200" {
+		t.Fatalf("revision 应原样回显: %v", ack["revision"])
+	}
+	granted, ok := ack["granted"].([]any)
+	if !ok || len(granted) != 3 {
+		t.Fatalf("授权数量错误: %v", ack["granted"])
+	}
+	if !h.sessions.HasScope("robot-1", domain.ScopeStateSubscribe) || !h.sessions.HasScope("robot-1", domain.ScopeMotionCommand) {
+		t.Fatal("会话应记录下发的能力位")
+	}
+	state, _ := h.sessions.Capability("robot-1")
+	if !state.Negotiated || state.Revision != "fnv1a:84ae266a5b320200" {
+		t.Fatalf("授权快照错误: %+v", state)
+	}
+}
+
+// 契约 §5.4：未收到清单等于零权限，且 ack 之前不装载任何能力位。
+func TestTunnelWithoutManifestHasZeroScope(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	state, err := h.sessions.Capability("robot-1")
+	if err != nil || state.Negotiated || len(state.Scopes) != 0 {
+		t.Fatalf("未上报清单时应为零权限: %+v err=%v", state, err)
+	}
+	if h.sessions.HasScope("robot-1", domain.ScopeStateSubscribe) {
+		t.Fatal("零权限会话不应持有能力位")
+	}
+}
+
+// GA-03：schema 不支持时不回 ack，只回 unsupported_op，会话继续。
+func TestTunnelRejectsUnsupportedManifestSchema(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "capability_manifest", "schema": 2, "revision": "fnv1a:84ae266a5b320200"})
+	reply := readOp(t, reader, "status")
+	if reply["code"] != "unsupported_op" {
+		t.Fatalf("schema 不支持应回 unsupported_op: %v", reply)
+	}
+	if state, _ := h.sessions.Capability("robot-1"); state.Negotiated {
+		t.Fatal("被拒绝的清单不应装载授权")
+	}
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 7})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(7) {
+		t.Fatalf("会话应继续可用: %v", pong)
+	}
+}
+
+// GA-04：ping 必回 pong，ts_ms 原样回填。
+func TestTunnelAnswersPing(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	for i := 0; i < 10; i++ {
+		ts := int64(1795766400000 + i)
+		writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": ts})
+		pong := readOp(t, reader, "pong")
+		if pong["ts_ms"] != float64(ts) {
+			t.Fatalf("第 %d 个心跳回填错误: %v", i, pong["ts_ms"])
+		}
+	}
+	if _, online := isOnline(h, "robot-1"); !online {
+		t.Fatal("心跳期间会话应保持在线")
+	}
+}
+
+// GA-05：0.1.0 只回 status，同样要能激活密钥。
+func TestTunnelActivatesOnStatusReceipt(t *testing.T) {
+	pki, h, keys := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	if active, _, _ := keys.snapshot(); active != "" {
+		t.Fatal("回执之前不应激活")
+	}
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "data": map[string]any{}})
+	waitFor(t, 2*time.Second, func() bool {
+		active, _, _ := keys.snapshot()
+		return active == "v1"
+	}, "status 回执应激活 v1")
+	if _, err := h.sessions.Ready("robot-1"); err != nil {
+		t.Fatalf("激活后会话应就绪: %v", err)
+	}
+	_ = reader
+}
+
+// GA-05：两路回执都到时不重复激活（幂等）。
+func TestTunnelActivationIsIdempotent(t *testing.T) {
+	pki, h, keys := newHarness(t)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "data": map[string]any{}})
+	waitFor(t, 2*time.Second, func() bool {
+		active, _, _ := keys.snapshot()
+		return active == "v1"
+	}, "status 回执应激活 v1")
+	writeLine(t, conn, map[string]any{"op": "auth.keys.ack", "version": "v1"})
+	writeLine(t, conn, map[string]any{"op": "auth.keys.ack", "version": "v1"})
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 1})
+
+	waitFor(t, 2*time.Second, func() bool {
+		_, activations, _ := keys.snapshot()
+		return activations == 1
+	}, "重复回执不应重复激活")
+}
+
+// GA-06：平台主动吊销下发 auth.revoke_keys，并可通过重新下发 auth.keys 恢复。
+func TestTunnelPlatformRevokeAndRecover(t *testing.T) {
+	pki, h, keys := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "data": map[string]any{}})
+	waitFor(t, 2*time.Second, func() bool {
+		active, _, _ := keys.snapshot()
+		return active == "v1"
+	}, "先确认已激活")
+
+	if err := h.server.RevokeKeys(context.Background(), "robot-1"); err != nil {
+		t.Fatalf("平台吊销失败: %v", err)
+	}
+	if frame := readOp(t, reader, "auth.revoke_keys"); frame == nil {
+		t.Fatal("设备应收到 auth.revoke_keys")
+	}
+	if _, _, revoked := keys.snapshot(); !revoked {
+		t.Fatal("平台吊销应清空信任密钥")
+	}
+	if _, err := h.sessions.Ready("robot-1"); !errors.Is(err, app.ErrKeysNotReady) {
+		t.Fatalf("吊销后应未就绪，实际 %v", err)
+	}
+	if _, online := isOnline(h, "robot-1"); !online {
+		t.Fatal("吊销不应断开连接")
+	}
+
+	if err := h.server.ProvisionKeys(context.Background(), "robot-1"); err != nil {
+		t.Fatalf("重新下发失败: %v", err)
+	}
+	if frame := readOp(t, reader, "auth.keys"); frame["version"] != "v1" {
+		t.Fatalf("恢复时应重新下发 v1: %v", frame)
+	}
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "data": map[string]any{}})
+	waitFor(t, 2*time.Second, func() bool {
+		_, err := h.sessions.Ready("robot-1")
+		return err == nil
+	}, "重新下发并回执后应恢复就绪")
+}
+
+func TestTunnelRevokeOfflineDeviceReportsUnavailable(t *testing.T) {
+	_, h, _ := newHarness(t)
+	if err := h.server.RevokeKeys(context.Background(), "robot-1"); !errors.Is(err, app.ErrSessionUnavailable) {
+		t.Fatalf("离线设备应报 ErrSessionUnavailable，实际 %v", err)
+	}
+	if err := h.server.ProvisionKeys(context.Background(), "robot-1"); !errors.Is(err, app.ErrSessionUnavailable) {
+		t.Fatalf("离线设备应报 ErrSessionUnavailable，实际 %v", err)
+	}
+}
+
+// 契约 §7.7：未知 op 回 unsupported_op，且不中断会话。
+func TestTunnelUnknownOpKeepsSession(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "advertise", "topics": []string{}})
+	if reply := readOp(t, reader, "status"); reply["code"] != "unsupported_op" {
+		t.Fatalf("未知 op 应回 unsupported_op: %v", reply)
+	}
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 3})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(3) {
+		t.Fatalf("会话应继续可用: %v", pong)
+	}
+}
+
+// 契约 §13.1 用例 9：顶层数组是畸形帧，会话继续。
+func TestTunnelTopLevelArrayIsMalformed(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	if _, err := conn.Write([]byte(`[{"op":"ping"}]` + "\n")); err != nil {
+		t.Fatalf("写帧失败: %v", err)
+	}
+	reply := readOp(t, reader, "status")
+	if reply["msg"] != "malformed frame" {
+		t.Fatalf("顶层数组应回 malformed frame: %v", reply)
+	}
+	if _, online := isOnline(h, "robot-1"); !online {
+		t.Fatal("畸形帧不应断开会话")
+	}
+}
+
+// 契约 §5.5：重连是全新会话，必须重走 hello → ack。
+func TestTunnelReconnectRedoesHandshake(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	first, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	_ = first.Close()
+	waitFor(t, 2*time.Second, func() bool {
+		_, online := isOnline(h, "robot-1")
+		return !online
+	}, "断开后应清理旧会话")
+
+	second, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = second.Close() }()
+	if state, _ := h.sessions.Capability("robot-1"); state.Negotiated {
+		t.Fatal("新连接不应继承旧授权")
+	}
+	writeLine(t, second, map[string]any{
+		"op": "capability_manifest", "schema": 1, "revision": "fnv1a:00000000000000aa", "profile": "rk3588",
+		"topics": []map[string]any{{"name": "/battery_state", "dir": "read", "scope": "state.subscribe"}},
+	})
+	if ack := readOp(t, reader, "capability_ack"); ack["revision"] != "fnv1a:00000000000000aa" {
+		t.Fatalf("重连后应重新装载授权: %v", ack)
+	}
+}
+
+// 契约 §5.2 / §13.1 用例 2：登录确认必须是紧凑单行且是第一行。
+//
+// 设备对原始行做文本匹配，`"ok" : true` 或美化输出都会被判为登录被拒。
+func TestTunnelLoginAckIsCompactFirstLine(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn := dial(t, h, pki, &pki.clientCert)
+	if conn == nil {
+		t.Fatal("合法证书应能建连")
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+
+	writeLine(t, conn, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1", "firmware_version": "0.1.0", "ros_profile": "rk3588"})
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		t.Fatalf("未读到登录确认: %v", err)
+	}
+	if !strings.HasPrefix(line, `{"op":"tunnel_login_ack"`) {
+		t.Fatalf("第一行必须是登录确认: %q", line)
+	}
+	if !strings.Contains(line, `"ok":true`) || strings.Contains(line, `"ok": true`) {
+		t.Fatalf("ok 必须紧凑写法: %q", line)
+	}
+	if strings.Count(line, "{") != 1 || strings.Count(line, "\n") != 1 {
+		t.Fatalf("登录确认必须是单行紧凑 JSON: %q", line)
+	}
 }
 
 // isOnline 查询隧道是否已注册在线会话。

@@ -149,6 +149,9 @@ func runWithApp(
 	}
 	tunnelMet.SetListening(true)
 	tunnelMet.RefreshSessions()
+	// 协议层计数（hello / manifest / ping / 入站 op）在 Server 构造后才注册，
+	// 因此用 Setter 注入，而不是让 transport 反向依赖 observability。
+	handle.Server.SetMetrics(tunnelMet)
 	go refreshTunnelSessionMetrics(ctx, tunnelMet)
 
 	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready)

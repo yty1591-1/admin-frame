@@ -16,6 +16,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -75,6 +76,8 @@ type TunnelOptions struct {
 	// ReadTimeout / WriteTimeout 覆盖默认帧读写超时（0 表示用默认值）。
 	ReadTimeout  time.Duration
 	WriteTimeout time.Duration
+	// Logger 为空时隧道进程使用 slog 默认 logger。
+	Logger *slog.Logger
 }
 
 // New 装配需要签发能力的运行时（biz-api）。
@@ -211,6 +214,7 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 		Authenticator: authenticator,
 		Provisioner:   provisioner,
 		Sessions:      sessions,
+		Logger:        opts.Logger,
 		ReadTimeout:   opts.ReadTimeout,
 		WriteTimeout:  opts.WriteTimeout,
 	})

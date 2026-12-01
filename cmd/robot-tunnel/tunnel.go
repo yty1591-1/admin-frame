@@ -75,6 +75,7 @@ func assembleTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config) (*tunnel
 			Enable:            true,
 			ClientCA:          clientCA,
 			ServerCertificate: serverCert,
+			Logger:            deps.Logger,
 		},
 	})
 	if err != nil {
