@@ -152,6 +152,14 @@ func (s *Server) Ledger() *app.DeviceFirmwareLedger {
 	return s.ledger
 }
 
+// Session 返回设备的会话快照（内部 API 与运维排障用）。
+func (s *Server) Session(robotID string) (app.SessionState, bool) {
+	if s == nil {
+		return app.SessionState{}, false
+	}
+	return s.sessions.Snapshot(robotID)
+}
+
 // Listen 同步绑定 mTLS 监听地址。
 //
 // 把绑定从 Serve 中拆出，是为了让进程在启动阶段就能 fail-fast：

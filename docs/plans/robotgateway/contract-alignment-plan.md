@@ -133,7 +133,7 @@
   - `tunnel.Server.RevokeKeys(ctx, robotID)`：向在线会话下发 `auth.revoke_keys` 并把会话密钥状态置为未就绪。
   - `tunnel.Server.ProvisionKeys(ctx, robotID)`：重新下发 `auth.keys`（恢复路径）。
 - **验收**：e2e——入站吊销帧不触发 `RevokeAll`；平台下发后会话 `KeysReady=false`；重新下发 `auth.keys` 后恢复。
-- **已知边界（`GA-06b`）**：`admin-api` 与 `robot-tunnel` 是不同进程，`DELETE /admin/v1/robots/{id}/keys` 目前只做库侧吊销；把平台下发接到 HTTP 入口需要内部 RPC 通道与鉴权，须先出 ADR，不在本任务内假装完成。
+- **`GA-06b`（已完成）**：`admin-api` 与 `robot-tunnel` 分属不同进程，下发通道按 ADR-0021 落成——隧道侧 `internal/robotgateway/transport/internalapi` 提供 `keys:revoke` / `keys:provision` / `session` 三个只读或动作端点，鉴权为服务身份允许清单；`admin-api` 侧 `cmd/internal/robottunnelclient` 从 `ROBOT_TUNNEL_INTERNAL_URL` / `ROBOT_TUNNEL_SERVICE_IDENTITY` 装配，未配置时降级为「只落库」并在响应 `tunnel_dispatch` 标记 `unconfigured`。
 
 ### GA-07 契约用例补齐（控制面）
 
@@ -198,9 +198,9 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `GA-06` | revoke 方向纠正 | 已完成（隧道层） | `Server.RevokeKeys`/`ProvisionKeys`、`KeySetProvisioner.RevokeTrust`、入站帧改为 `unsupported_op`；e2e `TestTunnelIgnoresInboundRevokeKeys`、`TestTunnelPlatformRevokeAndRecover`、`TestTunnelRevokeOfflineDeviceReportsUnavailable`；HTTP 接线见 `GA-06b` |
 | `GA-07` | 契约用例（控制面） | 已完成（12/18） | e2e 22 条全绿，覆盖表见下；`GA-09` 承接剩余 6 条 |
 | `GA-08` | 文档基线同步 | 已完成 | `docs/design/robotgateway/backend-integration-requirements.md` §6 重写为 0.1.0 基线；`SN-ROBOT-001` 残留 0 处；17 个 scope 与 `domain/capability.go` 双向对账一致；doclinks 通过 |
-| `GA-09` | 数据面业务帧与遥测 | 待启动（前置已解除） | 按 ADR-0021 端点表 + ADR-0022 快照实现；`protocol` 已提供 `ReadTopics`/`HasReadTopic` 供订阅闸门使用 |
+| `GA-09` | 数据面业务帧与遥测 | 待启动（基础设施已就位） | 内部 API 服务端、客户端封装、契约与错误映射已在 `GA-06b` 落地，GA-09 只需增端点与分派；`protocol` 已提供 `ReadTopics`/`HasReadTopic` 供订阅闸门使用 |
 | `GA-10` | 台账持久化与灰度矩阵 | 待触发 | 真机联调后 |
-| `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 待启动（前置已解除） | 按 ADR-0021 实现 `keys:revoke` 与 `keys:provision` 两个内部端点；当前 `DELETE .../keys` 仍仅库侧生效 |
+| `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 已完成 | 隧道侧 `transport/internalapi`（18 条单测）+ `cmd/internal/robottunnelclient`（6 条）+ 管理面下发 4 条；契约 `api/openapi/internal-robotgateway.yaml`；`DELETE .../keys` 响应新增 `tunnel_dispatch`（sent/offline/unconfigured/failed）并写入审计 |
 | `GA-11` | 隧道控制通道 ADR | 已完成 | ADR-0021（内部 HTTP 通道）+ ADR-0022（遥测快照）；`GA-06b` / `GA-09` 前置解除 |
 
 ### 契约用例覆盖表（`GA-07` 回填）
@@ -243,3 +243,4 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 |---|---|---|---|
 | 2026-12-01 | v1.0 | 新建；把 `RW-10`～`RW-17` 落成 `GA-01`～`GA-10` 按序任务，含 `RW-10` 裁决与 `DD-1`～`DD-6` | 契约差距扫描（§1.2）、[剩余工作规划](../remaining-work-plan.md) |
 | 2026-12-01 | v1.1 | `GA-11` 关闭：ADR-0021 定内部通道、ADR-0022 定遥测落地；`GA-06b` / `GA-09` 前置解除并回写状态与风险 | [ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md)、[ADR-0022](../../adr/0022-robot-telemetry-snapshot.md) |
+| 2026-12-01 | v1.2 | `GA-06b` 关闭：隧道内部 API + 管理面客户端落地，吊销从「只落库」变为「库侧 + 设备下发」，响应与审计记录下发结果 | 本文件 §4 GA-06、`api/openapi/internal-robotgateway.yaml` |

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -59,6 +60,19 @@ type Handler struct {
 	ids     IDGenerator
 	service string
 	now     func() time.Time
+	// tunnel 是可选能力：配置了隧道内部接口时才下发吊销，未配置时只做库侧吊销。
+	tunnel TunnelKeyDispatcher
+}
+
+// TunnelKeyDispatcher 把密钥动作下发到隧道进程（ADR-0021）。
+//
+// 用接口而不是直接依赖客户端包：管理面只关心「下发成功/无在线会话/失败」，
+// 传输细节（HTTP、身份头、错误码）留在客户端实现里。
+type TunnelKeyDispatcher interface {
+	// RevokeKeys 下发 auth.revoke_keys。
+	RevokeKeys(ctx context.Context, robotID string) error
+	// ProvisionKeys 重新下发 auth.keys。
+	ProvisionKeys(ctx context.Context, robotID string) error
 }
 
 // HandlerOptions 构造参数。
@@ -69,6 +83,8 @@ type HandlerOptions struct {
 	IDs     IDGenerator
 	Service string
 	Now     func() time.Time
+	// Tunnel 为空表示未配置隧道内部接口：吊销只落库，响应标记 dispatch=unconfigured。
+	Tunnel TunnelKeyDispatcher
 }
 
 // NewHandler 构造 Handler。
@@ -79,7 +95,10 @@ func NewHandler(o HandlerOptions) (*Handler, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Handler{devices: o.Devices, keys: o.Keys, audit: o.Audit, ids: o.IDs, service: o.Service, now: o.Now}, nil
+	return &Handler{
+		devices: o.Devices, keys: o.Keys, audit: o.Audit, ids: o.IDs,
+		service: o.Service, now: o.Now, tunnel: o.Tunnel,
+	}, nil
 }
 
 type deviceResponse struct {
@@ -279,18 +298,53 @@ func (h *Handler) ListKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // RevokeKeys 处理 DELETE /admin/v1/robots/{robot_id}/keys。
+//
+// 顺序固定为「库侧吊销 → 审计 → 隧道下发」：库侧吊销是权威结果，设备下发
+// 可能因设备离线失败，此时不能在库里回滚（设备下次上线仍必须拿到吊销结论）。
+// 因此下发结果通过响应字段与审计属性暴露，而不是把整条请求判为失败——否则
+// 调用方会以为没吊销成功而重复重试。
 func (h *Handler) RevokeKeys(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
-	robotID := r.PathValue("robot_id")
+	robotID := strings.TrimSpace(r.PathValue("robot_id"))
 	if err := h.keys.RevokeAll(r.Context(), robotID); err != nil {
 		apiresp.FromError(w, mapError(err), traceID)
 		return
 	}
-	if err := h.emit(r, ActionKeysRevoke, strings.TrimSpace(robotID), map[string]string{"scope": "all"}); err != nil {
+	dispatch := h.dispatchKeys(r.Context(), robotID, true)
+	if err := h.emit(r, ActionKeysRevoke, robotID, map[string]string{"scope": "all", "tunnel_dispatch": dispatch}); err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, map[string]string{"robot_id": strings.TrimSpace(robotID), "status": "revoked"}, traceID)
+	apiresp.OK(w, revokeKeysResponse{RobotID: robotID, Status: "revoked", TunnelDispatch: dispatch}, traceID)
+}
+
+type revokeKeysResponse struct {
+	RobotID string `json:"robot_id"`
+	Status  string `json:"status"`
+	// TunnelDispatch 取值：sent / unconfigured / offline / failed。
+	TunnelDispatch string `json:"tunnel_dispatch"`
+}
+
+// dispatchKeys 执行隧道下发并返回结果分类。
+func (h *Handler) dispatchKeys(ctx context.Context, robotID string, revoke bool) string {
+	if h.tunnel == nil {
+		return "unconfigured"
+	}
+	var err error
+	if revoke {
+		err = h.tunnel.RevokeKeys(ctx, robotID)
+	} else {
+		err = h.tunnel.ProvisionKeys(ctx, robotID)
+	}
+	if err == nil {
+		return "sent"
+	}
+	if errors.Is(err, app.ErrSessionUnavailable) {
+		// 设备离线属于正常业务状态：库侧已吊销，等设备上线重新登录时按库状态生效。
+		return "offline"
+	}
+	slog.ErrorContext(ctx, "robotgateway keys dispatch failed", "robot_id", robotID, "revoke", revoke, "error", err)
+	return "failed"
 }
 
 // emit 写一条 A 端审计事件。

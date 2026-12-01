@@ -123,6 +123,11 @@ spec:
 {{- if and .Values.workloads.tunnel .Values.workloads.tunnel.enabled }}
 ---
 # 允许探针与指标抓取访问 robot-tunnel 的 http 端口（设备 9443 仍走上方专用策略）。
+#
+# 同一端口也承载 /internal/v1/robots/... 内部控制接口（ADR-0021）。这里刻意不
+# 再拆一条更窄的策略：端口只有一个，拆开只会让规则集更难核对；接口的授权边界
+# 由应用层的服务身份允许清单（ROBOT_TUNNEL_INTERNAL_ALLOWLIST）承担，
+# 网络策略只负责「谁能建连」。
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

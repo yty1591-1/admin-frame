@@ -29,6 +29,8 @@ import (
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	platformobservability "github.com/admin-frame/admin-frame/internal/platform/observability"
 	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/internalapi"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
 	"github.com/admin-frame/admin-frame/pkg/db"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
 )
@@ -154,7 +156,7 @@ func runWithApp(
 	handle.Server.SetMetrics(tunnelMet)
 	go refreshTunnelSessionMetrics(ctx, tunnelMet)
 
-	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready)
+	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server)
 	defer stopHTTP()
 
 	serveErrCh := make(chan error, 1)
@@ -253,16 +255,18 @@ func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMet
 
 // startProbeHTTP 启动探针与指标端点，返回幂等的优雅关闭函数。
 //
-// 只暴露 /metrics、/healthz 与 /readyz；不挂载任何业务路由。
+// 暴露 /metrics、/healthz、/readyz 与（控制面开启时）内部 API。
 // tunnel 非 nil 时 /readyz 额外要求隧道 listener 仍在运行（检查名
-// robotgateway_tunnel，与计划 RT-02 对齐）。
+// robotgateway_tunnel，与计划 RT-02 对齐）；ctl 非 nil 时挂载
+// /internal/v1/robots/... 内部接口，供管理面下发密钥吊销（ADR-0021）。
 func startProbeHTTP(
 	cfg *platformconfig.Config,
 	database *db.DB,
 	met *pkgmetrics.Metrics,
 	logger *slog.Logger,
 	boot *configboot.Result,
-	tunnel *tunnelReady,
+	ready *tunnelReady,
+	ctl *tunnel.Server,
 ) func() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", met.Handler())
@@ -285,12 +289,28 @@ func startProbeHTTP(
 				return
 			}
 		}
-		if tunnel != nil && !tunnel.Ready() {
+		if ready != nil && !ready.Ready() {
 			http.Error(w, "robotgateway_tunnel not ready", http.StatusServiceUnavailable)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	if ctl != nil {
+		internalRouter, err := internalapi.NewRouter(internalapi.Options{
+			Tunnel:    ctl,
+			Env:       cfg.Env,
+			Allowlist: os.Getenv(internalapi.AllowlistEnv),
+			Logger:    logger,
+		})
+		if err != nil {
+			// 内部接口装配失败不阻断设备入口：设备隧道必须继续工作，
+			// 只是管理面下发能力不可用，错误日志已足够定位。
+			logger.Error("robot tunnel internal api disabled", "error", err)
+		} else {
+			mux.Handle("/internal/v1/", internalRouter)
+		}
+	}
 
 	addr := strings.TrimSpace(cfg.Addr)
 	if addr == "" {

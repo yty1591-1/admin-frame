@@ -14,6 +14,7 @@ import (
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
+	"github.com/admin-frame/admin-frame/cmd/internal/robottunnelclient"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	tenantruntime "github.com/admin-frame/admin-frame/cmd/internal/tenantruntime"
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
@@ -172,12 +173,26 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 		Audit:   robotGatewayEmitter(deps),
 		IDs:     deps.IDs,
 		Service: deps.Config.Service,
+		// 隧道内部接口按需启用（ADR-0021）：未配置 ROBOT_TUNNEL_INTERNAL_URL 时
+		// 吊销只落库，响应标记 tunnel_dispatch=unconfigured。
+		Tunnel: robotTunnelDispatcher(deps),
 	})
 	if err != nil {
 		return err
 	}
 	robotgatewayadmin.Register(mux, handler, deps.AuthMW, deps.RequirePermission)
 	return nil
+}
+
+// robotTunnelDispatcher 构造隧道下发客户端；未配置地址时返回 nil（接口判空安全）。
+func robotTunnelDispatcher(deps *platform.Deps) robotgatewayadmin.TunnelKeyDispatcher {
+	client := robottunnelclient.NewFromEnv(deps.Config.Service)
+	if !client.Enabled() {
+		deps.Logger.Warn("robot tunnel internal endpoint is not configured; key revocation will not be dispatched",
+			"env_var", robottunnelclient.URLEnv)
+		return nil
+	}
+	return client
 }
 
 // robotGatewayEmitter 选择机器人网关的审计出口。

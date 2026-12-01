@@ -1,0 +1,218 @@
+openapi: 3.0.3
+info:
+  title: Robot Tunnel Internal API
+  version: 1.0.0
+  description: |
+    机器人隧道进程（`cmd/robot-tunnel`）的集群内控制接口（ADR-0021）。
+
+    边界与鉴权：
+    - 仅集群内可达，挂在隧道进程的探针 HTTP 端口（默认 8091）；设备口 `:9443`
+      只承载 mTLS 隧道行帧，不承载 HTTP。
+    - 调用方必须带 `X-Service-Identity`（或经 mesh 注入的证书 SAN 末段），
+      服务端按 `ROBOT_TUNNEL_INTERNAL_ALLOWLIST` 判定；`staging` / `prod`
+      未配置允许清单时一律返回 40300。
+    - 会话、密钥与授权状态只存在于隧道进程内存，管理面不得通过数据库旁路改写
+      （ADR-0021 决策 8）。
+
+    错误码：
+    - `40100` 缺少服务身份
+    - `40300` 服务身份不在允许清单内
+    - `40400` 设备无在线会话（仅 `GET /session`）
+    - `40900` 会话不可用 / 密钥未就绪 / 同幂等键请求处理中
+    - `50000` 隧道内部错误
+
+    幂等：写操作支持 `Idempotency-Key`，同键 5 分钟窗口内回放首次结果，不重复
+    下发帧；动作失败会释放该键，允许修复后重试。
+servers:
+  - url: http://localhost:8091
+    description: 隧道进程探针端口（集群内）
+paths:
+  /internal/v1/robots/{robot_id}/keys:revoke:
+    post:
+      tags: [keys]
+      summary: 下发 auth.revoke_keys（平台主动吊销）
+      description: |
+        向在线会话下发 `auth.revoke_keys`，设备清空信任密钥并将会话置为密钥未就绪。
+        契约 §6.7 规定该方向只能是平台→设备；设备发来的同名帧在隧道层被降级为
+        `unsupported_op`，不产生吊销。
+      operationId: revokeRobotKeys
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "200":
+          description: 已下发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyActionResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/keys:provision:
+    post:
+      tags: [keys]
+      summary: 重新下发 auth.keys（吊销后的恢复路径）
+      description: |
+        重新向在线会话下发当前生效的 JWKS，并把会话置为密钥未就绪，等设备回执
+        （`status{level:"info"}` 或旧固件的 `auth.keys.ack`）后恢复。
+      operationId: provisionRobotKeys
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "200":
+          description: 已下发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyActionResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/session:
+    get:
+      tags: [session]
+      summary: 查询设备隧道会话快照
+      description: |
+        返回连接、密钥就绪、版本矩阵与授权快照。调用方应在下发业务帧前用它做前置
+        快速失败，避免等到 409 或超时。不区分「从未注册」与「已下线」，统一 40400。
+      operationId: getRobotSession
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+      responses:
+        "200":
+          description: 会话快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "500":
+          $ref: '#/components/responses/Internal'
+components:
+  parameters:
+    RobotID:
+      name: robot_id
+      in: path
+      required: true
+      description: 设备 SN（与证书身份同源）
+      schema:
+        type: string
+        minLength: 1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 幂等键；同键 5 分钟窗口内回放首次成功结果
+      schema:
+        type: string
+        maxLength: 128
+  schemas:
+    KeyActionResponse:
+      type: object
+      required: [robot_id, keys]
+      properties:
+        robot_id:
+          type: string
+        keys:
+          type: string
+          enum: [revoked, provisioning]
+          description: revoked 已吊销；provisioning 已重新下发待设备回执
+    SessionResponse:
+      type: object
+      required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, updated_at]
+      properties:
+        robot_id:
+          type: string
+        connected:
+          type: boolean
+        keys_ready:
+          type: boolean
+        keyset_version:
+          type: string
+        firmware_version:
+          type: string
+          description: 设备上报原文；旧固件可能缺省
+        firmware_known:
+          type: boolean
+          description: 版本是否可解析为三段式（不参与鉴权判定）
+        ros_profile:
+          type: string
+          description: spike / rk3588
+        profile_known:
+          type: boolean
+        ros_distro:
+          type: string
+          description: humble / jazzy；未编译 ROS 后端时缺省
+        capability_revision:
+          type: string
+          description: 最近一次装载的能力清单摘要，形如 fnv1a:<16 hex>
+        granted_scopes:
+          type: array
+          items:
+            type: string
+          description: 已下发的能力位；空数组等价零权限
+        updated_at:
+          type: string
+          format: date-time
+    ErrorCode:
+      type: integer
+      description: 稳定业务码
+      enum: [40100, 40300, 40400, 40900, 50000]
+    ErrorEnvelope:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+        trace_id:
+          type: string
+  responses:
+    Unauthorized:
+      description: 缺少服务身份（40100）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: 服务身份不在允许清单内或未配置允许清单（40300）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: 设备无在线会话（40400）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: 会话不可用 / 密钥未就绪 / 同键请求处理中（40900）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Internal:
+      description: 隧道内部错误（50000，不暴露细节）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
