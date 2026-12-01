@@ -92,7 +92,10 @@ spec:
           {{- $ccEnabled := and $root.Values.configCenter.enabled (ne $key "config") }}
           {{- $installTok := and (eq $key "config") $root.Values.configCenter.installSetupToken.secretName }}
           {{- $tunnelTLS := and $w.tunnel $w.tunnel.enabled (($w.tunnel).tls).secretName }}
-          {{- if or $root.Values.env $root.Values.identitySecrets.enabled $ccEnabled $installTok $tunnelTLS }}
+          {{- $tunnelServer := and $w.tunnel $w.tunnel.enabled }}
+          {{- $tunnelChart := (($root.Values.workloads).tunnel) }}
+          {{- $tunnelClient := and $w.robotTunnelClient $tunnelChart.enabled }}
+          {{- if or $root.Values.env $root.Values.identitySecrets.enabled $ccEnabled $installTok $tunnelTLS $tunnelServer $tunnelClient }}
           env:
             {{- with $root.Values.env }}
             {{- toYaml . | nindent 12 }}
@@ -133,6 +136,18 @@ spec:
                 secretKeyRef:
                   name: {{ $root.Values.configCenter.installSetupToken.secretName }}
                   key: {{ $root.Values.configCenter.installSetupToken.key | default "setup_token" }}
+            {{- end }}
+            {{- if $tunnelClient }}
+            # 隧道内部接口入口（ADR-0021）。多副本会话亲和落地后，这里退化为
+            # 兜底入口：调用方会先查会话注册表再直连目标 Pod（ADR-0023）。
+            - name: ROBOT_TUNNEL_INTERNAL_URL
+              value: "http://{{ include "admin-frame.fullname" $root }}-tunnel:{{ (($tunnelChart).service).port | default 80 }}"
+            - name: ROBOT_TUNNEL_SERVICE_IDENTITY
+              value: {{ ($w.serviceName | default $key) | quote }}
+            {{- end }}
+            {{- if $tunnelServer }}
+            - name: ROBOT_TUNNEL_INTERNAL_ALLOWLIST
+              value: {{ ((($w.tunnel).internal).allowlist) | default "admin-api:*" | quote }}
             {{- end }}
             {{- if $tunnelTLS }}
             - name: ROBOT_TUNNEL_TLS_CERT

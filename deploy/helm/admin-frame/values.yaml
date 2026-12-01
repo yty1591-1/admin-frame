@@ -223,6 +223,10 @@ workloads:
     serviceName: admin-api
     channel: admin
     nodeID: 1
+    # 管理面需要调用 robot-tunnel 内部接口（密钥吊销下发、版本台账排障）。
+    # 仅在 workloads.tunnel.enabled=true 时注入 ROBOT_TUNNEL_INTERNAL_URL，
+    # 未启用时不写该变量，进程会降级为「只落库」并打警告。
+    robotTunnelClient: true
     image:
       repository: admin-api
     port: 8080
@@ -391,8 +395,9 @@ workloads:
 
   # 机器人 mTLS 设备隧道（独立进程 cmd/robot-tunnel）。
   #
-  # 单副本 StatefulSet：会话注册表在内存，多副本会分区；启用前确认
-  # ROBOT_TUNNEL_TLS_* 证书 Secret 已挂载，且密钥子域有 client_ca。
+  # 会话状态在进程内存，多副本会分区：默认单副本。扩容前须先落地
+  # ADR 的会话亲和设计（docs/adr/0023-robot-tunnel-session-affinity.md）。
+  # 启用前确认 ROBOT_TUNNEL_TLS_* 证书 Secret 已挂载，且密钥子域有 client_ca。
   # 与 workloads.biz.tunnel 互斥：全局最多一个 workload 的 tunnel.enabled=true。
   tunnel:
     enabled: false
@@ -434,6 +439,10 @@ workloads:
       enabled: true
       port: 9443
       allowedCIDRs: []
+      # 内部接口（/internal/v1/robots/...）的服务身份允许清单（ADR-0021）。
+      # 非本地环境未配置即拒绝全部内部调用，因此启用隧道时必须同时给出。
+      internal:
+        allowlist: "admin-api:*"
       service:
         enabled: true
         type: ClusterIP
