@@ -26,6 +26,7 @@
 | [tenant-onboarding.md](./tenant-onboarding.md) | 租户开通 |
 | [tenant-suspend.md](./tenant-suspend.md) | 租户停用 |
 | [filestore.md](./filestore.md) | 文件中心：桶不可用 / 上传失败 / 配额误判 / pending 堆积 / sweep 停滞 |
+| [robot-tunnel-scaling.md](./robot-tunnel-scaling.md) | 机器人隧道：亲和配置、离线/真实扩缩容与滚动演练、过期会话清理 |
 
 ## 事故管理入口（ENT-18）
 

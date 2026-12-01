@@ -95,8 +95,23 @@ spec:
           {{- $tunnelServer := and $w.tunnel $w.tunnel.enabled }}
           {{- $tunnelChart := (($root.Values.workloads).tunnel) }}
           {{- $tunnelClient := and $w.robotTunnelClient $tunnelChart.enabled }}
-          {{- if or $root.Values.env $root.Values.identitySecrets.enabled $ccEnabled $installTok $tunnelTLS $tunnelServer $tunnelClient }}
           env:
+            # POD_NAME / POD_IP 对所有工作负载注入：本身是通用身份信息（日志关联、
+            # 排障时确认是哪一份副本）。但只有 tunnel 会用它拼会话位置记录的 pod 名，
+            # 也只有 tunnel 与 admin 读取下面的 ROBOT_TUNNEL_AFFINITY 开关——
+            # 其他工作负载带这两个变量不代表它们参与亲和路由。
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            {{- if or $tunnelServer (eq $key "admin") }}
+            - name: ROBOT_TUNNEL_AFFINITY
+              value: {{ $root.Values.robotTunnelAffinity.mode | quote }}
+            {{- end }}
             {{- with $root.Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -138,12 +153,16 @@ spec:
                   key: {{ $root.Values.configCenter.installSetupToken.key | default "setup_token" }}
             {{- end }}
             {{- if $tunnelClient }}
-            # 隧道内部接口入口（ADR-0021）。多副本会话亲和落地后，这里退化为
-            # 兜底入口：调用方会先查会话注册表再直连目标 Pod（ADR-0023）。
+            # 亲和开启时，此Service仅提供注册表查询入口，随后直连目标Pod。
+            # 注册表查询失败不能改为向随机副本发送控制请求。
             - name: ROBOT_TUNNEL_INTERNAL_URL
               value: "http://{{ include "admin-frame.fullname" $root }}-tunnel:{{ (($tunnelChart).service).port | default 80 }}"
             - name: ROBOT_TUNNEL_SERVICE_IDENTITY
               value: {{ ($w.serviceName | default $key) | quote }}
+            - name: ROBOT_TUNNEL_HEADLESS_HOST
+              value: "{{ include "admin-frame.fullname" $root }}-tunnel-headless.{{ $root.Release.Namespace }}.svc"
+            - name: ROBOT_TUNNEL_INTERNAL_PORT
+              value: {{ $tunnelChart.port | quote }}
             {{- end }}
             {{- if $tunnelServer }}
             - name: ROBOT_TUNNEL_INTERNAL_ALLOWLIST
@@ -155,7 +174,6 @@ spec:
             - name: ROBOT_TUNNEL_TLS_KEY
               value: {{ ($w.tunnel.tls.keyPath | default "/etc/admin-frame/robot-tunnel/tls.key") | quote }}
             {{- end }}
-          {{- end }}
           {{- with $root.Values.envFrom }}
           envFrom:
             {{- toYaml . | nindent 12 }}

@@ -115,7 +115,7 @@ spec:
             matchExpressions:
               - key: app.kubernetes.io/component
                 operator: In
-                values: ["admin", "biz", "c", "worker", "tunnel"]
+                values: ["admin", "biz", "c", "worker", "tunnel", "robot-session-sweep"]
       ports:
         - protocol: TCP
           port: {{ .Values.workloads.config.port | default 8085 }}

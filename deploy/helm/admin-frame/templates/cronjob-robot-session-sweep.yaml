@@ -1,0 +1,151 @@
+{{- if .Values.robotSessionSweep.enabled }}
+{{- if not .Values.workloads.worker.enabled }}
+{{- fail "robotSessionSweep requires workloads.worker.enabled=true for its ConfigMap" }}
+{{- end }}
+{{- $workerCfg := mergeOverwrite (deepCopy .Values.config) (.Values.workloads.worker.configOverrides | default dict) }}
+{{- if ne $workerCfg.db.driver "mysql" }}
+{{- fail "robotSessionSweep requires shared MySQL (config.db.driver=mysql)" }}
+{{- end }}
+{{- $s := .Values.robotSessionSweep }}
+{{- if or (lt (int $s.batchSize) 1) (gt (int $s.batchSize) 10000) (lt (int $s.maxBatches) 1) (gt (int $s.maxBatches) 1000) (lt (int $s.activeDeadlineSeconds) 1) (gt (int $s.activeDeadlineSeconds) 900) }}
+{{- fail "robotSessionSweep requires bounded batchSize (1..10000), maxBatches (1..1000), activeDeadlineSeconds (1..900)" }}
+{{- end }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "admin-frame.fullname" . }}-robot-session-sweep
+  labels:
+    {{- include "admin-frame.labels" (dict "root" . "component" "robot-session-sweep") | nindent 4 }}
+spec:
+  schedule: {{ $s.schedule | quote }}
+  suspend: {{ $s.suspend }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: {{ $s.startingDeadlineSeconds }}
+  successfulJobsHistoryLimit: {{ $s.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ $s.failedJobsHistoryLimit }}
+  jobTemplate:
+    spec:
+      backoffLimit: {{ $s.backoffLimit }}
+      activeDeadlineSeconds: {{ $s.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "admin-frame.selectorLabels" (dict "root" . "component" "robot-session-sweep") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: {{ include "admin-frame.serviceAccountName" . }}
+          securityContext:
+            {{- toYaml .Values.podSecurityContext | nindent 12 }}
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          containers:
+            - name: robot-session-sweep
+              image: {{ include "admin-frame.image" (dict "root" . "workload" (dict "image" $s.image)) }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              args:
+                - -robot-session-sweep
+                - {{ printf "-robot-session-sweep-batch-size=%d" (int $s.batchSize) | quote }}
+                - {{ printf "-robot-session-sweep-max-batches=%d" (int $s.maxBatches) | quote }}
+                - {{ printf "-robot-session-sweep-timeout=%s" $s.timeout | quote }}
+              securityContext:
+                {{- toYaml .Values.securityContext | nindent 16 }}
+              resources:
+                {{- toYaml $s.resources | nindent 16 }}
+              env:
+                {{- with .Values.env }}
+                {{- toYaml . | nindent 16 }}
+                {{- end }}
+                - name: POD_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.name
+                {{- if .Values.configCenter.enabled }}
+                - name: CONFIG_API_URL
+                  value: {{ .Values.configCenter.apiURL | default (printf "http://%s-config:%d" (include "admin-frame.fullname" .) (int .Values.workloads.config.service.port)) | quote }}
+                - name: CONFIG_SERVICE_IDENTITY
+                  value: "worker"
+                - name: CONFIGCENTER_ENV
+                  value: {{ .Values.configCenter.env | quote }}
+                - name: CONFIGCENTER_CACHE_DIR
+                  value: {{ .Values.configCenter.cacheDir | quote }}
+                {{- with .Values.configCenter.namespaces }}
+                - name: CONFIGCENTER_NAMESPACES
+                  value: {{ . | quote }}
+                {{- end }}
+                {{- end }}
+                {{- if .Values.identitySecrets.enabled }}
+                - name: ADMIN_FRAME_IDENTITY_HASH_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.identitySecrets.secretName }}
+                      key: {{ .Values.identitySecrets.hashKeyKey }}
+                - name: ADMIN_FRAME_IDENTITY_MFA_SECRET_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.identitySecrets.secretName }}
+                      key: {{ .Values.identitySecrets.mfaSecretKey }}
+                {{- end }}
+              {{- with .Values.envFrom }}
+              envFrom:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              volumeMounts:
+                - name: config
+                  mountPath: /etc/admin-frame
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                {{- if .Values.configCenter.enabled }}
+                - name: configcenter-cache
+                  mountPath: {{ .Values.configCenter.cacheDir }}
+                {{- end }}
+                {{- if .Values.jwtPublicKey.enabled }}
+                - name: jwt-public-key
+                  mountPath: /etc/admin-frame/jwt
+                  readOnly: true
+                {{- end }}
+                {{- if ((.Values.secretMounts | default dict).enabled) }}
+                - name: app-secrets
+                  mountPath: {{ .Values.secretMounts.mountPath }}
+                  readOnly: true
+                {{- end }}
+          volumes:
+            - name: config
+              configMap:
+                name: {{ include "admin-frame.configMapName" (dict "root" . "key" "worker") }}
+            - name: tmp
+              emptyDir: {}
+            {{- if .Values.configCenter.enabled }}
+            - name: configcenter-cache
+              emptyDir: {}
+            {{- end }}
+            {{- if .Values.jwtPublicKey.enabled }}
+            - name: jwt-public-key
+              secret:
+                secretName: {{ .Values.jwtPublicKey.secretName }}
+                items:
+                  - key: {{ .Values.jwtPublicKey.key }}
+                    path: public.pem
+                  {{- if .Values.jwtPrivateKey.enabled }}
+                  - key: {{ .Values.jwtPrivateKey.key }}
+                    path: private.pem
+                  {{- end }}
+            {{- end }}
+            {{- if ((.Values.secretMounts | default dict).enabled) }}
+            - name: app-secrets
+              projected:
+                defaultMode: 0400
+                sources:
+                  {{- range .Values.secretMounts.sources }}
+                  - secret:
+                      name: {{ .secretName }}
+                      {{- if .optional }}
+                      optional: true
+                      {{- end }}
+                      items:
+                        {{- toYaml .items | nindent 24 }}
+                  {{- end }}
+            {{- end }}
+{{- end }}

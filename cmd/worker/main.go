@@ -47,8 +47,9 @@ func main() {
 	replayDLQ := flag.String("replay-dlq", "", "replay dead letters: source event id or 'all'")
 	sweepCertifications := flag.Bool("certification-sweep", false,
 		"run one access-certification expiry sweep and exit")
+	robotSweep := registerRobotSessionSweepFlags(flag.CommandLine)
 	flag.Parse()
-	if err := run(*replayDLQ, *sweepCertifications); err != nil {
+	if err := run(*replayDLQ, *sweepCertifications, *robotSweep); err != nil {
 		log.Printf("worker: %v", err)
 		os.Exit(1)
 	}
@@ -57,9 +58,15 @@ func main() {
 // run 装配 worker 依赖并阻塞消费，直到收到退出信号。
 //
 // worker 是 Outbox Relay 的独占宿主：注册业务 topic handler 后运行 Relay；
-// -replay-dlq 与 -certification-sweep 是两种一次性模式，完成后退出、不启动 Relay
-// （分别见 docs/runbooks/async-dlq.md 与 docs/runbooks/iam.md §季度访问复核）。
-func run(replayDLQ string, sweepCertifications bool) error {
+// -replay-dlq、-certification-sweep 与 -robot-session-sweep 为一次性模式，
+// 完成后退出、不启动 Relay；隧道会话清理仅装配数据库依赖。
+func run(replayDLQ string, sweepCertifications bool, robotSweep robotSessionSweepOptions) error {
+	if err := robotSweep.validate(); err != nil {
+		return err
+	}
+	if robotSweep.Enabled && (replayDLQ != "" || sweepCertifications) {
+		return fmt.Errorf("robot-session-sweep cannot be combined with other one-shot modes")
+	}
 	ctx := context.Background()
 	boot, err := configboot.Load(ctx)
 	if err != nil {
@@ -127,6 +134,10 @@ func run(replayDLQ string, sweepCertifications bool) error {
 			logger.Warn("db close", "err", closeErr)
 		}
 	}()
+
+	if robotSweep.Enabled {
+		return runRobotSessionSweep(ctx, database, robotSweep, logger)
+	}
 
 	met, err := pkgmetrics.New(pkgmetrics.Options{
 		Service: cfg.Service,
