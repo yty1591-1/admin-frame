@@ -18,7 +18,7 @@ import (
 // 默认值且缺失即无法打开存储，与 Required 等价（KeySpec.Required 表达不了
 // 依赖其他键的条件，故在进程侧补判）。
 //
-// 必须在所有进程级补齐（SetIfEmpty / ApplyProdLikeProcessDefaults /
+// 必须在所有进程级补齐（SetIfEmpty / ApplyChannelProcessDefaults /
 // ApplyDeployOverlays）之后调用：代码能补的键不算缺，否则会误降级。
 func MissingRequired(values map[string]string) ([]string, error) {
 	registry, err := spec.Platform()

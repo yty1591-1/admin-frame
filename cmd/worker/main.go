@@ -93,7 +93,7 @@ func run(replayDLQ string, sweepCertifications bool, robotSweep robotSessionSwee
 			Service: "worker", Channel: "worker", Env: boot.Env, Addr: ":8090",
 		})
 		values["async.enabled"] = "true"
-		configboot.ApplyProdLikeProcessDefaults(values, boot.Env, "worker")
+		configboot.ApplyChannelProcessDefaults(values, boot.Env, "worker")
 		configboot.ApplyDeployOverlays(values)
 		values[secretruntime.JWTSecretValueKey] = jwtSecret
 		if storageAK != "" {

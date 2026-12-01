@@ -208,7 +208,7 @@ func buildValues(boot *configboot.Result) (map[string]string, error) {
 		Service: serviceName, Channel: processChannel, Env: boot.Env, Addr: probeAddr,
 	})
 	applyProcessOverrides(values)
-	configboot.ApplyProdLikeProcessDefaults(values, boot.Env, processChannel)
+	configboot.ApplyChannelProcessDefaults(values, boot.Env, processChannel)
 	configboot.ApplyDeployOverlays(values)
 	if err := configboot.RequireComplete(serviceName, values); err != nil {
 		return nil, err

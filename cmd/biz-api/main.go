@@ -101,7 +101,7 @@ func run() error {
 		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
 		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 		configboot.SetIfEmpty(values, "auth.jwt.audience", "biz")
-		configboot.ApplyProdLikeProcessDefaults(values, boot.Env, "biz")
+		configboot.ApplyChannelProcessDefaults(values, boot.Env, "biz")
 		configboot.ApplyDeployOverlays(values)
 		values[secretruntime.JWTSecretValueKey] = jwtSecret
 		if storageAK != "" {

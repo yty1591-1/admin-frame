@@ -157,12 +157,30 @@ func SetIfEmpty(values map[string]string, key, value string) {
 	}
 }
 
-// ApplyProdLikeProcessDefaults 在 prod/staging 为端别强制项补齐快照缺失值。
+// ApplyChannelProcessDefaults 为端别强制项补齐快照缺失值。
 //
 // 共享 namespace 不能播种 iam.mode=enforce（会炸掉 c/worker）；由 admin/biz
 // 在此补齐。JWT 与 C 端短信登录渠道路径同理。
-func ApplyProdLikeProcessDefaults(values map[string]string, env, channel string) {
-	if values == nil || !platformconfig.IsProdLikeEnv(env) {
+//
+// 为什么要覆盖非 prod-like 环境（历史实现只处理 prod/staging）：
+// JWT 按设计不携带 roles / permissions，权限只认 IAM 快照。而 iam.mode 为
+// off 时走静态守卫、按 JWT 里的 roles 判定——那份 roles 恒为空，于是
+// admin/biz 的**每个**需要权限点的接口都返回 403，只有绕开权限中间件的
+// 接口（如 /admin/v1/iam/me/permissions）看着正常。本地 `make local-up`
+// 起来后管理员登录即全站 403，正是这个组合。
+//
+// 所以 iam.mode 对 admin/biz 不是「生产才要开」的开关，而是端别固有前提：
+// 非 prod-like 用 SetIfEmpty 让快照可显式覆盖（例如测试里故意测降级路径），
+// prod-like 仍强制赋值。c / worker 不在此列，保持 off。
+func ApplyChannelProcessDefaults(values map[string]string, env, channel string) {
+	if values == nil {
+		return
+	}
+	ch := strings.TrimSpace(channel)
+	if !platformconfig.IsProdLikeEnv(env) {
+		if ch == "admin" || ch == "biz" {
+			SetIfEmpty(values, "iam.mode", "enforce")
+		}
 		return
 	}
 	SetIfEmpty(values, "auth.mode", "jwt")

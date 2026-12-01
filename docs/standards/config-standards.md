@@ -142,7 +142,7 @@ key / value_type / default / validation / required / owner / reloadable(startup|
   `async.enabled=true`、`auth.mode=jwt` + issuer/audience、`idempotency.*=redis`、
   `notification.channels.*.driver=disabled`、`identity.mfa.admin_required=true`。
 - **不**在共享快照播种 `iam.mode=enforce` / `identity.enabled`（会与 c/worker 互斥）；
-  由 admin/biz/c 进程 `ApplyProdLikeProcessDefaults` / 强制写入补齐。
+  由 admin/biz/c 进程 `ApplyChannelProcessDefaults` / 强制写入补齐。
 - 静态 KeySpec.Default 保持本地友好；overlay 仅在 `env∈{prod,staging}` 生效。
 - config-api **自身**仍须 `ADMIN_FRAME_DB_*`（及 prod mTLS / Vault KEK）；不消费业务快照。
 

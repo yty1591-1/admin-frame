@@ -103,7 +103,7 @@ func run() error {
 		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 		configboot.SetIfEmpty(values, "auth.jwt.audience", "admin")
 		// prod/staging：IAM enforce / 审批 / redis 缓存等端别强制项。
-		configboot.ApplyProdLikeProcessDefaults(values, boot.Env, "admin")
+		configboot.ApplyChannelProcessDefaults(values, boot.Env, "admin")
 		configboot.ApplyDeployOverlays(values)
 		values[secretruntime.JWTSecretValueKey] = jwtSecret
 		if hashKey != "" {

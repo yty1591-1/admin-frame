@@ -137,7 +137,7 @@ POST /internal/v1/install/complete {owner}
 原方案是给 `platform.Options` 加 `SetupOnly` 走 `platform.Run`；P3 落地时改为**独立的 `platform.RunSetupOnly`**。原因：`platform.Run` 的 `prepareInfra` 强依赖 `opts.Config`，而缺键正是「配置装配失败」，要么伪造一份假配置、要么改坏正常装配顺序；独立入口只复用了 `httpserver.ListenAndServe` 与探针，取舍更干净。
 
 - `cmd/internal/configboot/gaps.go`：`MissingRequired(values)` 从注册表算必填缺值（`Required && !Sensitive`，敏感键由 `secretclient` 解析、不进快照，计入会把环境判成永久缺键）；`RequireComplete(service, values)` 给 fail-fast 进程用。
-- **必须在进程级补齐之后判定**：`admin-api` 在 `LoadFromValues` 的闭包末尾（`WithProcessIdentity` / `SetIfEmpty` / `ApplyProdLikeProcessDefaults` / `ApplyDeployOverlays` 全部执行完）才调 `MissingRequired`，否则把代码能补的 `auth.jwt.issuer` 误判成缺键。
+- **必须在进程级补齐之后判定**：`admin-api` 在 `LoadFromValues` 的闭包末尾（`WithProcessIdentity` / `SetIfEmpty` / `ApplyChannelProcessDefaults` / `ApplyDeployOverlays` 全部执行完）才调 `MissingRequired`，否则把代码能补的 `auth.jwt.issuer` 误判成缺键。
 - `internal/platform/setup_only.go`：`RunSetupOnly(ctx, SetupOnlyOptions)`；只挂 `/healthz`、`/readyz`、`/version` 与调用方 `Mount` 的安装代理（**不挂 `/metrics`、不装配数据库/鉴权/限流/业务路由**）；`/readyz` 固定 503，`checks[config_install].error` 形如 `config_incomplete: missing required keys: platform/auth.jwt.issuer; run admin install wizard`；首行日志 `SETUP-ONLY MODE: missing required keys, install wizard required`（含 `service/channel/env/addr/missing_keys`）。
 - `cmd/admin-api/setup_only.go`：`runSetupOnly` 以 `ADMIN_API_ADDR`（缺省 `:8081`）起降级态，挂 `configboot.NewInstallProxy(boot.ConfigAPIURL, boot.HTTPClient)` 的 5 条向导路由（含 `/install/schema`），后台每 5s 查安装态。
 - **退出策略（结案原待定 2）**：`ready` 后默认自动退出（退出码 0，编排重启为正常进程）；`ADMIN_FRAME_SETUP_ONLY_AUTO_EXIT=false` 时只打日志继续服务，留给无编排环境手工重启。
