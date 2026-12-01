@@ -299,3 +299,113 @@ admin-v1-robots-keys:
         $ref: "../../components.yaml#/components/responses/NotFound"
       "500":
         $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-device-version:
+  get:
+    tags: [robot]
+    summary: 查询单台设备的版本台账
+    description: |
+      需要 `robot:device:read`。返回该设备最近一次 tunnel_hello 上报的固件版本、
+      ROS profile / distro 与契约偏差清单。台账由隧道进程在登录时写入，管理面只读。
+    operationId: adminGetRobotDeviceVersion
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 版本台账
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersion"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-versions:
+  get:
+    tags: [robot]
+    summary: 分页查询设备版本台账
+    description: |
+      需要 `robot:device:read`。可按 `ros_profile` / `firmware_version` 过滤，
+      用于灰度期间定位「还有哪些设备在旧版本」。
+    operationId: adminListRobotDeviceVersions
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: ros_profile
+        schema: {type: string}
+      - in: query
+        name: firmware_version
+        schema: {type: string}
+      - in: query
+        name: limit
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      - in: query
+        name: offset
+        schema: {type: integer, minimum: 0, default: 0}
+    responses:
+      "200":
+        description: 台账分页
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersionListData"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-versions-summary:
+  get:
+    tags: [robot]
+    summary: 查询固件版本分布
+    description: |
+      需要 `robot:device:read`。按 `ros_profile` × `firmware_version` 返回设备数；
+      未知版本单独成档（`firmware_known=false`），避免旧固件被混进新版本计数。
+    operationId: adminSummarizeRobotDeviceVersions
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: 版本分布
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersionSummaryData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"

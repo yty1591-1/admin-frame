@@ -20,6 +20,7 @@ type TunnelMetrics struct {
 	inbound   *prometheus.CounterVec
 	telemetry *prometheus.CounterVec
 	dropped   *prometheus.CounterVec
+	ledger    *prometheus.GaugeVec
 	registry  *app.TunnelSessionRegistry
 }
 
@@ -55,6 +56,10 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_inbound_op_total",
 		Help: "Inbound frames by op and disposition (ok/ignored/rejected/unsupported)",
 	}, []string{"op", "result"})
+	ledger := prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "robotgateway_tunnel_ledger_devices",
+		Help: "Devices in this process's in-memory version ledger, by ros_profile and firmware_version; not a cluster-wide distribution (use the admin API for that)",
+	}, []string{"profile", "firmware"})
 	telemetry := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "robotgateway_tunnel_telemetry_total",
 		Help: "Telemetry samples stored in the in-process latest-value cache",
@@ -63,7 +68,7 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_telemetry_dropped_total",
 		Help: "Telemetry samples dropped, by reason (unsubscribed/no_session/cache_evicted/malformed)",
 	}, []string{"reason"})
-	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound, telemetry, dropped} {
+	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound, telemetry, dropped, ledger} {
 		if err := met.Register(collector); err != nil {
 			return nil, err
 		}
@@ -71,7 +76,7 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 	return &TunnelMetrics{
 		listening: listening, sessions: sessionsGauge,
 		hello: hello, manifests: manifests, pings: pings, inbound: inbound,
-		telemetry: telemetry, dropped: dropped,
+		telemetry: telemetry, dropped: dropped, ledger: ledger,
 		registry: sessions,
 	}, nil
 }
@@ -122,6 +127,34 @@ func (m *TunnelMetrics) ObservePing() {
 		return
 	}
 	m.pings.Inc()
+}
+
+// RefreshLedger 按内存台账刷新版本分布 gauge。
+//
+// 只反映本进程启动以来登录过的设备，不是集群分布——集群分布以管理面
+// `GET /admin/v1/robots/versions/summary` 为准。重启后 gauge 会从零开始，
+// 因此不应用它做告警阈值，只用于观察「本副本正在服务哪些版本」。
+func (m *TunnelMetrics) RefreshLedger(records []app.FirmwareRecord) {
+	if m == nil || m.ledger == nil {
+		return
+	}
+	type key struct{ profile, firmware string }
+	counts := make(map[key]float64, len(records))
+	for _, record := range records {
+		profile := record.ROSProfile
+		if !record.ProfileKnown || profile == "" {
+			profile = "unknown"
+		}
+		firmware := record.FirmwareVersion
+		if !record.FirmwareKnown || firmware == "" {
+			firmware = "unknown"
+		}
+		counts[key{profile: profile, firmware: firmware}]++
+	}
+	m.ledger.Reset()
+	for k, count := range counts {
+		m.ledger.WithLabelValues(k.profile, k.firmware).Set(count)
+	}
 }
 
 // ObserveTelemetry 记录一条已落缓存的遥测。

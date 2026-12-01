@@ -43,6 +43,15 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	mux.Handle("POST /admin/v1/robots/devices/{robot_id}/keys", authMW(keysWrite(http.HandlerFunc(h.StageKeys))))
 	// 全量吊销用 DELETE：它是集合级操作，不分版本。
 	mux.Handle("DELETE /admin/v1/robots/devices/{robot_id}/keys", authMW(keysWrite(http.HandlerFunc(h.RevokeKeys))))
+
+	// 版本台账只读（GA-10）：仅装配了台账仓储时注册，避免路由指向 nil 依赖。
+	// 复用 robot:device:read：版本是设备属性，单独开一条权限码会让「看设备」
+	// 与「看设备版本」的授权不一致。
+	if h.versions != nil {
+		mux.Handle("GET /admin/v1/robots/devices/{robot_id}/version", authMW(deviceRead(http.HandlerFunc(h.GetVersion))))
+		mux.Handle("GET /admin/v1/robots/versions", authMW(deviceRead(http.HandlerFunc(h.ListVersions))))
+		mux.Handle("GET /admin/v1/robots/versions/summary", authMW(deviceRead(http.HandlerFunc(h.VersionSummary))))
+	}
 }
 
 // NewRouter 注册路由并挂接中间件（测试用）。

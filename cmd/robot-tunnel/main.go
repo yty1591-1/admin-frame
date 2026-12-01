@@ -154,7 +154,7 @@ func runWithApp(
 	// 协议层计数（hello / manifest / ping / 入站 op）在 Server 构造后才注册，
 	// 因此用 Setter 注入，而不是让 transport 反向依赖 observability。
 	handle.Server.SetMetrics(tunnelMet)
-	go refreshTunnelSessionMetrics(ctx, tunnelMet)
+	go refreshTunnelSessionMetrics(ctx, tunnelMet, handle.Server)
 
 	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server)
 	defer stopHTTP()
@@ -237,7 +237,7 @@ func requireTunnelEnabled(cfg *appconfig.Config) error {
 }
 
 // refreshTunnelSessionMetrics 周期刷新在线会话数，直到 ctx 取消。
-func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMetrics) {
+func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMetrics, server *tunnel.Server) {
 	if tunnelMet == nil {
 		return
 	}
@@ -249,6 +249,9 @@ func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMet
 			return
 		case <-ticker.C:
 			tunnelMet.RefreshSessions()
+			if server != nil {
+				tunnelMet.RefreshLedger(server.Ledger().List())
+			}
 		}
 	}
 }

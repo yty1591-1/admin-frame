@@ -428,6 +428,12 @@ paths:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
   /admin/v1/robots/devices/{robot_id}/keys:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
+  /admin/v1/robots/devices/{robot_id}/version:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-version'
+  /admin/v1/robots/versions:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions'
+  /admin/v1/robots/versions/summary:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions-summary'
   /admin/v1/files:
     $ref: './paths/admin/files.yaml#/admin-v1-files'
   /admin/v1/files/tickets:

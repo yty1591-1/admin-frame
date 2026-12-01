@@ -11,16 +11,23 @@ import (
 
 func TestLedgerRecordsLatestPerDevice(t *testing.T) {
 	ledger := NewDeviceFirmwareLedger()
-	first := ledger.Record(FirmwareRecord{RobotID: "robot-2", FirmwareVersion: "0.0.9", ROSProfile: "spike"})
+	first, err := ledger.Record(context.Background(), FirmwareRecord{RobotID: "robot-2", FirmwareVersion: "0.0.9", ROSProfile: "spike"})
+	if err != nil {
+		t.Fatalf("记录失败: %v", err)
+	}
 	if first.ObservedAt.IsZero() {
 		t.Fatal("记录应自动补时间戳")
 	}
-	ledger.Record(FirmwareRecord{
+	if _, err := ledger.Record(context.Background(), FirmwareRecord{
 		RobotID: "robot-1", FirmwareVersion: "0.1.0", FirmwareKnown: true,
 		ROSProfile: "rk3588", ProfileKnown: true, Issues: []string{"ros_distro unknown: melodic"},
-	})
+	}); err != nil {
+		t.Fatalf("记录失败: %v", err)
+	}
 	// 同一设备再次上报应覆盖，而不是追加。
-	ledger.Record(FirmwareRecord{RobotID: "robot-2", FirmwareVersion: "0.1.0", FirmwareKnown: true, ROSProfile: "rk3588", ProfileKnown: true})
+	if _, err := ledger.Record(context.Background(), FirmwareRecord{RobotID: "robot-2", FirmwareVersion: "0.1.0", FirmwareKnown: true, ROSProfile: "rk3588", ProfileKnown: true}); err != nil {
+		t.Fatalf("记录失败: %v", err)
+	}
 
 	record, ok := ledger.Get("robot-2")
 	if !ok || record.FirmwareVersion != "0.1.0" || !record.FirmwareKnown {
@@ -35,7 +42,9 @@ func TestLedgerRecordsLatestPerDevice(t *testing.T) {
 func TestLedgerCopiesIssues(t *testing.T) {
 	ledger := NewDeviceFirmwareLedger()
 	issues := []string{"firmware_version missing"}
-	ledger.Record(FirmwareRecord{RobotID: "robot-1", Issues: issues})
+	if _, err := ledger.Record(context.Background(), FirmwareRecord{RobotID: "robot-1", Issues: issues}); err != nil {
+		t.Fatalf("记录失败: %v", err)
+	}
 	issues[0] = "mutated"
 
 	record, _ := ledger.Get("robot-1")

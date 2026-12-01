@@ -1,9 +1,13 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
 // FirmwareRecord 是一台设备最近一次上报的版本矩阵信息。
@@ -38,10 +42,11 @@ type FirmwareRecord struct {
 type DeviceFirmwareLedger struct {
 	mu      sync.RWMutex
 	entries map[string]FirmwareRecord
+	repo    domain.DeviceLedgerRepository
 	now     func() time.Time
 }
 
-// NewDeviceFirmwareLedger 构造空台账。
+// NewDeviceFirmwareLedger 构造纯内存台账（未配置持久化时使用）。
 func NewDeviceFirmwareLedger() *DeviceFirmwareLedger {
 	return &DeviceFirmwareLedger{
 		entries: make(map[string]FirmwareRecord),
@@ -49,13 +54,29 @@ func NewDeviceFirmwareLedger() *DeviceFirmwareLedger {
 	}
 }
 
+// NewDeviceFirmwareLedgerWithRepository 构造带持久化的台账。
+//
+// 内存仍是读路径的唯一来源（运维视图按会话实时刷新），仓储只做写穿：
+// 这样读不会被数据库延迟拖慢，重启后由管理面从库中读取历史分布。
+func NewDeviceFirmwareLedgerWithRepository(repo domain.DeviceLedgerRepository) (*DeviceFirmwareLedger, error) {
+	if repo == nil {
+		return nil, errors.New("robotgateway: device ledger repository required")
+	}
+	ledger := NewDeviceFirmwareLedger()
+	ledger.repo = repo
+	return ledger, nil
+}
+
 // Record 覆盖写入一台设备的版本信息并返回落库后的记录。
 //
 // 覆盖而不是追加：灰度关心的是「设备现在是什么版本」，
 // 历史版本由日志保留，台账只维护最新态。
-func (l *DeviceFirmwareLedger) Record(record FirmwareRecord) FirmwareRecord {
+//
+// 内存写与持久化写是两步：内存写一定成功，持久化失败只返回错误、
+// 不回滚内存——设备登录不能因为台账库抖动而失败（调用方只记日志）。
+func (l *DeviceFirmwareLedger) Record(ctx context.Context, record FirmwareRecord) (FirmwareRecord, error) {
 	if l == nil {
-		return record
+		return record, nil
 	}
 	if record.ObservedAt.IsZero() {
 		record.ObservedAt = l.now().UTC()
@@ -66,9 +87,38 @@ func (l *DeviceFirmwareLedger) Record(record FirmwareRecord) FirmwareRecord {
 		record.Issues = issues
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.entries[record.RobotID] = record
-	return record
+	l.mu.Unlock()
+
+	if l.repo == nil {
+		return record, nil
+	}
+	if err := l.repo.Upsert(ctx, toLedgerEntry(record)); err != nil {
+		return record, err
+	}
+	return record, nil
+}
+
+// Repository 返回底层台账仓储；未配置持久化时为 nil。
+func (l *DeviceFirmwareLedger) Repository() domain.DeviceLedgerRepository {
+	if l == nil {
+		return nil
+	}
+	return l.repo
+}
+
+func toLedgerEntry(record FirmwareRecord) domain.DeviceLedgerEntry {
+	return domain.DeviceLedgerEntry{
+		RobotID:         record.RobotID,
+		FirmwareVersion: record.FirmwareVersion,
+		FirmwareKnown:   record.FirmwareKnown,
+		ROSProfile:      record.ROSProfile,
+		ProfileKnown:    record.ProfileKnown,
+		ROSDistro:       record.ROSDistro,
+		DistroKnown:     record.DistroKnown,
+		Issues:          record.Issues,
+		ObservedAt:      record.ObservedAt,
+	}
 }
 
 // Get 返回指定设备的版本记录。

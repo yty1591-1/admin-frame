@@ -43,3 +43,31 @@ func TestRegisterTunnelMetrics(t *testing.T) {
 		t.Fatalf("metrics missing tunnel gauges: %s", joined)
 	}
 }
+
+// 台账 gauge 只反映本进程内存台账，未知版本归入 unknown 档。
+func TestRefreshLedgerLabels(t *testing.T) {
+	met, err := pkgmetrics.New(pkgmetrics.Options{Service: "robot-tunnel", Channel: "internal", Env: "test"})
+	if err != nil {
+		t.Fatalf("metrics: %v", err)
+	}
+	tunnelMet, err := RegisterTunnel(met, app.NewTunnelSessionRegistry())
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	tunnelMet.RefreshLedger([]app.FirmwareRecord{
+		{RobotID: "robot-1", FirmwareVersion: "0.1.0", FirmwareKnown: true, ROSProfile: "rk3588", ProfileKnown: true},
+		{RobotID: "robot-2", FirmwareVersion: "0.1.0", FirmwareKnown: true, ROSProfile: "rk3588", ProfileKnown: true},
+		{RobotID: "robot-3"},
+	})
+	if got := testutil.ToFloat64(tunnelMet.ledger.WithLabelValues("rk3588", "0.1.0")); got != 2 {
+		t.Fatalf("rk3588/0.1.0 应为 2，实际 %v", got)
+	}
+	if got := testutil.ToFloat64(tunnelMet.ledger.WithLabelValues("unknown", "unknown")); got != 1 {
+		t.Fatalf("未知版本应归入 unknown，实际 %v", got)
+	}
+	// 空刷新后 gauge 必须清空，否则灰度观察会看到已经离线的旧版本。
+	tunnelMet.RefreshLedger(nil)
+	if got := testutil.ToFloat64(tunnelMet.ledger.WithLabelValues("rk3588", "0.1.0")); got != 0 {
+		t.Fatalf("刷新后应清零，实际 %v", got)
+	}
+}

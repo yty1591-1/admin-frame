@@ -176,6 +176,8 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 		// 隧道内部接口按需启用（ADR-0021）：未配置 ROBOT_TUNNEL_INTERNAL_URL 时
 		// 吊销只落库，响应标记 tunnel_dispatch=unconfigured。
 		Tunnel: robotTunnelDispatcher(deps),
+		// 版本台账只读（GA-10）：数据由隧道进程在设备登录时写穿。
+		Versions: gatewayRT.DeviceVersions,
 	})
 	if err != nil {
 		return err

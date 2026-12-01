@@ -217,7 +217,7 @@ func TestRefreshTunnelSessionMetricsExits(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		refreshTunnelSessionMetrics(ctx, (*rgobs.TunnelMetrics)(nil))
+		refreshTunnelSessionMetrics(ctx, (*rgobs.TunnelMetrics)(nil), nil)
 		close(done)
 	}()
 	cancel()

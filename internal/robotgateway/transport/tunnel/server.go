@@ -334,7 +334,7 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	defer s.sessions.Disconnected(session.RobotID)
 	defer s.clearSubscriptions(session.RobotID)
 
-	s.recordHello(hello)
+	s.recordHello(ctx, hello)
 	_ = s.sessions.HelloRecorded(session.RobotID, helloInfo(hello))
 	s.observeHello(hello)
 	if err := s.writeJSON(conn, loginAck(true, session.RobotID)); err != nil {
@@ -514,8 +514,11 @@ func (s *Server) replyStatus(sc *sessionConn, reply protocol.StatusReply) {
 	_ = s.writeFrame(sc, frame)
 }
 
-func (s *Server) recordHello(hello protocol.Hello) {
-	s.ledger.Record(app.FirmwareRecord{
+// recordHello 写版本台账：内存必成，持久化失败只记日志。
+//
+// 设备登录不能因为台账库抖动而失败——台账是观测数据，不是鉴权前置。
+func (s *Server) recordHello(ctx context.Context, hello protocol.Hello) {
+	if _, err := s.ledger.Record(ctx, app.FirmwareRecord{
 		RobotID:         hello.RobotID,
 		FirmwareVersion: hello.FirmwareVersion,
 		FirmwareKnown:   hello.FirmwareKnown,
@@ -524,7 +527,9 @@ func (s *Server) recordHello(hello protocol.Hello) {
 		ROSDistro:       hello.ROSDistro,
 		DistroKnown:     hello.DistroKnown,
 		Issues:          hello.Issues,
-	})
+	}); err != nil {
+		s.logger.WarnContext(ctx, "tunnel firmware ledger persist failed", "robot_id", hello.RobotID, "error", err)
+	}
 }
 
 func helloInfo(hello protocol.Hello) app.HelloInfo {

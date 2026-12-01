@@ -92,11 +92,11 @@ func testServerCertificate(t *testing.T) tls.Certificate {
 // 属于「启动成功但永远连不上」，必须在装配期就失败。
 func TestNewTunnelRequiresClientCA(t *testing.T) {
 	serverCert := testServerCertificate(t)
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(),
 		TunnelOptions{Enable: true, ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for missing client CA")
 	}
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(),
 		TunnelOptions{Enable: true, ClientCA: x509.NewCertPool(), ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for empty client CA pool")
 	}
@@ -105,7 +105,7 @@ func TestNewTunnelRequiresClientCA(t *testing.T) {
 // 缺服务端证书时 tls.Listen 会拒绝绑定；必须在装配期失败，不能拖到 Listen。
 func TestNewTunnelRequiresServerCertificate(t *testing.T) {
 	pool, _ := testCertPool(t)
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(),
 		TunnelOptions{Enable: true, ClientCA: pool}); err == nil {
 		t.Fatal("expected error for missing server certificate")
 	}

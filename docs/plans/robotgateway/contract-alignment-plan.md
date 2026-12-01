@@ -158,10 +158,17 @@
 - **验收**（已达）：mock 设备完成"订阅 → 收遥测 → 下发运动帧 → 收 `status`"闭环；`deny_scope`/`not_found`/`mode_locked` 三类码分别映射到 40300/40400/40900；超时返回 50300 且不补发帧（e2e 断言超时后无第二帧）。
 - **边界**：运动仲裁（租约 `generation`、模式切换的幂等性）在设备侧实现，平台只负责透传与失败码分流；平台侧不缓存运动状态，也不重发超时帧。
 
-### GA-10 台账持久化与灰度矩阵（触发式）
+### GA-10 台账持久化与灰度矩阵（已完成）
 
-- **触发**：首批真机联调后需要跨重启追溯版本分布。
-- **落点**：`robot_gateway_devices` 增列或独立台账表 + 迁移；管理面只读接口；按 `firmware_version` × `ros_profile` 的分布指标。
+- **范围**：把 `GA-02` 的进程内台账落到库，并提供灰度决策用的只读查询与分布。
+- **落地**：
+  - **独立表而非增列**：新增 `robot_gateway_device_ledger`（迁移 `000046`）。理由：设备行由管理面在注册时创建、版本由隧道在登录时写入，合成一张表会让每次管理面写设备都承担「别把版本列覆盖成 NULL」的隐性约束；独立表也便于后续加保留策略而不动身份表。
+  - **写穿而非替换**：`DeviceFirmwareLedger.Record` 先写内存（读路径不依赖库延迟），再 `Upsert` 落库；**库写失败只返回错误给调用方记日志，不回滚内存、不阻断登录**（台账是观测数据，不是鉴权前置）。
+  - **Upsert 单语句**：`INSERT ... ON DUPLICATE KEY UPDATE`，避免「先查再写」在并发登录下丢失更新。
+  - **只读接口**（复用 `robot:device:read`）：`GET /admin/v1/robots/devices/{robot_id}/version`、`GET /admin/v1/robots/versions`（可按 `ros_profile`/`firmware_version` 过滤）、`GET /admin/v1/robots/versions/summary`（profile × 版本分布）。未装配台账仓储时不注册这三条路由，避免指向 nil 依赖。
+  - **分布指标** `robotgateway_tunnel_ledger_devices{profile,firmware}`：只反映**本进程**内存台账（重启从零开始），help 文案已写明「不是集群分布」；集群分布以管理面 `summary` 为准。
+- **验收**（已达）：迁移门禁 `check-migrations` 通过；仓储内存/持久化各 5 条用例（含 `ON DUPLICATE KEY UPDATE`、`GROUP BY`、空结果映射 404）；写穿失败仍保留内存有单测；e2e 断言登录后台账仓储可查到 `0.1.0 / rk3588 / humble`；管理面 7 条用例（含未装配时路由 404）。
+- **边界**：只保留最新一次上报，无历史（历史由日志承担）；设备停用后保留最后状态供排障；多副本下指标只反映本副本。
 
 ### GA-11 隧道控制通道 ADR（`GA-06b` / `GA-09` 的共同前置）
 
@@ -205,7 +212,7 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `GA-07` | 契约用例（控制面） | 已完成（12/18） | e2e 22 条全绿，覆盖表见下；`GA-09` 承接剩余 6 条 |
 | `GA-08` | 文档基线同步 | 已完成 | `docs/design/robotgateway/backend-integration-requirements.md` §6 重写为 0.1.0 基线；`SN-ROBOT-001` 残留 0 处；17 个 scope 与 `domain/capability.go` 双向对账一致；doclinks 通过 |
 | `GA-09` | 数据面业务帧与遥测 | 已完成 | e2e 8 条（订阅/退订/发布/服务调用/超时/丢弃分类/快照）+ internalapi 10 条 + client 8 条；设备失败码映射 40300/40400/42900/40900/50300；契约 7 path / 8 operation |
-| `GA-10` | 台账持久化与灰度矩阵 | 待触发 | 真机联调后 |
+| `GA-10` | 台账持久化与灰度矩阵 | 已完成 | 迁移 `000046` + 台账仓储（内存/MySQL）+ 写穿 + 3 个只读接口 + 分布指标；仓储 10 条、管理面 7 条、e2e 1 条用例 |
 | `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 已完成 | 隧道侧 `transport/internalapi`（18 条单测）+ `cmd/internal/robottunnelclient`（6 条）+ 管理面下发 4 条；契约 `api/openapi/internal-robotgateway.yaml`；`DELETE .../keys` 响应新增 `tunnel_dispatch`（sent/offline/unconfigured/failed）并写入审计 |
 | `GA-11` | 隧道控制通道 ADR | 已完成 | ADR-0021（内部 HTTP 通道）+ ADR-0022（遥测快照）；`GA-06b` / `GA-09` 前置解除 |
 
@@ -251,3 +258,4 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | 2026-12-01 | v1.1 | `GA-11` 关闭：ADR-0021 定内部通道、ADR-0022 定遥测落地；`GA-06b` / `GA-09` 前置解除并回写状态与风险 | [ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md)、[ADR-0022](../../adr/0022-robot-telemetry-snapshot.md) |
 | 2026-12-01 | v1.2 | `GA-06b` 关闭：隧道内部 API + 管理面客户端落地，吊销从「只落库」变为「库侧 + 设备下发」，响应与审计记录下发结果 | 本文件 §4 GA-06、`api/openapi/internal-robotgateway.yaml` |
 | 2026-12-01 | v1.3 | `GA-09` 关闭：四类业务帧 + 遥测快照落地；错误码复用既有标准码（ADR-0021 §5.1）；契约扩到 7 path / 8 operation | ADR-0021（含 5.1）、ADR-0022、`internal/robotgateway/transport/tunnel/business.go` |
+| 2026-12-01 | v1.4 | `GA-10` 关闭：台账独立表 + 写穿 + 只读接口 + 本副本分布指标；明确「不回滚内存、不阻断登录」 | 迁移 `000046`、`api/openapi/paths/admin/robotgateway.yaml` |

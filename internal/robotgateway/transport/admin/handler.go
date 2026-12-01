@@ -62,6 +62,21 @@ type Handler struct {
 	now     func() time.Time
 	// tunnel 是可选能力：配置了隧道内部接口时才下发吊销，未配置时只做库侧吊销。
 	tunnel TunnelKeyDispatcher
+	// versions 是可选能力：装配了台账仓储时暴露版本只读接口。
+	versions DeviceLedgerService
+}
+
+// DeviceLedgerService 是 A 端设备版本台账只读用例。
+//
+// 只读是真约束：台账由隧道进程在设备登录时写穿，管理面写入会被下一次登录覆盖，
+// 表现为「平台改了却不生效」。
+type DeviceLedgerService interface {
+	// Get 查询单台设备的版本台账。
+	Get(ctx context.Context, robotID string) (domain.DeviceLedgerEntry, error)
+	// List 分页查询台账。
+	List(ctx context.Context, filter domain.DeviceLedgerFilter) ([]domain.DeviceLedgerEntry, int, error)
+	// Distribution 返回 profile × 固件版本的设备数分布。
+	Distribution(ctx context.Context) ([]domain.DeviceLedgerBucket, error)
 }
 
 // TunnelKeyDispatcher 把密钥动作下发到隧道进程（ADR-0021）。
@@ -85,6 +100,8 @@ type HandlerOptions struct {
 	Now     func() time.Time
 	// Tunnel 为空表示未配置隧道内部接口：吊销只落库，响应标记 dispatch=unconfigured。
 	Tunnel TunnelKeyDispatcher
+	// Versions 为空表示未装配台账仓储：版本只读路由不注册。
+	Versions DeviceLedgerService
 }
 
 // NewHandler 构造 Handler。
@@ -97,7 +114,7 @@ func NewHandler(o HandlerOptions) (*Handler, error) {
 	}
 	return &Handler{
 		devices: o.Devices, keys: o.Keys, audit: o.Audit, ids: o.IDs,
-		service: o.Service, now: o.Now, tunnel: o.Tunnel,
+		service: o.Service, now: o.Now, tunnel: o.Tunnel, versions: o.Versions,
 	}, nil
 }
 
@@ -397,6 +414,8 @@ func mapError(err error) error {
 		return apperr.NotFound("robot device not found")
 	case errors.Is(err, domain.ErrDeviceConflict):
 		return apperr.Conflict("robot device already exists")
+	case errors.Is(err, domain.ErrLedgerEntryNotFound):
+		return apperr.NotFound("device version ledger entry not found")
 	case errors.Is(err, domain.ErrInvalidDevice),
 		errors.Is(err, domain.ErrInvalidJWKS),
 		errors.Is(err, app.ErrInvalidDeviceRequest),
@@ -437,4 +456,111 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 		return apperr.BadRequest("invalid request body")
 	}
 	return nil
+}
+
+// deviceVersionResponse 是版本台账的单条响应。
+type deviceVersionResponse struct {
+	RobotID         string    `json:"robot_id"`
+	FirmwareVersion string    `json:"firmware_version"`
+	FirmwareKnown   bool      `json:"firmware_known"`
+	ROSProfile      string    `json:"ros_profile"`
+	ProfileKnown    bool      `json:"profile_known"`
+	ROSDistro       string    `json:"ros_distro,omitempty"`
+	DistroKnown     bool      `json:"distro_known"`
+	Issues          []string  `json:"issues"`
+	ObservedAt      time.Time `json:"observed_at"`
+}
+
+// GetVersion 处理 GET /admin/v1/robots/devices/{robot_id}/version。
+func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	entry, err := h.versions.Get(r.Context(), r.PathValue("robot_id"))
+	if err != nil {
+		apiresp.FromError(w, mapError(err), traceID)
+		return
+	}
+	apiresp.OK(w, toVersionResponse(entry), traceID)
+}
+
+// ListVersions 处理 GET /admin/v1/robots/versions。
+func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	limit, offset, err := parsePage(r)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	entries, total, err := h.versions.List(r.Context(), domain.DeviceLedgerFilter{
+		ROSProfile:      strings.TrimSpace(r.URL.Query().Get("ros_profile")),
+		FirmwareVersion: strings.TrimSpace(r.URL.Query().Get("firmware_version")),
+		Limit:           limit,
+		Offset:          offset,
+	})
+	if err != nil {
+		apiresp.FromError(w, mapError(err), traceID)
+		return
+	}
+	items := make([]deviceVersionResponse, 0, len(entries))
+	for _, entry := range entries {
+		items = append(items, toVersionResponse(entry))
+	}
+	apiresp.OK(w, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset}, traceID)
+}
+
+// versionBucketResponse 是版本分布的一档。
+type versionBucketResponse struct {
+	ROSProfile      string `json:"ros_profile"`
+	FirmwareVersion string `json:"firmware_version"`
+	FirmwareKnown   bool   `json:"firmware_known"`
+	Count           int    `json:"count"`
+}
+
+// VersionSummary 处理 GET /admin/v1/robots/versions/summary。
+//
+// 灰度决策的数据源：按 profile × 固件版本给出设备数，未知版本单独成档
+// （firmware_known=false），避免把旧固件混进 0.1.0 的计数里。
+func (h *Handler) VersionSummary(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	buckets, err := h.versions.Distribution(r.Context())
+	if err != nil {
+		apiresp.FromError(w, mapError(err), traceID)
+		return
+	}
+	items := make([]versionBucketResponse, 0, len(buckets))
+	total := 0
+	for _, bucket := range buckets {
+		total += bucket.Count
+		items = append(items, versionBucketResponse{
+			ROSProfile: bucket.ROSProfile, FirmwareVersion: bucket.FirmwareVersion,
+			FirmwareKnown: bucket.FirmwareKnown, Count: bucket.Count,
+		})
+	}
+	apiresp.OK(w, map[string]any{"items": items, "total": total}, traceID)
+}
+
+// parsePage 解析 limit/offset，默认与设备列表一致（20/0）。
+func parsePage(r *http.Request) (limit, offset int, err error) {
+	query := r.URL.Query()
+	limit, err = parseInt(query.Get("limit"), 20)
+	if err != nil {
+		return 0, 0, apperr.BadRequest("invalid limit")
+	}
+	offset, err = parseInt(query.Get("offset"), 0)
+	if err != nil {
+		return 0, 0, apperr.BadRequest("invalid offset")
+	}
+	return limit, offset, nil
+}
+
+func toVersionResponse(entry domain.DeviceLedgerEntry) deviceVersionResponse {
+	issues := entry.Issues
+	if issues == nil {
+		issues = []string{}
+	}
+	return deviceVersionResponse{
+		RobotID: entry.RobotID, FirmwareVersion: entry.FirmwareVersion, FirmwareKnown: entry.FirmwareKnown,
+		ROSProfile: entry.ROSProfile, ProfileKnown: entry.ProfileKnown,
+		ROSDistro: entry.ROSDistro, DistroKnown: entry.DistroKnown,
+		Issues: issues, ObservedAt: entry.ObservedAt.UTC(),
+	}
 }

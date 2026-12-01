@@ -23,6 +23,7 @@ import (
 
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/memory"
 )
 
 // ---- 测试用 PKI ----------------------------------------------------------
@@ -1193,4 +1194,34 @@ func TestTunnelUnsubscribeStopsTelemetry(t *testing.T) {
 
 	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.1}})
 	waitFor(t, 2*time.Second, func() bool { return metrics.droppedFor("unsubscribed") == 1 }, "退订后应丢弃")
+}
+
+// GA-10：登录上报的版本矩阵必须写穿到台账仓储（不只是进程内存）。
+func TestTunnelPersistsFirmwareLedger(t *testing.T) {
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{RobotID: "robot-1", Version: "v1", JWKS: `{"keys":[{"kid":"k1","kty":"EC"}]}`, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	repo := memory.NewDeviceLedgerRepository()
+	ledger, err := app.NewDeviceFirmwareLedgerWithRepository(repo)
+	if err != nil {
+		t.Fatalf("构造台账失败: %v", err)
+	}
+	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) { opts.Ledger = ledger })
+
+	conn, _ := loginTunnel(t, pki, h, map[string]any{
+		"op": "tunnel_hello", "robot_id": "robot-1",
+		"firmware_version": "0.1.0", "ros_profile": "rk3588", "ros_distro": "humble",
+	})
+	defer func() { _ = conn.Close() }()
+
+	entry, err := repo.Get(context.Background(), "robot-1")
+	if err != nil {
+		t.Fatalf("台账仓储应有记录: %v", err)
+	}
+	if entry.FirmwareVersion != "0.1.0" || !entry.FirmwareKnown || entry.ROSProfile != "rk3588" || entry.ROSDistro != "humble" {
+		t.Fatalf("台账字段错误: %+v", entry)
+	}
 }

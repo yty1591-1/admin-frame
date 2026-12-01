@@ -39,6 +39,8 @@ type Options struct {
 	Signer             app.TokenSigner
 	DeviceRepository   domain.DeviceRepository
 	KeySetRepository   app.ProvisionableKeySetProvider
+	// DeviceLedgerRepository 覆盖设备版本台账仓储（默认按环境装配）。
+	DeviceLedgerRepository domain.DeviceLedgerRepository
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -55,6 +57,10 @@ type Runtime struct {
 	DeviceAdmin *app.DeviceService
 	// KeyAdmin 是公钥治理用例（A 端）。
 	KeyAdmin *app.KeySetAdminService
+	// DeviceLedger 是设备版本台账仓储（隧道侧写、管理面读）。
+	DeviceLedger domain.DeviceLedgerRepository
+	// DeviceVersions 是版本台账只读用例（A 端）。
+	DeviceVersions *app.DeviceVersionService
 	// Tunnel 是 mTLS 隧道服务；仅在 Options.EnableTunnel 时装配。
 	Tunnel *tunnel.Server
 	// Sessions 是隧道会话注册表，供运维查询在线隧道。
@@ -133,11 +139,19 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 
 	devices := opts.DeviceRepository
 	keys := opts.KeySetRepository
+	ledger := opts.DeviceLedgerRepository
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
 	case deps.Database != nil:
 		sqlDB := deps.Database.SQL()
+		if ledger == nil {
+			repository, err := persistence.NewDeviceLedgerRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			ledger = repository
+		}
 		if devices == nil {
 			repository, err := persistence.NewDeviceRepository(sqlDB)
 			if err != nil {
@@ -159,6 +173,9 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 		if keys == nil {
 			keys = memory.NewKeySetRepository()
 		}
+		if ledger == nil {
+			ledger = memory.NewDeviceLedgerRepository()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
@@ -171,10 +188,22 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	rt := &Runtime{Devices: devices, Keys: keys, DeviceAdmin: deviceAdmin, KeyAdmin: keyAdmin}
+	if ledger == nil {
+		// 调用方只注入了设备与公钥仓储时，台账退回内存：它是观测数据，
+		// 缺持久化不影响鉴权，但接口不能因此不可用。
+		ledger = memory.NewDeviceLedgerRepository()
+	}
+	versions, err := app.NewDeviceVersionService(ledger)
+	if err != nil {
+		return nil, err
+	}
+	rt := &Runtime{
+		Devices: devices, Keys: keys, DeviceAdmin: deviceAdmin, KeyAdmin: keyAdmin,
+		DeviceLedger: ledger, DeviceVersions: versions,
+	}
 
 	if opts.Tunnel.Enable {
-		server, sessions, err := newTunnelServer(devices, keys, opts.Tunnel)
+		server, sessions, err := newTunnelServer(devices, keys, ledger, opts.Tunnel)
 		if err != nil {
 			return nil, err
 		}
@@ -188,7 +217,7 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 //
 // 三项依赖缺一不可：验证客户端证书的 CA、把证书身份映射到设备的认证器、
 // 以及在 auth.keys.ack 后才激活公钥的 provisioner。
-func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeySetProvider, opts TunnelOptions) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
+func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeySetProvider, ledger domain.DeviceLedgerRepository, opts TunnelOptions) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
 	if !certPoolNonEmpty(opts.ClientCA) {
 		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
 	}
@@ -204,6 +233,10 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 	if err != nil {
 		return nil, nil, err
 	}
+	deviceLedger, err := app.NewDeviceFirmwareLedgerWithRepository(ledger)
+	if err != nil {
+		return nil, nil, err
+	}
 	server, err := tunnel.NewServer(tunnel.Options{
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{opts.ServerCertificate},
@@ -214,6 +247,7 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 		Authenticator: authenticator,
 		Provisioner:   provisioner,
 		Sessions:      sessions,
+		Ledger:        deviceLedger,
 		Logger:        opts.Logger,
 		ReadTimeout:   opts.ReadTimeout,
 		WriteTimeout:  opts.WriteTimeout,

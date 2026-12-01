@@ -653,6 +653,54 @@ components:
         status: {type: string, enum: [active, disabled]}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+    RobotDeviceVersion:
+      type: object
+      description: |
+        设备版本台账视图（GA-10）。每设备只保留最近一次 tunnel_hello 上报；
+        `firmware_known` / `profile_known` 只表示「能否解析」，不参与鉴权判定。
+      required: [robot_id, firmware_version, firmware_known, ros_profile, profile_known, distro_known, issues, observed_at]
+      properties:
+        robot_id: {type: string}
+        firmware_version: {type: string, description: 上报原文；旧固件可能为空串。}
+        firmware_known: {type: boolean}
+        ros_profile: {type: string, description: "spike / rk3588；未上报为空串。"}
+        profile_known: {type: boolean}
+        ros_distro: {type: string, description: "humble / jazzy；未编译 ROS 后端时缺省。"}
+        distro_known: {type: boolean}
+        issues:
+          type: array
+          description: 契约偏差清单；空数组表示无偏差。
+          items: {type: string}
+        observed_at: {type: string, format: date-time}
+    RobotDeviceVersionBucket:
+      type: object
+      description: 版本分布的一档（profile × 固件版本）。
+      required: [ros_profile, firmware_version, firmware_known, count]
+      properties:
+        ros_profile: {type: string}
+        firmware_version: {type: string}
+        firmware_known: {type: boolean}
+        count: {type: integer, minimum: 0}
+    RobotDeviceVersionListData:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RobotDeviceVersion"
+        total: {type: integer, minimum: 0}
+        limit: {type: integer, minimum: 1}
+        offset: {type: integer, minimum: 0}
+    RobotDeviceVersionSummaryData:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RobotDeviceVersionBucket"
+        total: {type: integer, minimum: 0}
     RobotDeviceRegisterRequest:
       type: object
       required: [robot_id, tenant_id, certificate_fingerprint, profile]
