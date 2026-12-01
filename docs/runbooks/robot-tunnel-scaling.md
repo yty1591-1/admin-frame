@@ -85,6 +85,54 @@ go run ./cmd/worker -robot-session-sweep \
 
 读路径自行判过期，清理延迟不应影响路由正确性。删除复用仓储 `SweepExpired`，再次带过期条件，避免删除选取后已续期的记录。看 Job 成败及日志 `deleted`、`batches`，达到批数上限可由下一轮继续；数据库错误或超时返回非零，不输出成功假象。批大小限制1..10000、批数1..1000、进程超时最大15分钟，CronJob截止最大900秒；配置错误直接失败。本任务没有 dry-run 模式。
 
+## 本机冒烟（进程级）
+
+演练栈已接入 robot-tunnel，可在本机完成协议级冒烟，不接触集群。
+
+```bash
+make prod-start                                  # 依赖 + 五进程
+# 隧道需要额外两件事：把设备 CA 以文件形式给到进程，以及开启隧道开关。
+# 前者由 compose 注入 ROBOT_TUNNEL_CLIENT_CA_FILE=/certs/ca.crt；
+# 后者是配置中心的值，默认 false，需发布一个包含以下键的配置版本：
+#   robotgateway.tunnel.enabled=true
+# 
+# 注意：发布必须包含 robotgateway 命名空间下的全部键。只发布被改动的那一个
+# 会让快照缺 tokens 的 issuer/kid/max_ttl，隧道会在 RequireComplete 阶段失败。
+
+# 设备侧需要一个在 robot_gateway_device 里注册过、且证书指纹匹配的设备：
+#   POST /admin/v1/robots/devices
+#   POST /admin/v1/robots/devices/{id}/keys   （预置 JWKS）
+# 预置后密钥集是 provisioning，而下发只取 active —— 见下方已知缺陷 1。
+
+docker compose -f deploy/compose/prod-rehearsal.yml up -d --build robot-tunnel
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8091/readyz      # 204
+curl -s -H 'X-Service-Identity: admin-api' \
+  http://127.0.0.1:8091/internal/v1/robots/<robot_id>/route                # 未连接时 409/40900
+```
+
+设备握手用任一支持 mTLS 的客户端连 `127.0.0.1:9443`（ServerName 用 `localhost`，
+证书取 `var/prod-mtls/client-robot-tunnel.*`），按行发 JSON：
+
+`tunnel_hello` → `tunnel_login_ack` → `auth.keys` → 回 `status` → `capability_manifest`
+→ `capability_ack` → `ping` → `pong`。
+
+## 已知缺陷（冒烟时实测，尚未修复）
+
+1. **首次预置的密钥集永远无法下发**。`StageKeys` 只写 `provisioning`，而
+   `FrameForAuthenticatedSession` 只取 `active`；把 provisioning 转成 active 的
+   唯一入口是收到设备 `auth.keys` 回执后的 `MarkProvisioned`。设备要先收到密钥
+   才能回执，于是形成死锁：真机首次接入会卡在 `tunnel_login_ack` 之后被断开，
+   日志无记录（该分支静默 return）。
+   当前绕过方式：直接 `UPDATE robot_gateway_keyset SET status='active'`。
+   根治需要在管理面提供「激活密钥版本」入口，或让首版预置直接生效——
+   现有单测 `TestKeySetRepositoryActivationAndRotation` 明确断言预置后不可下发，
+   说明这是有意设计，缺的是显式激活入口而不是改 Put 语义。
+
+2. **隧道在 prod 下曾被 `auth.jwt.secret` 非空约束拦在启动期**。隧道既不签发
+   也不校验 JWT，而该密钥按设计只能来自密钥子域、不进快照。现在注入一次性随机
+   值来满足约束（不可用于签发，也没有第二份副本）。这是绕过共用校验，根治应让
+   配置校验按进程实际依赖裁剪。
+
 ## 停止与回滚
 
 遇到注册表不可用或大量命中后不可达，停止继续滚动/缩容，核对目标 Pod、DNS、NetworkPolicy 与数据库，不通过广播或清表掩盖故障。恢复已知镜像前确认迁移兼容性；设备断连造成的内存订阅/遥测需要重新建立。
