@@ -1,6 +1,7 @@
 # GA-12 / GA-13 实施任务清单（隧道多副本会话亲和）
 
-- 状态：待启动（`GA-01`～`GA-11` 已关闭）
+- 状态：**已实施**。`GA-12` 完成；`GA-13` 代码与离线验证完成，真实集群演练未执行（须单独验收）
+- 实施结果与本清单的差异已在正文标注（续期须带连接令牌、客户端回退条件、admin fail-closed、删除缓存字段）；未按原样实现的地方都以「实现时发现」写明原因，不回填成原计划本来就这样
 - 依据：[ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md)（外置注册表 + Pod 直连）、[ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md)（内部通道与错误码）、[契约对齐规划](./contract-alignment-plan.md) `GA-12` / `GA-13`
 - 定位：把 ADR-0023 的决策落成可逐条开工、可逐条验收的任务；**本文件不重新论证方案**，方案取舍以 ADR-0023 为准
 - 触发条件：`workloads.tunnel.replicas > 1`，或单副本 CPU/连接数成为瓶颈。`replicas=1` 时本清单可整体不执行（现状可用）
@@ -111,6 +112,8 @@ CREATE TABLE IF NOT EXISTS robot_gateway_tunnel_session (
 | 方法 | 语义 |
 |---|---|
 | `Upsert(ctx, rec) error` | 覆盖写入；`generation` 由调用方生成，仓储不加工 |
+| `Renew(ctx, rec) (bool, error)` | **条件续期**：`WHERE robot_id=? AND generation=?`，不执行 upsert；返回是否命中 |
+| `InsertIfAbsent(ctx, rec) (bool, error)` | **仅补缺**：记录不存在才插入，存在则返回 false（绝不抢占别副本的登记） |
 | `Delete(ctx, robotID string, generation int64) (bool, error)` | `WHERE robot_id=? AND generation=?`；返回是否真的删了一行（用于识别迟到删除） |
 | `Lookup(ctx, robotID string, now time.Time) (TunnelSessionRecord, error)` | 未命中 → `ErrSessionRecordNotFound`；`expires_at <= now` → `ErrSessionRecordStale`（**两者必须可区分**，否则 `hit/miss/stale` 三态指标做不出来） |
 | `SweepExpired(ctx, before time.Time, limit int) (int, error)` | 批量删过期行，带 `limit` 防止长事务 |
@@ -141,7 +144,8 @@ type SessionAffinity struct {
 }
 ```
 
-- **方法**：`Register(ctx, robotID) (int64, error)`（生成 token 并写库）、`Renew(ctx, robotID) error`（节流）、`Unregister(ctx, robotID string, generation int64) error`（吞掉「已不是自己的记录」）、`Lookup(ctx, robotID) (Routing, error)`。
+- **方法**：`Register(ctx, robotID) (int64, error)`（生成 token 并写库）、`RenewGeneration(ctx, robotID string, generation int64) error`（节流，**必须携带当前连接的令牌**）、`Unregister(ctx, robotID string, generation int64) error`（吞掉「已不是自己的记录」）、`Lookup(ctx, robotID) (Routing, error)`。
+- **续期必须带令牌的原因（实现时发现）**：只按 `robot_id` 续期时，同一 pod 上「旧连接」的心跳会把 `expires_at` 续到新连接的记录上——旧连接已死但记录看起来活着，平台会一直往一个没有会话的副本发请求。带上令牌后条件更新自然失配，旧连接续不动新记录。
 - **验收**：
   - `Register` 写失败时**仍返回可用 token 与 nil 之外的错误**，由调用方决定不阻断登录——即 `Register` 返回 `(token, err)`，`token` 一定非零，便于断开时仍能尝试删除。
   - `Renew` 在 30s 窗口内不触发仓储调用（fake repo 计次断言）。
@@ -152,7 +156,9 @@ type SessionAffinity struct {
 
 - **落点**：`internal/robotgateway/transport/tunnel/server.go`
   - `Options` 增 `Affinity *app.SessionAffinity`
-  - `server.go:333` 附近：`s.sessions.Connected()` 之后 `generation, _ := s.affinity.Register(ctx, ...)`；失败只 `Warn` + 计 `affinity_write_failures_total`，**不 return**
+  - `server.go` 的 `track()`：连接替换、本地状态初始化与 `Register` 在**同一把 `s.mu`** 内完成，保证「`s.conns` 的当前连接」与「注册表里的当前记录」是同一次登记；失败只 `Warn` + 计 `affinity_write_failures_total`，**不 return**
+  - `untrack()` 只在 `s.conns[robotID] == sc` 时才清会话态与订阅：旧连接退出不得清掉新连接的状态
+  - 心跳调 `RenewGeneration(ctx, robotID, sc.generation)`，令牌来自本连接
   - `defer` 顺序：`defer Unregister(robotID, generation)` 必须在 `defer s.sessions.Disconnected()` **之前**注册（LIFO 决定它先执行），否则内存状态已清，`Register`/`Unregister` 的 routable 判定会读到空
   - `handlePing` 内追加 `s.affinity.Renew(ctx, robotID)`（自身节流，失败只 Warn）
 - **验收**（e2e，新增到 `tunnel_e2e_test.go`）：
@@ -182,14 +188,19 @@ type SessionAffinity struct {
 
 - **落点**：`cmd/internal/robottunnelclient/client.go`
 - **改造点**：
-  - 新增 `resolveEndpoint(ctx, robotID) (baseURL string, err error)`：`affinity=on` 时 `GET /route` → 拼 `http://<pod>.<headlessHost>:<port>`；DNS 失败或连接失败 → 用 `pod_ip` 重试一次 → 仍失败返回 `ErrAffinityUnreachable`
+  - 新增 `endpoints(ctx, robotID) ([]string, error)`：`affinity=on` 时 `GET /route` → 候选列表为 `[http://<pod>.<headlessHost>:<port>, http://<pod_ip>:<port>]`
+  - **回退条件必须可判定为「请求未发送」**：用 `httptrace` 的 `GotConn` / `WroteRequest` 标志，仅当「未取得连接 + 未写出请求 + 非超时/取消 + 错误是 DNS 或 dial」才回退地址。把「连接失败」笼统当作可回退会把「连上了但响应丢失」也算进去，导致运动指令执行两次
   - 所有既有方法（keys / subscriptions / publish / services:call / telemetry / session）统一走 `resolveEndpoint`，**不允许个别方法直连 Service**（漏一个就会出现「有时通有时不通」）
   - 新哨兵：`ErrAffinityUnreachable`（→ 40900 文案 `affinity_unreachable`）、`ErrRegistryUnavailable`（→ 50300）
-  - 缓存：**默认关闭**（ADR-0023 负面第 1 条），但保留 `affinityCacheTTL` 字段与注释，实测后再定
+  - 缓存：**一期不做**（ADR-0023 负面第 1 条）。不保留 `affinityCacheTTL` 之类未使用字段——死字段会让下一位实现者以为缓存已存在，只是没打开
 - **验收**（`client_test.go`，httptest 起两个假 pod + 假 registry）：
   - 命中时请求打到 pod 的 host 而非 Service
   - `pod_ip` 回退路径可达（DNS 名故意不可解析）
-  - pod 全不可达 → `ErrAffinityUnreachable`，且**不重试第二次业务请求**（运动指令不允许自动重发）
+  - pod 全不可达（建连即被拒）→ `ErrAffinityUnreachable`，且只发出一次业务请求
+  - **已发送后断连 / 响应截断 / 超时** → `RequestError{ResultUnknown: true}`，`errors.Is(ErrOutcomeUnknown)` 为真，只发一次，不误计 pod 不可达
+  - 每逻辑写请求使用独立随机幂等键；DNS→IP 回退沿用同一键（否则回退会被服务端当成两个请求）
+  - 禁止自动跟随 redirect、禁用 Transport 连接复用与 `GetBody` 自动重放；身份头不外泄
+  - `/route` 返回的 pod / pod_ip / 端口非法 → `ErrInvalidRoute`，不拼出畸形 URL
   - `/route` 返 50300 → `ErrRegistryUnavailable`，不降级成直连（降级会掩盖故障）
   - affinity off → 全部请求仍打 Service（对照用例，防止开关失效）
 
@@ -202,10 +213,10 @@ type SessionAffinity struct {
 |---|---|---|---|
 | `ROBOT_TUNNEL_AFFINITY` | 两端 | `off` | `on` 时读路径走注册表 |
 | `POD_NAME` / `POD_IP` | tunnel | 空 | downward API；`affinity=on` 且为空 → 启动失败 |
-| `ROBOT_TUNNEL_HEADLESS_HOST` | admin | 空 | 缺失时 `affinity=on` 降级为 Service 并 Warn（不阻断启动） |
+| `ROBOT_TUNNEL_HEADLESS_HOST` | admin | 空 | `affinity=on` 且缺失 → 配置错误：请求明确失败并记 Error，**不静默降级为 Service**（降级在多副本下会随机 40900） |
 | `ROBOT_TUNNEL_INTERNAL_PORT` | admin | `8091` | 可省 |
 
-- **验收**：`go build ./...`；三类组合各一条用例（tunnel `on` 缺 POD_NAME 报错、admin `on` 缺 headless 降级、全 `off` 无行为变化）。
+- **验收**：`go build ./...`；三类组合各一条用例（tunnel `on` 缺 POD_NAME 启动失败、admin `on` 缺 headless 请求明确失败并记 Error、全 `off` 无行为变化）。
 
 ### T8 指标
 

@@ -186,14 +186,30 @@
 ### GA-12 会话注册表与亲和路由
 
 - **依据**：[ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md)；逐条任务、动手前裁决与验收矩阵见[GA-12/GA-13 任务清单](./ga12-ga13-task-list.md)。
-- **范围**：迁移 `000047` 建 `robot_gateway_tunnel_session`；领域与仓储（MySQL + 内存）；登录写入、心跳续期、断开删除（带 `generation` 防迟到删除）；`robottunnelclient` 两跳路由与 DNS→IP 回退；开关 `ROBOT_TUNNEL_AFFINITY`；四类指标。
-- **验收**：mock 设备登录后注册表有记录；断开后记录被删（或过期）；查询命中/未命中/过期三态分别映射 `hit`/`miss`/`stale`；注册表查询失败返回 `50300` 而不是 `40900`；Pod 不可达返回 `40900` 且文案含 `affinity_unreachable`；写失败仍完成登录并计数。
+- **范围**：迁移 `000047` 建 `robot_gateway_tunnel_session`；领域与仓储（MySQL + 内存）；登录写入、心跳续期、断开删除（带连接令牌防迟到删除）；`robottunnelclient` 两跳路由与 DNS→IP 回退；开关 `ROBOT_TUNNEL_AFFINITY`；四类指标。
+- **落地**：
+  - 迁移 `000047`：`robot_id` 主键、`pod_name`/`pod_ip`/`generation`/`expires_at`，`expires_at` 与 `pod_name` 建索引。**不存** `keys_ready`、能力位、订阅——这些随会话消失，库旁路会让内存与库分叉。
+  - 仓储：`Upsert` / `Renew`（条件更新，不 upsert）/ `InsertIfAbsent`（仅补缺）/ `Delete` / `Lookup` / `SweepExpired`（`<=` 边界 + `expires_at, robot_id` 稳定排序 + 批量上限）。内存与 MySQL 行为一致；MySQL 只忽略 1062，不吞其他错误。
+  - `app.SessionAffinity`：`Register` 在本地锁内完成仓储写与本地状态；写失败**保留令牌**且不设 `lastRenew`，下个心跳走 `InsertIfAbsent` 安全补缺；一旦确认别副本已持有，永久关闭本连接的补缺资格（不抢回）；`RenewGeneration` 只对原令牌生效；`Unregister` 先在同锁摘除本连接、再条件删库，删除失败也不允许死连接复活。
+  - `transport/tunnel`：`track()` 在同一把 `s.mu` 内完成连接替换、本地状态初始化与 `Register`，保证内存当前连接与注册表当前记录是同一次登记；`untrack()` 只在仍是当前连接时清理；断开用脱离取消的上下文删除，避免 ctx 已取消导致记录要等 TTL。
+  - 内部 API：新增 `GET /internal/v1/robots/{id}/route`（集群视图，未命中/过期 `40900`、仓储故障 `50300`），`GET .../session` 保持本副本视图（`40400`）并增 `pod`/`routable`；响应统一回带 `X-Robot-Tunnel-Replica`。
+  - 客户端：`endpoints()` 返回候选地址，**只在 httptrace 判定「未取得连接 + 未写出请求 + 非超时/取消 + DNS 或 dial 错误」时回退**；已发送后的断连/截断/超时返回 `RequestError{ResultUnknown}`（`ErrOutcomeUnknown`）且不重发；每逻辑写请求独立随机幂等键、回退沿用同键；禁 redirect、禁 Transport 复用与 `GetBody` 自动重放；`/route` 返回的 pod / IP / 端口做合法性校验。
+- **验收**（已达）：注册表三层（内存 / MySQL / 应用）普通测试全绿；新副本接管后旧连接的续期与删除都不再改记录；初始登记失败后下个心跳补缺、且不抢别副本；同 pod 旧连接的心跳与注销不影响新连接；过期边界与清理排序一致；`/route` 命中/未命中/过期/仓储故障四态分别映射 `hit`/`miss`/`stale`/`error` 且码为 200/409/409/503；pod 不可达返回 `40900` 文案含 `affinity_unreachable`；写失败仍完成登录并计数。
+- **未完成**：`go test -race` 在本机（Windows）编译后启动即 `0xc0000139`（加载器缺入口点），**未取得竞态检测证据**，不能声称 race 通过。
 - **回滚**：开关置 `off` 后客户端退回 Service 地址，表保留不读。
 
 ### GA-13 多副本部署与演练
 
-- **范围**：chart 放开 `workloads.tunnel.replicas>1`（`autoscaling` 仍关闭，按连接数人工扩容）；复核 NetworkPolicy 对 headless 的放行；缩容与滚动更新演练脚本；扩容不均衡的运维说明。
-- **验收**：`helm template` 在 `replicas=2` 下渲染出两个 Pod 与 headless 记录；演练记录包含「缩容前会话数、断连后退避重连耗时、恢复后会话分布」。
+- **范围**：chart 放开 `workloads.tunnel.replicas>1`（`autoscaling` 仍关闭，按连接数人工扩容）；`cronjob-robot-session-sweep.yaml` 有界清理过期记录；缩容与滚动更新演练脚本；扩容不均衡的运维说明。
+- **落地**：
+  - chart 统一开关 `robotTunnelAffinity.mode`（两端注入），tunnel 侧注入 `POD_NAME`/`POD_IP`（downward API），admin 侧注入 `ROBOT_TUNNEL_HEADLESS_HOST`/`_INTERNAL_PORT`。
+  - **拒绝渲染**的组合：`replicas>1` 但亲和 `off`、启用 HPA、非 StatefulSet、缺内部 Service、非 MySQL（注册表需共享存储）、内层 `tunnel.enabled=false`、非法端口、`env` 重复覆盖受管变量。
+  - 单副本默认不生成 tunnel PDB（`minAvailable` 在单副本下会阻塞节点排水）；多副本显式开启才渲染。
+  - 过期清理：`cmd/worker -robot-session-sweep` 一次性有界模式（固定截止时刻、批大小/批数/超时上限、非 MySQL 拒绝），由 CronJob 定时触发并复用 worker 的镜像与配置引导。
+  - 演练：`scripts/ops/robot-tunnel-drill.sh` 默认 `--offline`（只渲染 1/2/3 副本与 10 类非法组合，不碰集群）；`--live` 必须显式给 `--execute --context --namespace` 与具体 StatefulSet，先校验 headless 与亲和开关，只动指定资源并查 rollout。
+- **验收**（本地已达）：`helm lint` 通过；`helm template` 在 dev/kind/staging/prod 四套 values 下均渲染成功（含 `--api-versions monitoring.coreos.com/v1`）；1/2/3 副本与全部反例匹配预期；`robotSessionSweep.enabled=true` 渲染出 CronJob、`workloads.tunnel.pdb.enabled=true` 渲染出 PDB；`bash -n` 与 `--offline` 退出 0；`go test ./cmd/worker` 通过。
+- **口径修正**：原先写的「`helm template` 在 `replicas=2` 下渲染出两个 Pod 与 headless 记录」**不成立**——模板只输出 `replicas: 2` 的 StatefulSet 对象，Pod 与 DNS 记录由集群控制器产生，本地渲染看不到。真实副本数与 DNS 只能在集群里核对。
+- **未执行（须单独验收）**：真实集群扩缩容 / 滚动更新 / 设备断连后退避重连耗时 / 延时分位数 p50-p95。演练脚本与 runbook 已注明这些数据未采集，不得以本地渲染替代。
 - **前置**：`GA-12` 全绿。**不做**：drain 工具与跨集群路由（ADR-0023 后续未决 3、4）。
 - **任务拆解**：见[GA-12/GA-13 任务清单](./ga12-ga13-task-list.md) `T10`～`T13`。
 
@@ -231,8 +247,8 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `GA-10` | 台账持久化与灰度矩阵 | 已完成 | 迁移 `000046` + 台账仓储（内存/MySQL）+ 写穿 + 3 个只读接口 + 分布指标；仓储 10 条、管理面 7 条、e2e 1 条用例 |
 | `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 已完成 | 隧道侧 `transport/internalapi`（18 条单测）+ `cmd/internal/robottunnelclient`（6 条）+ 管理面下发 4 条；契约 `api/openapi/internal-robotgateway.yaml`；`DELETE .../keys` 响应新增 `tunnel_dispatch`（sent/offline/unconfigured/failed）并写入审计 |
 | `GA-11` | 隧道控制通道 ADR | 已完成（未决 1 已转 `GA-12`） | ADR-0021（内部 HTTP 通道）+ ADR-0022（遥测快照）+ ADR-0023（多副本会话亲和）；`GA-06b` / `GA-09` 前置解除 |
-| `GA-12` | 会话注册表与亲和路由 | 待启动 | 依据 ADR-0023；已拆 `T1`～`T9`（见任务清单）；当前 `replicas=1`，未触发扩容 |
-| `GA-13` | 多副本部署与演练 | 待启动 | 依赖 `GA-12`；已拆 `T10`～`T13`（见任务清单） |
+| `GA-12` | 会话注册表与亲和路由 | 已完成 | 迁移 `000047` + 三层仓储（条件续期/仅补缺）+ `track()` 锁内一致性 + `/route` 视图 + 客户端两跳与「未发送才回退」；网关 13 包测试全绿；`race` 因本机加载器 `0xc0000139` 未取得证据 |
+| `GA-13` | 多副本部署与演练 | 代码与离线验证完成，真实集群未演练 | chart 拒绝脆弱组合 + CronJob 有界清理 + `scripts/ops/robot-tunnel-drill.sh`（offline/live）+ runbook；`helm lint`/四套 values 渲染/1-3 副本与反例/`bash -n` 全过；真实扩缩容与 p50/p95 **未采集** |
 
 ### 契约用例覆盖表（`GA-07` 回填）
 
@@ -264,7 +280,7 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `R2` | 授权裁剪默认策略等价全量候选 | 越权风险被延后到工单系统接入 | 策略对象显式化；`granted` 落会话状态并输出审计日志 |
 | `R3` | 超限帧断链与契约 §7.7 不一致 | 设备侧若发超限帧会被反复断开 | 已登记偏差 `DD-5`；设备侧应保证单帧 < 1 MiB |
 | `R4` | `admin-api` 无法触发隧道侧吊销（`GA-06b`） | 紧急吊销只能库侧生效，设备仍信任旧密钥 | 通道形态已定（ADR-0021），`GA-06b` 是纯接线工作；期间运维以断开设备连接 + `Server.ProvisionKeys` 重新下发止损（当前需进程内调用） |
-| `R5` | 数据面延后导致"连得上但控不了"持续存在 | 业务价值未兑现 | 控制面与数据面均已完成；多副本亲和已定方案（ADR-0023），扩容前必须完成 `GA-12` |
+| `R5` | 数据面延后导致"连得上但控不了"持续存在 | 业务价值未兑现 | 控制面与数据面均已完成；多副本亲和代码已落地（`GA-12`），扩容前只需完成 `GA-13` 的真实集群演练 |
 
 ---
 
@@ -279,3 +295,4 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | 2026-12-01 | v1.4 | `GA-10` 关闭：台账独立表 + 写穿 + 只读接口 + 本副本分布指标；明确「不回滚内存、不阻断登录」 | 迁移 `000046`、`api/openapi/paths/admin/robotgateway.yaml` |
 | 2026-12-01 | v1.5 | `GA-11` 未决 1 关闭：ADR-0023 定多副本会话亲和（外置注册表 + Pod 直连），拆出 `GA-12`/`GA-13`；chart 补内部接口 env 注入 | [ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md) |
 | 2026-12-01 | v1.6 | `GA-12`/`GA-13` 展开为 `T1`～`T13`；补 5 条动手前裁决（`/route` 与 `/session` 分视图、`generation` 改随机 token、headless 显式注入、写常开读受开关、Pod 身份取 downward API） | [GA-12/GA-13 任务清单](./ga12-ga13-task-list.md) |
+| 2026-12-01 | v1.7 | `GA-12` 关闭；`GA-13` 代码与离线验证关闭、真实集群演练挂账。实现级修正 4 处：续期须携带连接令牌（否则旧连接续活新记录）、客户端回退条件改为「未发送」可判定、admin 缺 headless 由降级改为 fail-closed、删除未使用的缓存字段；并修正「helm template 能渲染出 Pod 与 DNS」这一错误验收口径 | 本文件 §4 `GA-12`/`GA-13`、任务清单 |
