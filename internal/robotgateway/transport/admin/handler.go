@@ -292,8 +292,19 @@ func (h *Handler) StageKeys(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
+	// 状态从库里的真实值回读，不硬编码 provisioning：首版密钥预置即激活，
+	// 若响应仍写 provisioning，调用方会以为「还需激活」而重复预置或手工改库。
+	status := domain.KeySetProvisioning
+	if versions, vErr := h.keys.Versions(r.Context(), set.RobotID); vErr == nil {
+		for _, version := range versions {
+			if version.Version == set.Version {
+				status = version.Status
+				break
+			}
+		}
+	}
 	apiresp.JSON(w, http.StatusCreated, 0, "ok", keySetVersionResponse{
-		RobotID: set.RobotID, Version: set.Version, Status: string(domain.KeySetProvisioning), CreatedAt: set.UpdatedAt.UTC(),
+		RobotID: set.RobotID, Version: set.Version, Status: string(status), CreatedAt: set.UpdatedAt.UTC(),
 	}, traceID)
 }
 

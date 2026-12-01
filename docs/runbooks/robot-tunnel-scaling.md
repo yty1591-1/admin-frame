@@ -118,15 +118,15 @@ curl -s -H 'X-Service-Identity: admin-api' \
 
 ## 已知缺陷（冒烟时实测，尚未修复）
 
-1. **首次预置的密钥集永远无法下发**。`StageKeys` 只写 `provisioning`，而
-   `FrameForAuthenticatedSession` 只取 `active`；把 provisioning 转成 active 的
-   唯一入口是收到设备 `auth.keys` 回执后的 `MarkProvisioned`。设备要先收到密钥
-   才能回执，于是形成死锁：真机首次接入会卡在 `tunnel_login_ack` 之后被断开，
-   日志无记录（该分支静默 return）。
-   当前绕过方式：直接 `UPDATE robot_gateway_keyset SET status='active'`。
-   根治需要在管理面提供「激活密钥版本」入口，或让首版预置直接生效——
-   现有单测 `TestKeySetRepositoryActivationAndRotation` 明确断言预置后不可下发，
-   说明这是有意设计，缺的是显式激活入口而不是改 Put 语义。
+1. **首次预置的密钥集无法下发**（已修复）。原状：`StageKeys` 只写
+   `provisioning`，而 `FrameForAuthenticatedSession` 只取 `active`；转正的唯一
+   入口是收到设备 `auth.keys` 回执后的 `MarkProvisioned`，设备又要先收到密钥才
+   能回执 —— 真机首次接入会卡在 `tunnel_login_ack` 之后被静默断开（该分支无日志）。
+   修法：管理面预置时若该设备没有任何 `active` 版本（含全量吊销后重建信任根），
+   预置后立即激活；轮换版本仍保持 `provisioning` 等设备回执。响应里的状态改为
+   从库回读，不再硬编码 `provisioning`——否则调用方会以为还要手工激活。
+   没有改仓储 `Put` 的语义：`TestKeySetRepositoryActivationAndRotation` 断言的是
+   仓储层「预置不等于激活」，那层语义保留，只在管理面用例里区分首版与轮换。
 
 2. **隧道在 prod 下曾被 `auth.jwt.secret` 非空约束拦在启动期**。隧道既不签发
    也不校验 JWT，而该密钥按设计只能来自密钥子域、不进快照。现在注入一次性随机
