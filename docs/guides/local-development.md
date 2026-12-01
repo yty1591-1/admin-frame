@@ -2,7 +2,7 @@
 
 > **定位**：L2 开发手册（如何在本机用 Docker Compose 拉起依赖与五进程）。  
 > **关联**：[CONFIG_STANDARDS.md](../standards/config-standards.md)、[ADR-0016](../adr/0016-config-service-pull-model.md)、[runbooks/config-center.md](../runbooks/config-center.md)、[migration-guide.md](./migration-guide.md)。  
-> **最后更新**：2026-11-30（宿主启动脚本迁入 `deploy/compose` 容器编排）
+> **最后更新**：2026-12-01（接入 robot-tunnel：本地证书脚本、`--profile tunnel`、安装期播种隧道开关）
 
 ## 1. 进程与端口
 
@@ -13,6 +13,7 @@
 | `biz-api` | `:8082` | B 端 |
 | `c-api` | `:8083` | C 端 |
 | `worker` | `:8090` | Outbox / 通知 / 审计等；暴露 `/healthz` `/readyz` `/metrics` |
+| `robot-tunnel` | `:9443` / `:8091` | 设备 mTLS 接入（9443）与探针 + 内部 API（8091）；**默认不启动**，需 `--profile tunnel` |
 
 业务进程经 config-api 拉取配置；JWT 等业务密钥经 `secretclient` resolve。基础设施仅 `ADMIN_FRAME_DB_*`。
 
@@ -44,6 +45,9 @@ make local-restart  # 强制重建应用容器
 make local-stop     # 只停应用进程，保留 MySQL/Redis
 make local-status
 make local-install  # 单独重跑安装向导（ready 时为空操作）
+
+# 设备接入面（可选）：先生成本地自签证书，再按 profile 拉起隧道
+make local-tunnel   # = local-certs + --profile tunnel 启动 robot-tunnel
 ```
 
 等价 Compose：
@@ -56,13 +60,30 @@ docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env u
 
 - 顺序：`migrate` → `config-api` → `install-runner`（begin/apply/complete）→ `worker` / 三端 API
 - 每个进程注入独立 `CONFIG_SERVICE_IDENTITY` 与唯一 `ADMIN_FRAME_ID_NODE_ID`
-- 安装向导 overrides：`db.driver=mysql`、`redis.addr=redis:6379`、`auth.mode=jwt`、`storage.driver=memory`
+- 安装向导 overrides：`db.driver=mysql`、`redis.addr=redis:6379`、`auth.mode=jwt`、`storage.driver=memory`、`robotgateway.tunnel.enabled=true`
+  - 最后一项是隧道进程的硬门禁（未开直接退出启动）。放在安装期播种，是为了不必为了本地联调先走一遍「配置项改动 → 发布版本」的管理面流程
+  - 该键对其它四进程无副作用；不起 `--profile tunnel` 时完全不会用到
 - 手工导入模板：[`deploy/compose/install/`](../../deploy/compose/install/)（`dev.yaml` 对齐本栈；勿放入 `configs/`）
 - 日志：`docker compose -f deploy/compose/local.yml logs -f admin-api`
+- 隧道证书：`deploy/compose/scripts/gen-dev-tunnel-certs.sh` 生成到 `var/local-tunnel/`（已 gitignore），含 CA、服务端证书、一张**模拟设备**证书（`client-device.*`）与机器人令牌签名私钥（`signing-private-key.pem`）。脚本幂等，`FORCE_REGEN=1` 才重签
+- 隧道与 prod 演练栈的区别：本地 config-api 走明文 HTTP，隧道不需要 `CONFIG_API_CLIENT_CERT`；设备 CA 与平台 CA 也是分开的两套
+- 签名私钥为什么本地也要准备：`robotgateway.signing.private_key` 的 `secret_rule` 是 `AutoGenerate=false`，`EnsureAutoSecrets` 又只在 prod-like 环境强制播种——dev 下它永远不存在，biz-api 会跳过 `/biz/v1/robots/token` 并在 `/readyz` 报 degraded。向导把它以明文写进密钥子域（与其它 overrides 同一事务）
+- **`iam.mode` 由进程补齐**：admin/biz 在 dev 也会被设为 `enforce`（`ApplyChannelProcessDefaults`）。原因见下条，缺了会让本地全站 403
 
 ### 2.3 破坏性重置密钥表
 
 日常勿清空密钥。若需换 KEK / 重播种子，停掉应用后对 MySQL 手工 `TRUNCATE config_secret*`，再 `make local-restart`。prod 演练见 [prod-rehearsal.md](./prod-rehearsal.md) 的 `reset-config-secrets.sh`。
+
+### 2.4 两个容易误判的现象
+
+**登录成功但所有业务接口 403。** JWT 按设计不携带 `roles` / `permissions`（权限只认 IAM 快照），
+而 `iam.mode=off` 时走静态守卫、按 JWT 里的 roles 判定——那份 roles 恒为空，于是需要权限点的
+接口全部拒绝，只有绕开权限中间件的接口（如 `/admin/v1/iam/me/permissions`）看着正常。
+admin/biz 进程现在会在 dev 也补 `iam.mode=enforce`；若你手工把它改成 `off` 就会重现这个现象。
+
+**`biz-api` 的 `/readyz` 报 `robotgateway_signing_key` 失败。** 说明签名私钥没进密钥子域，
+`/biz/v1/robots/token` 因此未注册。先确认 `make local-certs` 已生成 `var/local-tunnel/signing-private-key.pem`，
+再 `make local-install` 重跑向导（已 ready 时不会重新 apply，需要清库或走 repair）。
 
 ## 3. 手动逐步启动（排障）
 

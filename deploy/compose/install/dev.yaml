@@ -44,6 +44,13 @@ identity:
   mfa:
     admin_required: false
 
+# 与 install-wizard.sh 的 apply 覆盖保持一致：隧道进程以该键为硬门禁，
+# 未开直接退出启动。本地要联调设备接入时再 `--profile tunnel` 拉起进程，
+# 这个键本身对其它四进程无副作用。
+robotgateway:
+  tunnel:
+    enabled: true
+
 notification:
   channels:
     email:
