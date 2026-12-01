@@ -102,7 +102,7 @@ make prod-start                                  # 依赖 + 五进程
 # 设备侧需要一个在 robot_gateway_device 里注册过、且证书指纹匹配的设备：
 #   POST /admin/v1/robots/devices
 #   POST /admin/v1/robots/devices/{id}/keys   （预置 JWKS）
-# 预置后密钥集是 provisioning，而下发只取 active —— 见下方已知缺陷 1。
+# 首版预置即 active（下发只取 active）；轮换版本才是 provisioning，等设备回执。
 
 docker compose -f deploy/compose/prod-rehearsal.yml up -d --build robot-tunnel
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8091/readyz      # 204
@@ -127,6 +127,13 @@ curl -s -H 'X-Service-Identity: admin-api' \
    从库回读，不再硬编码 `provisioning`——否则调用方会以为还要手工激活。
    没有改仓储 `Put` 的语义：`TestKeySetRepositoryActivationAndRotation` 断言的是
    仓储层「预置不等于激活」，那层语义保留，只在管理面用例里区分首版与轮换。
+
+   随访修复（本地冒烟时发现）：首版已是 `active` 后设备回执仍会触发
+   `ActivateAfterProvision`，而 MySQL 的 `RowsAffected` 返回的是「实际改变的行数」
+   ——把 active 再改成 active 不产生变更、返回 0，被当成「版本不存在」，于是每次
+   回执都记一条 `tunnel key activation failed` ERROR。改为在 `RowsAffected=0` 时
+   回查一次状态：仍是 `active` 就算成功，只有查不到或状态为 `revoked`/`retired`
+   才报 not found（后者不允许靠回执把作废密钥复活）。
 
 2. **隧道在 prod 下曾被 `auth.jwt.secret` 非空约束拦在启动期**。隧道既不签发
    也不校验 JWT，而该密钥按设计只能来自密钥子域、不进快照。现在注入一次性随机

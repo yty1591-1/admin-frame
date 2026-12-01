@@ -19,19 +19,28 @@ type fakeConn struct{ state *fakeState }
 type fakeState struct {
 	mu        sync.Mutex
 	queryRows *fakeRows
-	queryErr  error
-	execErr   error
-	query     string
-	exec      string
+	// queryRowsList 按调用顺序逐次弹出，供「同一事务里先 UPDATE 再 SELECT」的路径使用。
+	queryRowsList []*fakeRows
+	queryErr      error
+	execErr       error
+	// rowsAffected 为 nil 时按 1 处理（既有用例的默认期望）。
+	rowsAffected *int64
+	query        string
+	exec         string
 }
 
 func (c fakeConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("prepare unsupported") }
 func (c fakeConn) Close() error                        { return nil }
-func (c fakeConn) Begin() (driver.Tx, error)           { return nil, errors.New("transactions unsupported") }
+func (c fakeConn) Begin() (driver.Tx, error)           { return fakeTx{}, nil }
 func (c fakeConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()
 	c.state.query = query
+	if len(c.state.queryRowsList) > 0 {
+		rows := c.state.queryRowsList[0]
+		c.state.queryRowsList = c.state.queryRowsList[1:]
+		return rows, c.state.queryErr
+	}
 	return c.state.queryRows, c.state.queryErr
 }
 func (c fakeConn) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
@@ -41,8 +50,14 @@ func (c fakeConn) ExecContext(_ context.Context, query string, _ []driver.NamedV
 	if c.state.execErr != nil {
 		return nil, c.state.execErr
 	}
-	return fakeResult{}, nil
+	return fakeResult{owner: c.state}, nil
 }
+
+// fakeTx 是空事务：这些用例只校验 SQL 与分支，不验证真实提交语义。
+type fakeTx struct{}
+
+func (fakeTx) Commit() error   { return nil }
+func (fakeTx) Rollback() error { return nil }
 
 type fakeRows struct {
 	columns []string
@@ -61,10 +76,17 @@ func (r *fakeRows) Next(dest []driver.Value) error {
 	return nil
 }
 
-type fakeResult struct{}
+type fakeResult struct{ owner *fakeState }
 
 func (fakeResult) LastInsertId() (int64, error) { return 0, nil }
-func (fakeResult) RowsAffected() (int64, error) { return 1, nil }
+
+// RowsAffected 默认 1；需要模拟「幂等更新无变更」时由用例显式设 0。
+func (r fakeResult) RowsAffected() (int64, error) {
+	if r.owner != nil && r.owner.rowsAffected != nil {
+		return *r.owner.rowsAffected, nil
+	}
+	return 1, nil
+}
 
 var driverOnce sync.Once
 
