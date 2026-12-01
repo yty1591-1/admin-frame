@@ -147,6 +147,32 @@ export function missingFields(
   });
 }
 
+/** 把导入结果合并进草稿（不覆盖用户已填非空值）。 */
+export function mergeImportValues(
+  draft: InstallDraft,
+  values: Record<string, Record<string, string>>,
+): number {
+  let merged = 0;
+  for (const [namespace, group] of Object.entries(values)) {
+    draft[namespace] ??= {};
+    const target = draft[namespace];
+    if (!target) {
+      continue;
+    }
+    for (const [key, value] of Object.entries(group)) {
+      if (!hasValue(value)) {
+        continue;
+      }
+      if (hasValue(target[key])) {
+        continue;
+      }
+      target[key] = value.trim();
+      merged += 1;
+    }
+  }
+  return merged;
+}
+
 /** 草稿 → apply 的 `values`（按 namespace 分组，去掉空输入与首尾空格）。 */
 export function collectValues(
   fields: SchemaField[],

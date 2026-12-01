@@ -4,6 +4,7 @@ import type { FieldSection, InstallDraft } from './schema';
 
 import type {
   ApplyResult,
+  ImportIssue,
   InstallGap,
   InstallMode,
   InstallSchema,
@@ -14,7 +15,7 @@ import type {
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { Alert, Button, Input, Tag } from 'ant-design-vue';
+import { Alert, Button, Input, Tag, Upload } from 'ant-design-vue';
 
 import {
   applyInstall,
@@ -22,6 +23,7 @@ import {
   completeInstall,
   fetchInstallSchema,
   fetchInstallStatus,
+  importInstallConfig,
 } from '#/api/configcenter/install';
 import { $t } from '#/locales';
 
@@ -36,6 +38,7 @@ import {
   declaredKeyRefs,
   filledCount,
   filledEntries,
+  mergeImportValues,
   missingFields,
   secretFields,
   writableSecretFields,
@@ -74,6 +77,8 @@ const declaredText = ref('');
 const busy = ref(false);
 const message = ref('');
 const errorMessage = ref('');
+const importRejected = ref<ImportIssue[]>([]);
+const importFileName = ref('');
 /** 移动端运行上下文折叠面板。 */
 const metaOpen = ref(false);
 
@@ -346,6 +351,49 @@ async function loadSchema() {
   }
 }
 
+async function onImportFile(file: File) {
+  if (!token.value) {
+    errorMessage.value = $t('install.msgNeedToken');
+    return false;
+  }
+  busy.value = true;
+  errorMessage.value = '';
+  message.value = '';
+  importRejected.value = [];
+  try {
+    const content = await file.text();
+    const imported = await importInstallConfig(token.value, {
+      content,
+      owner: owner.value || undefined,
+    });
+    importFileName.value = file.name;
+    importRejected.value = imported.rejected;
+    if (!schema.value) {
+      schema.value = await fetchInstallSchema(token.value);
+    }
+    const merged = mergeImportValues(draft, imported.values);
+    if (imported.rejected_count > 0) {
+      errorMessage.value = $t('install.msgImportRejected', {
+        count: imported.rejected_count,
+      });
+    }
+    message.value = $t('install.msgImportLoaded', {
+      accepted: imported.accepted_count,
+      file: file.name,
+      merged,
+      rejected: imported.rejected_count,
+    });
+    if (imported.accepted_count > 0 && step.value === 0) {
+      step.value = 1;
+    }
+  } catch (error) {
+    errorMessage.value = describe(error);
+  } finally {
+    busy.value = false;
+  }
+  return false;
+}
+
 async function runInstall() {
   if (missingRequired.value.length > 0) {
     errorMessage.value = $t('install.msgMissingRequired', {
@@ -562,6 +610,56 @@ onMounted(refreshStatus);
                 {{ $t('install.declaredHelp') }}
               </span>
             </label>
+
+            <div v-if="!isRepair" class="space-y-1.5 text-sm">
+              <span class="text-foreground font-medium">
+                {{ $t('install.importLabel') }}
+              </span>
+              <Upload
+                :before-upload="onImportFile"
+                :disabled="busy || !token"
+                :max-count="1"
+                accept=".yaml,.yml,.json,text/yaml,application/json"
+                :show-upload-list="false"
+              >
+                <Button :disabled="busy || !token">
+                  {{ $t('install.btnImportFile') }}
+                </Button>
+              </Upload>
+              <p class="text-muted-foreground text-xs leading-relaxed">
+                {{ $t('install.importHelp') }}
+                <span v-if="importFileName">
+                  · {{ $t('install.importFile', { name: importFileName }) }}
+                </span>
+              </p>
+              <Alert
+                v-if="importRejected.length > 0"
+                type="error"
+                show-icon
+                :message="
+                  $t('install.alertImportRejected', {
+                    count: importRejected.length,
+                  })
+                "
+              >
+                <template #description>
+                  <ul class="list-disc pl-4">
+                    <li
+                      v-for="item in importRejected.slice(0, 8)"
+                      :key="`${item.path}:${item.reason}`"
+                    >
+                      <code>{{ item.key || item.path }}</code>
+                      <span class="text-muted-foreground">
+                        （{{ item.reason }}）{{ item.message }}
+                      </span>
+                    </li>
+                    <li v-if="importRejected.length > 8">
+                      …共 {{ importRejected.length }} 项
+                    </li>
+                  </ul>
+                </template>
+              </Alert>
+            </div>
           </section>
 
           <!-- 第 2 步：平台 -->
