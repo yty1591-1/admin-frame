@@ -218,7 +218,7 @@ jobs:
           REG_PASS: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ steps.reg.outputs.username }}
@@ -585,7 +585,7 @@ jobs:
           REG_PASS: ${{ secrets.IMAGE_REGISTRY_PASSWORD }}
 
       - name: Log in to registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ steps.reg.outputs.username }}
