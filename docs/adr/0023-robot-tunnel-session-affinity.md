@@ -192,3 +192,11 @@
 |---|---|
 | `GA-12` 会话注册表与亲和路由 | 迁移 `000047`、领域与仓储、登录写入 / 心跳续期 / 断开删除、客户端两跳与回退、四类指标、开关 `ROBOT_TUNNEL_AFFINITY`、单测与 e2e |
 | `GA-13` 多副本部署与演练 | chart `replicas>1` 与 headless 校验、NetworkPolicy 复核、缩容/滚动演练脚本、扩容后不均衡的运维说明 |
+
+逐条任务（`T1`～`T13`）、动手前裁决与验收矩阵见[GA-12/GA-13 任务清单](../plans/robotgateway/ga12-ga13-task-list.md)。其中 5 条裁决对本文的表述做了实现级修正：
+
+1. **路由视图与排障视图分离**：新增 `GET /internal/v1/robots/{id}/route` 承担本文 §5 的注册表语义（未命中 `40900`、仓储故障 `50300`）；`GET .../session` 保持「本副本视图 + `40400`」，只增 `pod` / `routable` 字段。两者混用会让单副本排障时「本机没有」被读成「设备离线」。
+2. **`generation` 改为随机 63 位 token**：删除条件只需相等比较，自增序号需要在 `ON DUPLICATE KEY UPDATE` 后回读，且跨副本自增会撞号。语义由「连接代数」修正为「连接令牌」。
+3. **headless 地址显式注入**：`ROBOT_TUNNEL_HEADLESS_HOST` / `ROBOT_TUNNEL_INTERNAL_PORT`，不靠替换 Service 名推导。
+4. **写路径常开、读路径受开关控制**：落实本文「迁移与回滚」第 1 条，避免扩容瞬间注册表为空。
+5. **Pod 身份取 downward API**（`POD_NAME` / `POD_IP`）；`affinity=on` 时缺失即启动失败，避免写出一批不可路由记录。

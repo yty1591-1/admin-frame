@@ -185,7 +185,7 @@
 
 ### GA-12 会话注册表与亲和路由
 
-- **依据**：[ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md)。
+- **依据**：[ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md)；逐条任务、动手前裁决与验收矩阵见[GA-12/GA-13 任务清单](./ga12-ga13-task-list.md)。
 - **范围**：迁移 `000047` 建 `robot_gateway_tunnel_session`；领域与仓储（MySQL + 内存）；登录写入、心跳续期、断开删除（带 `generation` 防迟到删除）；`robottunnelclient` 两跳路由与 DNS→IP 回退；开关 `ROBOT_TUNNEL_AFFINITY`；四类指标。
 - **验收**：mock 设备登录后注册表有记录；断开后记录被删（或过期）；查询命中/未命中/过期三态分别映射 `hit`/`miss`/`stale`；注册表查询失败返回 `50300` 而不是 `40900`；Pod 不可达返回 `40900` 且文案含 `affinity_unreachable`；写失败仍完成登录并计数。
 - **回滚**：开关置 `off` 后客户端退回 Service 地址，表保留不读。
@@ -195,6 +195,7 @@
 - **范围**：chart 放开 `workloads.tunnel.replicas>1`（`autoscaling` 仍关闭，按连接数人工扩容）；复核 NetworkPolicy 对 headless 的放行；缩容与滚动更新演练脚本；扩容不均衡的运维说明。
 - **验收**：`helm template` 在 `replicas=2` 下渲染出两个 Pod 与 headless 记录；演练记录包含「缩容前会话数、断连后退避重连耗时、恢复后会话分布」。
 - **前置**：`GA-12` 全绿。**不做**：drain 工具与跨集群路由（ADR-0023 后续未决 3、4）。
+- **任务拆解**：见[GA-12/GA-13 任务清单](./ga12-ga13-task-list.md) `T10`～`T13`。
 
 ---
 
@@ -230,8 +231,8 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `GA-10` | 台账持久化与灰度矩阵 | 已完成 | 迁移 `000046` + 台账仓储（内存/MySQL）+ 写穿 + 3 个只读接口 + 分布指标；仓储 10 条、管理面 7 条、e2e 1 条用例 |
 | `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 已完成 | 隧道侧 `transport/internalapi`（18 条单测）+ `cmd/internal/robottunnelclient`（6 条）+ 管理面下发 4 条；契约 `api/openapi/internal-robotgateway.yaml`；`DELETE .../keys` 响应新增 `tunnel_dispatch`（sent/offline/unconfigured/failed）并写入审计 |
 | `GA-11` | 隧道控制通道 ADR | 已完成（未决 1 已转 `GA-12`） | ADR-0021（内部 HTTP 通道）+ ADR-0022（遥测快照）+ ADR-0023（多副本会话亲和）；`GA-06b` / `GA-09` 前置解除 |
-| `GA-12` | 会话注册表与亲和路由 | 待启动 | 依据 ADR-0023；当前 `replicas=1`，未触发扩容 |
-| `GA-13` | 多副本部署与演练 | 待启动 | 依赖 `GA-12` |
+| `GA-12` | 会话注册表与亲和路由 | 待启动 | 依据 ADR-0023；已拆 `T1`～`T9`（见任务清单）；当前 `replicas=1`，未触发扩容 |
+| `GA-13` | 多副本部署与演练 | 待启动 | 依赖 `GA-12`；已拆 `T10`～`T13`（见任务清单） |
 
 ### 契约用例覆盖表（`GA-07` 回填）
 
@@ -277,3 +278,4 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | 2026-12-01 | v1.3 | `GA-09` 关闭：四类业务帧 + 遥测快照落地；错误码复用既有标准码（ADR-0021 §5.1）；契约扩到 7 path / 8 operation | ADR-0021（含 5.1）、ADR-0022、`internal/robotgateway/transport/tunnel/business.go` |
 | 2026-12-01 | v1.4 | `GA-10` 关闭：台账独立表 + 写穿 + 只读接口 + 本副本分布指标；明确「不回滚内存、不阻断登录」 | 迁移 `000046`、`api/openapi/paths/admin/robotgateway.yaml` |
 | 2026-12-01 | v1.5 | `GA-11` 未决 1 关闭：ADR-0023 定多副本会话亲和（外置注册表 + Pod 直连），拆出 `GA-12`/`GA-13`；chart 补内部接口 env 注入 | [ADR-0023](../../adr/0023-robot-tunnel-session-affinity.md) |
+| 2026-12-01 | v1.6 | `GA-12`/`GA-13` 展开为 `T1`～`T13`；补 5 条动手前裁决（`/route` 与 `/session` 分视图、`generation` 改随机 token、headless 显式注入、写常开读受开关、Pod 身份取 downward API） | [GA-12/GA-13 任务清单](./ga12-ga13-task-list.md) |

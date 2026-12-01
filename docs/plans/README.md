@@ -24,4 +24,5 @@
 ## 机器人网关
 
 - [ROS 网关接入文档包](./ros-gateway/README.md)是 `ros-gateway` 0.1.0 面向平台后端的上游契约快照（隧道协议、接入要求、能力清单、Registry OpenAPI），只读参考，不在本仓库回写状态；本仓库侧的落地任务见[剩余工作规划](./remaining-work-plan.md) `RW-10`～`RW-17`。
-- [机器人网关契约对齐开发规划](./robotgateway/contract-alignment-plan.md)把 `RW-10`～`RW-17` 落成按序执行的 `GA-01`～`GA-10`，含 `RW-10` 裁决、双版本兼容策略与控制面/数据面分期。
+- [机器人网关契约对齐开发规划](./robotgateway/contract-alignment-plan.md)把 `RW-10`～`RW-17` 落成按序执行的 `GA-01`～`GA-13`，含 `RW-10` 裁决、双版本兼容策略与控制面/数据面分期。
+- [GA-12/GA-13 任务清单](./robotgateway/ga12-ga13-task-list.md)把隧道多副本会话亲和（ADR-0023）展开为 `T1`～`T13`，含动手前 5 条裁决、注册表数据契约与验收矩阵。
