@@ -224,3 +224,64 @@ func TestMarkDegradedAllowsRepairFromFailed(t *testing.T) {
 		t.Fatalf("state=%+v", begun)
 	}
 }
+
+// TestRestoreReadyPromotesDegradedInstall 覆盖「降级可逆」：探测恢复后
+// failed 必须能回到 ready，否则一次 Vault 未解封的启动竞态会让整栈永久
+// 停在「未安装」（admin-api setup-only、其余进程按默认值报缺键）。
+func TestRestoreReadyPromotesDegradedInstall(t *testing.T) {
+	install, _, _ := newRepairServices(t)
+	ctx := context.Background()
+	readyInstall(t, install, map[string]string{"http.base_url": "https://example.com"})
+
+	degraded, err := install.MarkDegraded(ctx, "prod",
+		"infra probe failed: platform/redis.addr:connectivity_failed")
+	if err != nil {
+		t.Fatalf("MarkDegraded: %v", err)
+	}
+	if degraded.Status != domain.InstallFailed {
+		t.Fatalf("status=%s want failed", degraded.Status)
+	}
+
+	restored, err := install.RestoreReady(ctx, "prod")
+	if err != nil {
+		t.Fatalf("RestoreReady: %v", err)
+	}
+	if restored.Status != domain.InstallReady {
+		t.Fatalf("status=%s want ready（降级必须可逆）", restored.Status)
+	}
+	if restored.LastError != "" || restored.Owner != "" || restored.CompletedAt == nil {
+		t.Fatalf("restored state not cleaned: %+v", restored)
+	}
+	// 幂等：已 ready 的再调一次不改变状态。
+	again, err := install.RestoreReady(ctx, "prod")
+	if err != nil {
+		t.Fatalf("RestoreReady again: %v", err)
+	}
+	if again.Status != domain.InstallReady || again.Version != restored.Version {
+		t.Fatalf("restore must be idempotent: %+v", again)
+	}
+}
+
+// TestRestoreReadyKeepsFailedWhenGapsRemain：真失败（配置仍缺键）不得被拉回 ready。
+func TestRestoreReadyKeepsFailedWhenGapsRemain(t *testing.T) {
+	install, _, registry := newRepairServices(t)
+	ctx := context.Background()
+	readyInstall(t, install, map[string]string{"http.base_url": "https://example.com"})
+
+	if _, err := install.MarkDegraded(ctx, "prod", "infra probe failed"); err != nil {
+		t.Fatalf("MarkDegraded: %v", err)
+	}
+	// 新增必填键但未播种 → 仍有阻塞键。
+	registry.MustRegister(domain.KeySpec{
+		Namespace: "platform", Key: "http.metrics_url", ValueType: domain.ValueTypeString,
+		Required: true, Description: "metrics", Owner: "team-platform",
+	})
+
+	restored, err := install.RestoreReady(ctx, "prod")
+	if err != nil {
+		t.Fatalf("RestoreReady: %v", err)
+	}
+	if restored.Status != domain.InstallFailed {
+		t.Fatalf("status=%s want failed（仍有阻塞键时不得自愈）", restored.Status)
+	}
+}

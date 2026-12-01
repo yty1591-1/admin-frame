@@ -403,6 +403,11 @@ type RequiredGap struct {
 	Key       string `json:"key"`
 	// Reason 取 no_active_release（该域尚无生效发布）或 missing_in_snapshot。
 	Reason string `json:"reason"`
+	// Detail 是探测失败的可读原因（已脱敏、已截断）；缺键类 gap 为空。
+	//
+	// 没有它时，WRONGPASS / NOAUTH 也会显示成「platform/redis.addr 未满足」，
+	// 运维只能反复改地址（ADR-0018 安装期连通性探测）。
+	Detail string `json:"detail,omitempty"`
 }
 
 // KeyRef 返回 namespace/key 形式，用作 repair 白名单元素与前端展示。

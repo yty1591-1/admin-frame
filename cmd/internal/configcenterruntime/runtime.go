@@ -323,17 +323,29 @@ func NewSecretResolve(deps *platform.Deps, opts Options) (*Runtime, error) {
 	return NewConfigAPI(deps, opts)
 }
 
+// 启动期探测的重试参数。
+//
+// config-api 与 Vault 由编排并发拉起时，Vault 常常晚几秒才解封：此时密钥解不开，
+// redis/S3 探测会假失败。单次探测就降级会把「还没就绪」写成「配置坏了」。
+const (
+	probeDegradeAttempts = 3
+	probeDegradeInterval = 5 * time.Second
+	probeRoundTimeout    = 20 * time.Second
+)
+
 // probeAndDegrade 在 ready 环境启动时探测基础设施；失败则降级为 failed，
 // 仍继续挂装 install API（不退出进程）。
+//
+// 探测通过时反向自愈：把历史上被降级的 failed 拉回 ready（见 RestoreReady）。
 func probeAndDegrade(deps *platform.Deps, install *app.InstallService,
 	bootstrap *app.BootstrapService, secrets *app.SecretService) error {
 	if install == nil || bootstrap == nil || deps == nil || deps.Config == nil {
 		return nil
 	}
 	env := deps.Config.Env
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	values, err := bootstrap.MergedActiveValues(ctx, env)
+	loadCtx, loadCancel := context.WithTimeout(context.Background(), probeRoundTimeout)
+	values, err := bootstrap.MergedActiveValues(loadCtx, env)
+	loadCancel()
 	if err != nil {
 		return fmt.Errorf("configcenter infra probe load values: %w", err)
 	}
@@ -341,11 +353,28 @@ func probeAndDegrade(deps *platform.Deps, install *app.InstallService,
 	if deps.Database != nil {
 		dbHandle = deps.Database
 	}
-	results := app.RunInfraProbes(ctx, app.ProbeInput{
-		Env: env, Values: values, Secrets: secrets, DB: dbHandle,
-		ReportDeployEnvGaps: true,
-	})
+	var results []app.ProbeResult
+	for attempt := 1; attempt <= probeDegradeAttempts; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), probeRoundTimeout)
+		results = app.RunInfraProbes(ctx, app.ProbeInput{
+			Env: env, Values: values, Secrets: secrets, DB: dbHandle,
+			ReportDeployEnvGaps: true,
+		})
+		cancel()
+		if len(results) == 0 || attempt == probeDegradeAttempts {
+			break
+		}
+		if deps.Logger != nil {
+			deps.Logger.Warn("configcenter infra probe failed; retrying",
+				"env", env, "attempt", attempt, "of", probeDegradeAttempts,
+				"failures", len(results))
+		}
+		time.Sleep(probeDegradeInterval)
+	}
 	if len(results) == 0 {
+		if _, rerr := install.RestoreReady(context.Background(), env); rerr != nil {
+			return fmt.Errorf("configcenter restore ready: %w", rerr)
+		}
 		return nil
 	}
 	parts := make([]string, 0, len(results))
@@ -353,7 +382,7 @@ func probeAndDegrade(deps *platform.Deps, install *app.InstallService,
 		parts = append(parts, r.Ref+":"+r.Reason)
 	}
 	detail := "infra probe failed: " + strings.Join(parts, "; ")
-	if _, derr := install.MarkDegraded(ctx, env, detail); derr != nil {
+	if _, derr := install.MarkDegraded(context.Background(), env, detail); derr != nil {
 		return fmt.Errorf("configcenter mark degraded: %w", derr)
 	}
 	if deps.Logger != nil {

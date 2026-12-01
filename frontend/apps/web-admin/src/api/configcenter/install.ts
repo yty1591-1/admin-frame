@@ -21,6 +21,11 @@ export type InstallStatus =
 
 /** 未满足的阻塞键（服务端与进程同源判定）。 */
 export type InstallGap = {
+  /**
+   * 探测失败的可读原因（已脱敏、截断）；缺键类 gap 不带。
+   * 例：`WRONGPASS invalid username-password pair or user is disabled`。
+   */
+  detail?: string;
   key: string;
   namespace: string;
   reason?: string;

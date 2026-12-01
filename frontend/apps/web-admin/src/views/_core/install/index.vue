@@ -506,6 +506,9 @@ onMounted(refreshStatus);
                   <span v-if="gap.reason" class="text-muted-foreground">
                     （{{ gapReasonLabel(gap.reason) }}）
                   </span>
+                  <span v-if="gap.detail" class="text-muted-foreground">
+                    ：{{ gap.detail }}
+                  </span>
                 </li>
                 <li v-if="otherGaps.length > 8">
                   …共 {{ otherGaps.length }} 项
@@ -692,6 +695,27 @@ onMounted(refreshStatus);
                 })
               }}
             </p>
+            <ul
+              v-if="remainingGaps.length > 0"
+              class="text-muted-foreground list-disc space-y-0.5 pl-5 text-xs"
+            >
+              <li
+                v-for="gap in remainingGaps"
+                :key="`${gap.namespace}/${gap.key}`"
+              >
+                <code class="text-foreground">{{ gap.namespace }}/{{ gap.key }}</code>
+                <span v-if="gap.reason">（{{ gapReasonLabel(gap.reason) }}）</span>
+                <span v-if="gap.detail">：{{ gap.detail }}</span>
+                <span
+                  v-if="
+                    gap.reason === 'connectivity_failed' &&
+                    gap.key.endsWith('.addr')
+                  "
+                >
+                  · 鉴权失败时请同时核对配套的 <code>password</code> 密钥
+                </span>
+              </li>
+            </ul>
 
             <Alert
               v-if="canSubmit && remainingGaps.length === 0"

@@ -86,3 +86,25 @@ func TestRunInfraProbesRedisRequiredMissingAddr(t *testing.T) {
 		t.Fatalf("want missing redis.addr, got %#v", results)
 	}
 }
+
+// TestProbeResultsToGapsCarriesDetail 保证探测失败原因能透到安装态响应：
+// 没有 detail 时，WRONGPASS 也会显示成「platform/redis.addr 未满足」，运维会
+// 反复改地址而不是改配套口令（ADR-0018 安装期探测）。
+func TestProbeResultsToGapsCarriesDetail(t *testing.T) {
+	t.Parallel()
+	gaps := app.ProbeResultsToGaps([]app.ProbeResult{{
+		Ref:    spec.NamespacePlatform + "/redis.addr",
+		Reason: spec.GapReasonConnectivityFailed,
+		Detail: "WRONGPASS invalid username-password pair or user is disabled.",
+	}})
+	if len(gaps) != 1 {
+		t.Fatalf("want 1 gap, got %#v", gaps)
+	}
+	if gaps[0].Namespace != spec.NamespacePlatform || gaps[0].Key != "redis.addr" {
+		t.Fatalf("unexpected ref: %#v", gaps[0])
+	}
+	if gaps[0].Reason != spec.GapReasonConnectivityFailed ||
+		gaps[0].Detail != "WRONGPASS invalid username-password pair or user is disabled." {
+		t.Fatalf("detail not propagated: %#v", gaps[0])
+	}
+}
