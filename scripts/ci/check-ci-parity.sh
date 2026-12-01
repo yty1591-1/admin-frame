@@ -40,6 +40,10 @@ declare -A PARITY=(
   [frontend]="frontend-check"
   [deploy]="check-deploy check-alerts check-release"
   [image]="image-scan"
+  # trivy-db 是 image 的前置 job：预热多源漏洞库供 8 路矩阵复用。
+  # 本地等价物同为 image-scan（scripts/ci/check-image-scan.sh 用同一份
+  # TRIVY_DB_REPOSITORY 多源列表），故与 image 指向同一目标。
+  [trivy-db]="image-scan"
   [release]="build check-release check-sbom"
 )
 
