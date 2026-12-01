@@ -134,6 +134,7 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionConfigBootstrapCompleted: true,
 		audit.ActionConfigInstallBegin:       true,
 		audit.ActionConfigInstallApply:       true,
+		audit.ActionConfigInstallImport:      true,
 		audit.ActionConfigInstallComplete:    true,
 		audit.ActionConfigInstallFail:        true,
 		audit.ActionConfigReleasePublish:     true,

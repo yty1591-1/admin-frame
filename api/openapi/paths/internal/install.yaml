@@ -148,6 +148,55 @@ internal-v1-install-apply:
       "409":
         description: 未持有租约或已完成
 
+internal-v1-install-import:
+  post:
+    tags: [install]
+    summary: 导入配置文件并按环境校验
+    operationId: importInstallConfig
+    description: |
+      解析 YAML/JSON 配置文件（禁止 `include`、禁止访问宿主文件系统），展平为点分键后按
+      当前部署环境校验：
+      - 未声明键 / 永久排除键 / 端别互斥叠加键 → rejected；
+      - 普通键：`KeySpec.ValidateValue` + 环境硬约束（如 prod 禁止 `auth.mode=demo`、
+        `storage.driver=memory`）；
+      - 敏感键：`SecretRule.MatchPlaintext`（明文不回显，仅报告通过/拒绝）；
+      - 默认 dry-run（`apply=false`）返回结构化报告，HTTP 200；
+      - `apply=true` 时要求持有 installing 租约，全部通过后等价于一次 apply。
+    parameters:
+      - $ref: "#/components/parameters/SetupTokenHeader"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [content]
+            properties:
+              owner:
+                type: string
+                description: apply=true 时必填，须与 begin 租约持有者一致
+              content:
+                type: string
+                description: YAML 或 JSON 文本（≤256KiB）
+                maxLength: 262144
+              apply:
+                type: boolean
+                default: false
+                description: 为真时在校验通过后写入快照
+    responses:
+      "200":
+        description: 校验报告（含 rejected 时仍为 200，便于向导展示）
+        content:
+          application/json:
+            schema:
+              $ref: "../../schemas/internal/install.yaml#/InstallImportResponse"
+      "400":
+        description: 文档非法、apply 时仍有 rejected，或未持有租约
+      "401":
+        description: setup token 无效
+      "409":
+        description: apply 时安装态冲突
+
 internal-v1-install-complete:
   post:
     tags: [install]

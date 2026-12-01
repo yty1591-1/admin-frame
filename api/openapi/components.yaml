@@ -991,6 +991,32 @@ components:
             注意：`connectivity_failed` 的 gap key 是「被探测的连接参数」，
             鉴权失败时真正要改的往往是配套敏感键（如 `platform/redis.addr` 的
             `platform/redis.password`）。
+    InstallImportIssue:
+      type: object
+      description: 安装导入校验条目（通过 / 拒绝 / 警告）；消息不含敏感明文。
+      required: [path, reason, message]
+      properties:
+        path:
+          type: string
+          description: 文件中的原始展平路径
+        namespace:
+          type: string
+        key:
+          type: string
+        reason:
+          type: string
+          enum:
+            - accepted
+            - undeclared
+            - excluded
+            - forbidden_overlay
+            - sensitive_rule
+            - value_invalid
+            - env_constraint
+            - empty_value
+            - conditional_required
+        message:
+          type: string
   responses:
     BadRequest:
       description: 参数非法

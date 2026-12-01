@@ -84,7 +84,7 @@ done
 
 echo "==> CC-03: audit actions"
 for action in config.change config.bootstrap.completed config.install.begin \
-  config.install.apply config.install.complete config.install.fail \
+  config.install.apply config.install.import config.install.complete config.install.fail \
   config.release.publish config.release.rollback config.release.approve; do
   require_grep "internal/shared/audit/actions.go" "\"${action}\"" "审计动作 ${action}"
 done
@@ -218,6 +218,22 @@ require_grep "api/openapi/paths/internal/install.yaml" \
   "declared_keys" "internal 契约登记声明白名单"
 require_grep "api/openapi/paths/admin/install.yaml" \
   "declared_keys" "admin 契约登记声明白名单"
+require_grep "api/openapi/paths/internal/install.yaml" \
+  "internal-v1-install-import" "internal 契约登记安装导入"
+require_grep "api/openapi/paths/admin/install.yaml" \
+  "admin-v1-install-import" "admin 契约登记安装导入"
+require_grep "api/openapi/internal.yaml" \
+  "internal-v1-install-import" "internal OpenAPI 登记安装导入"
+require_grep "api/openapi/admin.yaml" \
+  "admin-v1-install-import" "admin OpenAPI 登记安装导入"
+require_grep "internal/configcenter/app/install_import.go" \
+  "func \(s \*InstallService\) Import" "安装导入用例"
+require_grep "internal/configcenter/spec/env_constraints.go" \
+  "func CheckEnvConstraint" "导入环境硬约束"
+require_grep "cmd/config-api/main.go" \
+  "/internal/v1/install/import" "config-api 注册安装导入"
+require_grep "cmd/internal/configboot/install_proxy.go" \
+  "/admin/v1/install/import" "admin 安装导入代理"
 require_file "internal/configcenter/app/reset_defaults.go" \
   "启动自愈：取值非法时重置为声明默认值（ADR-0018 待定 1）"
 require_grep "internal/configcenter/app/reset_defaults.go" \

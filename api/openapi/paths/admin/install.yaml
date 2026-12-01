@@ -206,6 +206,67 @@ admin-v1-install-apply:
       "502":
         description: config-api 不可达
 
+admin-v1-install-import:
+  post:
+    tags: [install]
+    summary: 导入配置文件并按环境校验
+    operationId: adminImportInstallConfig
+    security: []
+    description: |
+      透传 `POST /internal/v1/install/import`。首装期可上传已准备好的 YAML/JSON，
+      服务端按当前部署环境校验取值有效性；默认 dry-run，向导用返回的 `values`
+      预填表单。
+    parameters:
+      - name: X-Config-Install-Token
+        in: header
+        required: true
+        description: 与 config-api 的 `CONFIG_INSTALL_SETUP_TOKEN` 一致；不入库、不回显
+        schema:
+          type: string
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [content]
+            properties:
+              owner:
+                type: string
+              content:
+                type: string
+                maxLength: 262144
+              apply:
+                type: boolean
+                default: false
+    responses:
+      "200":
+        description: 校验报告
+        content:
+          application/json:
+            schema:
+              $ref: "../../schemas/internal/install.yaml#/InstallImportResponse"
+      "400":
+        description: 文档非法或 apply 被拒绝
+        content:
+          application/json:
+            schema:
+              $ref: "../../components.yaml#/components/schemas/ErrorEnvelope"
+      "401":
+        description: setup token 无效
+        content:
+          application/json:
+            schema:
+              $ref: "../../components.yaml#/components/schemas/ErrorEnvelope"
+      "409":
+        description: apply 时安装态冲突
+        content:
+          application/json:
+            schema:
+              $ref: "../../components.yaml#/components/schemas/ErrorEnvelope"
+      "502":
+        description: config-api 不可达
+
 admin-v1-install-complete:
   post:
     tags: [install]

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Config API (internal)
-  version: 1.5.0
+  version: 1.6.0
   description: |
     配置中心内部服务（ADR-0014 / ADR-0016 / ADR-0017 / ADR-0018）。仅集群内 mTLS 可达；
     不承载管理面。破坏性变更须提升 major。
@@ -18,6 +18,9 @@ info:
     1.5.0：新增 `POST /internal/v1/configs/repair/reset-defaults`（ADR-0018 待定 1）：
     启动校验失败且诊断为「键在但值错」时，把取值重置为声明默认值后由编排重启；
     值由服务端解析，调用方只能声明 `namespace/key`，敏感键与无默认值键一律跳过。
+    1.6.0：新增 `POST /internal/v1/install/import`（纯增量）——首装期导入 YAML/JSON
+    配置文件，按当前部署环境校验 KeySpec 与环境硬约束；默认 dry-run，`apply=true`
+    时在持有 installing 租约下写入快照。
 servers:
   - url: http://localhost:8085
     description: 本地 config-api
@@ -38,6 +41,8 @@ paths:
     $ref: './paths/internal/install.yaml#/internal-v1-install-begin'
   /internal/v1/install/apply:
     $ref: './paths/internal/install.yaml#/internal-v1-install-apply'
+  /internal/v1/install/import:
+    $ref: './paths/internal/install.yaml#/internal-v1-install-import'
   /internal/v1/install/complete:
     $ref: './paths/internal/install.yaml#/internal-v1-install-complete'
   /healthz:

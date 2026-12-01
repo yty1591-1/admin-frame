@@ -203,6 +203,12 @@ var emptyRecommendReasons = map[string]string{
 	"notification.channels.push.platform":        "可空时按驱动推导",
 }
 
+// OverlayForbiddenReason 返回键禁止写入共享安装快照的原因；未禁止则 ok=false。
+func OverlayForbiddenReason(key string) (reason string, forbidden bool) {
+	reason, forbidden = overlayForbiddenKeys[key]
+	return reason, forbidden
+}
+
 // overlayForbiddenKeys 禁止进入环境叠加层的键（共享快照安全）。
 //
 // 与 CONFIG_STANDARDS §4.4 / ApplyProdLikeProcessDefaults 对齐：这些键若写入

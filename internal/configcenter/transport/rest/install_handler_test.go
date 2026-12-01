@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +56,32 @@ func newInstallFixture(t *testing.T) *rest.InstallHandler {
 		t.Fatalf("EnsureState() error = %v", err)
 	}
 	return handler
+}
+
+func TestInstallImportValidatesContent(t *testing.T) {
+	handler := newInstallFixture(t)
+	recorder := httptest.NewRecorder()
+	body := `{"content":"log:\n  level: info\n"}`
+	request := httptest.NewRequest(http.MethodPost, "/internal/v1/install/import",
+		strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set(app.SetupTokenHeader(), "test-setup-token-32chars-xxxxxx")
+	handler.Import(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("import status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var env struct {
+		Data struct {
+			AcceptedCount int `json:"accepted_count"`
+			RejectedCount int `json:"rejected_count"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &env); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if env.Data.AcceptedCount < 1 {
+		t.Fatalf("expected accepted keys, got %+v", env.Data)
+	}
 }
 
 func TestInstallSchemaRequiresSetupToken(t *testing.T) {
