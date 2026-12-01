@@ -74,7 +74,7 @@ docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env u
 
 日常勿清空密钥。若需换 KEK / 重播种子，停掉应用后对 MySQL 手工 `TRUNCATE config_secret*`，再 `make local-restart`。prod 演练见 [prod-rehearsal.md](./prod-rehearsal.md) 的 `reset-config-secrets.sh`。
 
-### 2.4 两个容易误判的现象
+### 2.4 本地管理员账号与登录锁定
 
 **登录成功但所有业务接口 403。** JWT 按设计不携带 `roles` / `permissions`（权限只认 IAM 快照），
 而 `iam.mode=off` 时走静态守卫、按 JWT 里的 roles 判定——那份 roles 恒为空，于是需要权限点的
@@ -84,6 +84,41 @@ admin/biz 进程现在会在 dev 也补 `iam.mode=enforce`；若你手工把它�
 **`biz-api` 的 `/readyz` 报 `robotgateway_signing_key` 失败。** 说明签名私钥没进密钥子域，
 `/biz/v1/robots/token` 因此未注册。先确认 `make local-certs` 已生成 `var/local-tunnel/signing-private-key.pem`，
 再 `make local-install` 重跑向导（已 ready 时不会重新 apply，需要清库或走 repair）。
+
+**登录一直提示 `invalid credentials`，但密码没记错。** 先看是不是锁定，而不是口令问题：
+
+| 项 | 值 |
+|---|---|
+| 引导账号 | `admin@example.com` |
+| 引导口令 | `Admin#Bootstrap2026`（首次登录强制改密，返回 `password_change_ticket`） |
+| 锁定策略 | 15 分钟内失败 5 次 → 锁 15 分钟（`identity.lockout.*`） |
+
+锁定期间登录**仍然返回 `401 / 40100 invalid credentials`**，与口令错误共用同一响应（避免账号枚举）。
+所以看到「密码错误」应先查状态，再怀疑口令：
+
+```bash
+docker exec admin-frame-local-mysql-1 mysql -uroot -proot -N -e \
+  "select status, locked_until, must_change_password from admin_frame_test.identity_account where id=1900000000000000002"
+```
+
+解锁有两条路：
+
+```bash
+# 1) 有可用令牌时走管理面（推荐）
+curl -sS -X POST http://127.0.0.1:8081/admin/v1/auth/accounts/1900000000000000002/unlock \
+  -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(python -c 'import uuid;print(uuid.uuid4())')"
+
+# 2) 无令牌时改库，但必须同时清窗口内失败计数
+#    只清锁不清计数，下次失败会立刻再次锁定（计数仍 ≥ 阈值）
+REF=<identity_login_attempt.account_ref 中该账号的值>
+docker exec admin-frame-local-mysql-1 mysql -uroot -proot -e "
+  update admin_frame_test.identity_account set status='active', locked_until=NULL where id=1900000000000000002;
+  delete from admin_frame_test.identity_login_attempt where account_ref='$REF';
+"
+```
+
+本机这套栈的当前口令是 `AdminLocal2026`——刻意不含 `#` / `!`：前者在未加引号的 shell 里会被当注释截断，
+后者在交互式 bash 双引号内会触发历史扩展，都容易在手工输入时被吞掉，症状就是「明明复制对了却登不上」。
 
 ## 3. 手动逐步启动（排障）
 
