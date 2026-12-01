@@ -2,6 +2,18 @@
 
 适用范围：`cmd/robot-tunnel` 的 StatefulSet、共享 MySQL 会话注册表与平台两跳路由。关联 [ADR-0023](../adr/0023-robot-tunnel-session-affinity.md)。负责人：机器人网关值班与部署值班；出现持续设备不可路由、注册表写入失败或业务错误率上升时停止后续变更并升级域负责人。
 
+## 症状
+
+- 设备完成 `tunnel_hello` 与密钥协商后反复断开；内部 `/route` 持续返回 409/40900（设备未连接或不可路由）。
+- 会话注册表 hit/miss/stale 与 write failures 上升，同一设备在不同副本间被反复判定为不可路由。
+- 扩容、滚动或缩容窗口内业务错误率、设备重连耗时与遥测上报间隔明显恶化。
+
+## 影响
+
+- 受影响设备在断连期间无法接收下行指令，订阅与遥测需重新建立；内存态不随 Pod 迁移。
+- 多副本若未在 StatefulSet、headless Service 与共享 MySQL 会话注册表前提下运行，两跳路由可能指向不持有会话的副本。
+- 缩容会直接删除 Pod 上的既有连接；PDB 不保证滚动或 scale 操作不中断业务。
+
 ## 前置条件
 
 - 已应用迁移 `000047`，各副本共享 MySQL；持有设备会话的进程持续写入、续期并按连接令牌删除注册记录。
@@ -57,6 +69,13 @@ bash scripts/ops/robot-tunnel-drill.sh --live --execute \
 脚本仅检查控制器 rollout 就绪。它不模拟设备、不采集业务延迟、不把就绪等同于设备可用。每步前后保留时间范围、镜像版本、实际 Pod 名/IP/Ready、各副本会话数、路由命中和失败计数。已有连接不会因扩容自动均衡；本期无 drain 工具，不手工删除注册表来迁移连接。
 
 PDB 只约束使用 Eviction API 的自愿驱逐，**不保证 StatefulSet 滚动升级或 scale 操作安全**，不能阻止控制器重建或删除 Pod。默认单副本不启用 tunnel PDB，避免 `minAvailable=1` 阻止节点维护；多副本可显式设置预算，但仍需检查剩余容量、单 Pod 更新节奏、设备退避和业务中断窗口。不要并发执行滚动与扩缩容。
+
+## 排查
+
+1. 先看会话注册表 hit/miss/stale、write failures、pod unreachable 与路由失败计数，区分注册表故障与设备真实离线。
+2. 核对 Pod 身份（`POD_NAME`/`POD_IP`）、headless DNS、NetworkPolicy，以及 admin 与 tunnel 的 `ROBOT_TUNNEL_AFFINITY` 是否一致。
+3. 取一个失败设备 ID，在内部 `/session` 与 `/route` 上查实际持有者 Pod，与注册表记录对照；真机侧按本机冒烟的握手顺序复核密钥与能力协商。
+4. 变更窗口内逐副本记录 `robotgateway_tunnel_sessions`，区分新连接增加与存量迁移；不以 Pod Ready 代替设备可用。
 
 ## 业务验收与证据
 
@@ -140,8 +159,20 @@ curl -s -H 'X-Service-Identity: admin-api' \
    值来满足约束（不可用于签发，也没有第二份副本）。这是绕过共用校验，根治应让
    配置校验按进程实际依赖裁剪。
 
-## 停止与回滚
+## 缓解与恢复
 
 遇到注册表不可用或大量命中后不可达，停止继续滚动/缩容，核对目标 Pod、DNS、NetworkPolicy 与数据库，不通过广播或清表掩盖故障。恢复已知镜像前确认迁移兼容性；设备断连造成的内存订阅/遥测需要重新建立。
 
 回退为无亲和模式时，先显式恢复到单副本、等待设备重连并检查业务，再将 `robotTunnelAffinity.mode="off"` 并发布对应镜像。仍有多副本时不能先关亲和。CronJob可通过 `robotSessionSweep.suspend=true` 暂停后续调度，已有 Job 单独观察结束；不要删除活动注册记录。
+
+## 升级
+
+出现持续设备不可路由、注册表写入失败或业务错误率上升且按上述排查无法在 10 分钟内定位时，停止后续变更并升级机器人网关值班与部署值班；涉及数据库、证书或密钥子域的问题同时升级对应域负责人。升级时附变更窗口、镜像版本、实际 Pod 名/IP/Ready、会话注册表指标、路由命中与失败计数及设备回执与错误日志摘录。
+
+## 相关链接
+
+- [ADR-0023：机器人隧道会话亲和](../adr/0023-robot-tunnel-session-affinity.md)
+- [ROS 网关后端接入要求](../design/robotgateway/backend-integration-requirements.md)
+- [Runbook 规范](../standards/runbook-standards.md)
+- [CI 规范](../standards/ci-standards.md)
+- [告警目录](./ALERTS.md)
