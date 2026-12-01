@@ -18,6 +18,8 @@ type TunnelMetrics struct {
 	manifests *prometheus.CounterVec
 	pings     prometheus.Counter
 	inbound   *prometheus.CounterVec
+	telemetry *prometheus.CounterVec
+	dropped   *prometheus.CounterVec
 	registry  *app.TunnelSessionRegistry
 }
 
@@ -53,7 +55,15 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_inbound_op_total",
 		Help: "Inbound frames by op and disposition (ok/ignored/rejected/unsupported)",
 	}, []string{"op", "result"})
-	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound} {
+	telemetry := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_telemetry_total",
+		Help: "Telemetry samples stored in the in-process latest-value cache",
+	}, []string{"topic"})
+	dropped := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_tunnel_telemetry_dropped_total",
+		Help: "Telemetry samples dropped, by reason (unsubscribed/no_session/cache_evicted/malformed)",
+	}, []string{"reason"})
+	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound, telemetry, dropped} {
 		if err := met.Register(collector); err != nil {
 			return nil, err
 		}
@@ -61,6 +71,7 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 	return &TunnelMetrics{
 		listening: listening, sessions: sessionsGauge,
 		hello: hello, manifests: manifests, pings: pings, inbound: inbound,
+		telemetry: telemetry, dropped: dropped,
 		registry: sessions,
 	}, nil
 }
@@ -111,6 +122,22 @@ func (m *TunnelMetrics) ObservePing() {
 		return
 	}
 	m.pings.Inc()
+}
+
+// ObserveTelemetry 记录一条已落缓存的遥测。
+func (m *TunnelMetrics) ObserveTelemetry(topic string) {
+	if m == nil || m.telemetry == nil {
+		return
+	}
+	m.telemetry.WithLabelValues(topic).Inc()
+}
+
+// ObserveTelemetryDropped 记录一条被丢弃的遥测。
+func (m *TunnelMetrics) ObserveTelemetryDropped(reason string) {
+	if m == nil || m.dropped == nil {
+		return
+	}
+	m.dropped.WithLabelValues(reason).Inc()
 }
 
 // ObserveInboundOp 记录一次入站帧处置结果。

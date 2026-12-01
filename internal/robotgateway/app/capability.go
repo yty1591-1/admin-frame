@@ -152,7 +152,7 @@ func (n *CapabilityNegotiator) Negotiate(ctx context.Context, session TunnelSess
 		}
 	}
 
-	if err := n.sessions.CapabilitiesGranted(session.RobotID, manifest.Revision, grant.Names()); err != nil {
+	if err := n.sessions.CapabilitiesGranted(session.RobotID, manifest.Revision, grant.Names(), manifest.ReadTopics()); err != nil {
 		return CapabilityGrant{}, fmt.Errorf("%w: %w", ErrCapabilityDenied, err)
 	}
 	return grant, nil
@@ -167,5 +167,5 @@ func (n *CapabilityNegotiator) Revoke(robotID string) error {
 	if err != nil {
 		return err
 	}
-	return n.sessions.CapabilitiesGranted(robotID, state.Revision, nil)
+	return n.sessions.CapabilitiesGranted(robotID, state.Revision, nil, state.ReadTopics)
 }

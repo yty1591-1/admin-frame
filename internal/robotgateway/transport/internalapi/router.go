@@ -11,6 +11,7 @@ package internalapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -44,6 +45,16 @@ type Tunnel interface {
 	ProvisionKeys(ctx context.Context, robotID string) error
 	// Session 返回设备会话快照。
 	Session(robotID string) (app.SessionState, bool)
+	// Subscribe 订阅只读话题并等待设备确认。
+	Subscribe(ctx context.Context, robotID, topic string, throttleMs int) error
+	// Unsubscribe 退订并等待设备确认。
+	Unsubscribe(ctx context.Context, robotID, topic string) error
+	// Publish 向设备写话题发布消息。
+	Publish(ctx context.Context, robotID, topic string, msg json.RawMessage) error
+	// CallService 调用设备白名单服务。
+	CallService(ctx context.Context, robotID, service string, args json.RawMessage) error
+	// Telemetry 返回本副本的遥测最新值；false 表示本副本无该设备会话。
+	Telemetry(robotID string, topics []string) ([]app.TelemetrySample, bool)
 }
 
 // Options 构造内部 API 路由。
@@ -96,6 +107,13 @@ func NewRouter(opts Options) (http.Handler, error) {
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:revoke", router.guard(http.HandlerFunc(router.handleRevoke)))
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:provision", router.guard(http.HandlerFunc(router.handleProvision)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/session", router.guard(http.HandlerFunc(router.handleSession)))
+	// 话题名与服务名都以 "/" 开头，不能做路径参数（会被当成多段路径），
+	// 因此订阅/发布用请求体、退订用查询参数，服务调用用 services:call + 请求体。
+	mux.Handle("POST /internal/v1/robots/{robot_id}/subscriptions", router.guard(http.HandlerFunc(router.handleSubscribe)))
+	mux.Handle("DELETE /internal/v1/robots/{robot_id}/subscriptions", router.guard(http.HandlerFunc(router.handleUnsubscribe)))
+	mux.Handle("POST /internal/v1/robots/{robot_id}/publish", router.guard(http.HandlerFunc(router.handlePublish)))
+	mux.Handle("POST /internal/v1/robots/{robot_id}/services:call", router.guard(http.HandlerFunc(router.handleCallService)))
+	mux.Handle("GET /internal/v1/robots/{robot_id}/telemetry", router.guard(http.HandlerFunc(router.handleTelemetry)))
 	return mux, nil
 }
 
@@ -138,16 +156,23 @@ func (r *router) handleProvision(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *router) handleKeyAction(w http.ResponseWriter, req *http.Request, state string, action func(context.Context, string) error) {
-	traceID := apiresp.TraceIDFromContext(req.Context())
-	robotID, ok := robotIDFrom(req, w, traceID)
+	robotID, ok := robotIDFrom(req, w, apiresp.TraceIDFromContext(req.Context()))
 	if !ok {
 		return
 	}
+	r.runIdempotent(w, req, func() error { return action(req.Context(), robotID) }, func(traceID string) {
+		r.respondAction(w, robotID, state, traceID)
+	})
+}
+
+// runIdempotent 包裹写操作：同键窗口内回放、处理中拒重、失败释放键。
+func (r *router) runIdempotent(w http.ResponseWriter, req *http.Request, action func() error, reply func(traceID string)) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
 	key := strings.TrimSpace(req.Header.Get("Idempotency-Key"))
 	if key != "" {
 		switch r.idem.tryStart(key) {
 		case idemReplay:
-			r.respondAction(w, robotID, state, traceID)
+			reply(traceID)
 			return
 		case idemBusy:
 			// 40900 在此同时表达「会话不可用」与「同键请求处理中」，
@@ -156,7 +181,7 @@ func (r *router) handleKeyAction(w http.ResponseWriter, req *http.Request, state
 			return
 		}
 	}
-	if err := action(req.Context(), robotID); err != nil {
+	if err := action(); err != nil {
 		if key != "" {
 			r.idem.abandon(key)
 		}
@@ -166,7 +191,183 @@ func (r *router) handleKeyAction(w http.ResponseWriter, req *http.Request, state
 	if key != "" {
 		r.idem.commit(key)
 	}
-	r.respondAction(w, robotID, state, traceID)
+	reply(traceID)
+}
+
+const maxInternalBodyBytes = 64 << 10
+
+type subscribeRequest struct {
+	Topic      string `json:"topic"`
+	ThrottleMs int    `json:"throttle_ms"`
+}
+
+type publishRequest struct {
+	Topic string          `json:"topic"`
+	Msg   json.RawMessage `json:"msg"`
+}
+
+type callServiceRequest struct {
+	Service string          `json:"service"`
+	Args    json.RawMessage `json:"args"`
+}
+
+// handleSubscribe 处理 POST /internal/v1/robots/{robot_id}/subscriptions。
+func (r *router) handleSubscribe(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	var body subscribeRequest
+	if err := decodeBody(w, req, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid subscribe body"), traceID)
+		return
+	}
+	topic := strings.TrimSpace(body.Topic)
+	if topic == "" {
+		apiresp.FromError(w, apperr.BadRequest("topic required"), traceID)
+		return
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.tunnel.Subscribe(req.Context(), robotID, topic, body.ThrottleMs)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "subscribed": true}, traceID)
+	})
+}
+
+// handleUnsubscribe 处理 DELETE /internal/v1/robots/{robot_id}/subscriptions?topic=。
+func (r *router) handleUnsubscribe(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	topic := strings.TrimSpace(req.URL.Query().Get("topic"))
+	if topic == "" {
+		apiresp.FromError(w, apperr.BadRequest("topic query required"), traceID)
+		return
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.tunnel.Unsubscribe(req.Context(), robotID, topic)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "subscribed": false}, traceID)
+	})
+}
+
+// handlePublish 处理 POST /internal/v1/robots/{robot_id}/publish。
+func (r *router) handlePublish(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	var body publishRequest
+	if err := decodeBody(w, req, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid publish body"), traceID)
+		return
+	}
+	topic := strings.TrimSpace(body.Topic)
+	if topic == "" || len(body.Msg) == 0 {
+		apiresp.FromError(w, apperr.BadRequest("topic and msg required"), traceID)
+		return
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.tunnel.Publish(req.Context(), robotID, topic, body.Msg)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "published": true}, traceID)
+	})
+}
+
+// handleCallService 处理 POST /internal/v1/robots/{robot_id}/services:call。
+func (r *router) handleCallService(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	var body callServiceRequest
+	if err := decodeBody(w, req, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid service call body"), traceID)
+		return
+	}
+	service := strings.TrimSpace(body.Service)
+	if service == "" {
+		apiresp.FromError(w, apperr.BadRequest("service required"), traceID)
+		return
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.tunnel.CallService(req.Context(), robotID, service, body.Args)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "service": service, "called": true}, traceID)
+	})
+}
+
+// handleTelemetry 处理 GET /internal/v1/robots/{robot_id}/telemetry?topics=。
+//
+// 本副本无该设备会话时返回 40900 并带 replica_miss 标记，绝不返回空数组
+// （ADR-0022 决策 3）。
+func (r *router) handleTelemetry(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	topics := splitTopics(req.URL.Query().Get("topics"))
+	samples, found := r.tunnel.Telemetry(robotID, topics)
+	if !found {
+		apiresp.FromError(w, apperr.Conflict("robot tunnel session not found on this replica (replica_miss)"), traceID)
+		return
+	}
+	items := make([]telemetrySampleResponse, 0, len(samples))
+	for _, sample := range samples {
+		items = append(items, telemetrySampleResponse{
+			Topic: sample.Topic, Msg: sample.Payload,
+			ReceivedAt: sample.ReceivedAt, ReceivedAgeMs: sample.ReceivedAgeMs,
+		})
+	}
+	apiresp.OK(w, telemetryResponse{RobotID: robotID, Count: len(items), Samples: items}, traceID)
+}
+
+type telemetrySampleResponse struct {
+	Topic string          `json:"topic"`
+	Msg   json.RawMessage `json:"msg"`
+	// ReceivedAgeMs 是平台侧投递龄期，区别于设备侧样本龄期 age_ms。
+	ReceivedAgeMs int64     `json:"received_age_ms"`
+	ReceivedAt    time.Time `json:"received_at"`
+}
+
+type telemetryResponse struct {
+	RobotID string                    `json:"robot_id"`
+	Count   int                       `json:"count"`
+	Samples []telemetrySampleResponse `json:"samples"`
+}
+
+func splitTopics(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		topic := strings.TrimSpace(part)
+		if topic == "" {
+			continue
+		}
+		if _, dup := seen[topic]; dup {
+			continue
+		}
+		seen[topic] = struct{}{}
+		out = append(out, topic)
+	}
+	return out
+}
+
+// decodeBody 解析请求体并限制大小。
+func decodeBody(w http.ResponseWriter, req *http.Request, target any) error {
+	req.Body = http.MaxBytesReader(w, req.Body, maxInternalBodyBytes)
+	return json.NewDecoder(req.Body).Decode(target)
 }
 
 func (r *router) respondAction(w http.ResponseWriter, robotID, state, traceID string) {
@@ -237,9 +438,47 @@ func (r *router) respondError(w http.ResponseWriter, err error, traceID string) 
 		apiresp.FromError(w, apperr.Conflict("robot tunnel keys not ready"), traceID)
 	case errors.Is(err, app.ErrProvisionDenied):
 		apiresp.FromError(w, apperr.Conflict("robot tunnel provisioning denied"), traceID)
+	case errors.Is(err, app.ErrScopeDenied):
+		apiresp.FromError(w, apperr.Forbidden("device does not grant the required scope"), traceID)
+	case errors.Is(err, app.ErrResourceNotFound):
+		apiresp.FromError(w, apperr.NotFound("resource not in device capability manifest"), traceID)
+	case errors.Is(err, app.ErrDeviceTimeout):
+		// 超时不等于未执行：503 提示「结果未知」，调用方不得自动重发。
+		apiresp.FromError(w, apperr.Unavailable("device response timeout; result unknown"), traceID)
+	case isDeviceReject(err):
+		apiresp.FromError(w, deviceRejectError(err), traceID)
 	default:
 		r.logger.Error("robot tunnel internal api action failed", "error", err, "trace_id", traceID)
 		apiresp.FromError(w, apperr.Internal("robot tunnel internal error", err), traceID)
+	}
+}
+
+// isDeviceReject 判断是否为设备业务拒绝。
+func isDeviceReject(err error) bool {
+	var reject *app.DeviceRejectError
+	return errors.As(err, &reject)
+}
+
+// deviceRejectError 把设备失败码映射到稳定业务码（ADR-0021 §5 落地口径）。
+func deviceRejectError(err error) error {
+	var reject *app.DeviceRejectError
+	if !errors.As(err, &reject) {
+		return apperr.Internal("robot tunnel internal error", err)
+	}
+	message := reject.Op + " rejected by device: " + reject.Code
+	switch reject.Code {
+	case "deny_scope":
+		return apperr.Forbidden(message)
+	case "not_found":
+		return apperr.NotFound(message)
+	case "quota":
+		return apperr.TooManyRequests(message)
+	case "unauthenticated":
+		return apperr.Unauthorized(message)
+	default:
+		// mode_locked / lease_invalid / unsupported_op / internal 统一按冲突处理：
+		// 调用方处置都是「不要原样重试」。
+		return apperr.Conflict(message)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -26,8 +27,56 @@ const (
 	IdentityEnv = "ROBOT_TUNNEL_SERVICE_IDENTITY"
 )
 
-// ErrSessionUnavailable 表示设备当前没有在线隧道会话（业务码 40900）。
-var ErrSessionUnavailable = errors.New("robot tunnel client: session unavailable")
+var (
+	// ErrSessionUnavailable 表示设备当前没有在线隧道会话（业务码 40900）。
+	ErrSessionUnavailable = errors.New("robot tunnel client: session unavailable")
+	// ErrScopeDenied 表示设备或平台侧判定授权不足（业务码 40300）。
+	ErrScopeDenied = errors.New("robot tunnel client: scope denied")
+	// ErrResourceNotFound 表示资源不在设备清单内（业务码 40400）。
+	ErrResourceNotFound = errors.New("robot tunnel client: resource not found")
+	// ErrQuotaExceeded 表示设备配额超限（业务码 42900）。
+	ErrQuotaExceeded = errors.New("robot tunnel client: quota exceeded")
+	// ErrDeviceTimeout 表示等设备应答超时（业务码 50300，结果未知）。
+	ErrDeviceTimeout = errors.New("robot tunnel client: device response timeout")
+)
+
+// APIError 是隧道内部 API 返回的稳定业务错误。
+//
+// 用它而不是复用 app 层哨兵：客户端不引入机器人网关的内部包，
+// 调用方靠 errors.Is 匹配本包哨兵即可分流处置。
+type APIError struct {
+	// Status 是 HTTP 状态码。
+	Status int
+	// Code 是信封业务码。
+	Code int
+	// Message 是服务端文案（含设备失败码，便于排障）。
+	Message string
+}
+
+// Error 实现 error。
+func (e *APIError) Error() string {
+	return fmt.Sprintf("robot tunnel client: status=%d code=%d message=%s", e.Status, e.Code, e.Message)
+}
+
+// Is 让 errors.Is 按业务码匹配本包哨兵。
+func (e *APIError) Is(target error) bool {
+	switch target {
+	case ErrSessionUnavailable:
+		return e.Code == 40900
+	case ErrScopeDenied:
+		return e.Code == 40300
+	case ErrResourceNotFound:
+		return e.Code == 40400
+	case ErrQuotaExceeded:
+		return e.Code == 42900
+	case ErrDeviceTimeout:
+		return e.Code == 50300
+	}
+	return false
+}
+
+// SessionUnavailable 供调用方在不导入本包的情况下按接口判断设备离线。
+func (e *APIError) SessionUnavailable() bool { return e.Code == 40900 }
 
 // Client 访问隧道内部接口；零值不可用，必须用 New 或 NewFromEnv 构造。
 type Client struct {
@@ -105,10 +154,7 @@ func (c *Client) post(ctx context.Context, robotID, action string) error {
 		return nil
 	}
 	code, message := decodeError(body)
-	if resp.StatusCode == http.StatusConflict {
-		return fmt.Errorf("%w: %s", ErrSessionUnavailable, message)
-	}
-	return fmt.Errorf("robot tunnel client: dispatch failed: status=%d code=%d message=%s", resp.StatusCode, code, message)
+	return &APIError{Status: resp.StatusCode, Code: code, Message: message}
 }
 
 type errorEnvelope struct {
@@ -122,4 +168,103 @@ func decodeError(body []byte) (code int, message string) {
 		return 0, strings.TrimSpace(string(body))
 	}
 	return env.Code, env.Message
+}
+
+// Subscribe 订阅只读话题；throttleMs 为 0 表示用设备默认节流。
+func (c *Client) Subscribe(ctx context.Context, robotID, topic string, throttleMs int) error {
+	body := map[string]any{"topic": topic}
+	if throttleMs > 0 {
+		body["throttle_ms"] = throttleMs
+	}
+	return c.do(ctx, http.MethodPost, "/internal/v1/robots/"+robotID+"/subscriptions", body, nil)
+}
+
+// Unsubscribe 退订；话题名走查询参数，避免 "/" 被当成路径分隔。
+func (c *Client) Unsubscribe(ctx context.Context, robotID, topic string) error {
+	path := "/internal/v1/robots/" + robotID + "/subscriptions?topic=" + url.QueryEscape(topic)
+	return c.do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+// Publish 向设备写话题发布消息。
+func (c *Client) Publish(ctx context.Context, robotID, topic string, msg json.RawMessage) error {
+	return c.do(ctx, http.MethodPost, "/internal/v1/robots/"+robotID+"/publish",
+		map[string]any{"topic": topic, "msg": msg}, nil)
+}
+
+// CallService 调用设备白名单服务。
+func (c *Client) CallService(ctx context.Context, robotID, service string, args json.RawMessage) error {
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	return c.do(ctx, http.MethodPost, "/internal/v1/robots/"+robotID+"/services:call",
+		map[string]any{"service": service, "args": args}, nil)
+}
+
+// TelemetrySample 是遥测最新值。
+type TelemetrySample struct {
+	// Topic 是话题名。
+	Topic string `json:"topic"`
+	// Msg 是载荷原文。
+	Msg json.RawMessage `json:"msg"`
+	// ReceivedAgeMs 是平台侧投递龄期，区别于设备侧样本龄期 age_ms。
+	ReceivedAgeMs int64 `json:"received_age_ms"`
+}
+
+// Telemetry 读取本副本的遥测最新值；topics 为空表示全部。
+func (c *Client) Telemetry(ctx context.Context, robotID string, topics []string) ([]TelemetrySample, error) {
+	path := "/internal/v1/robots/" + robotID + "/telemetry"
+	if len(topics) > 0 {
+		path += "?topics=" + url.QueryEscape(strings.Join(topics, ","))
+	}
+	var out struct {
+		Samples []TelemetrySample `json:"samples"`
+	}
+	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	return out.Samples, nil
+}
+
+// do 是数据面统一请求入口：构造 JSON、注入身份与幂等键、解析错误信封。
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	if !c.Enabled() {
+		return errors.New("robot tunnel client: endpoint not configured")
+	}
+	var reader io.Reader
+	if body != nil {
+		payload, err := json.Marshal(body)
+		if err != nil {
+			return fmt.Errorf("robot tunnel client: encode body: %w", err)
+		}
+		reader = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	if err != nil {
+		return fmt.Errorf("robot tunnel client: build request: %w", err)
+	}
+	req.Header.Set("X-Service-Identity", c.identity)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", fmt.Sprintf("%s:%d", path, c.now().Unix()/30))
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("robot tunnel client: request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		code, message := decodeError(raw)
+		return &APIError{Status: resp.StatusCode, Code: code, Message: message}
+	}
+	if out == nil {
+		return nil
+	}
+	var envelope struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil || len(envelope.Data) == 0 {
+		return nil
+	}
+	return json.Unmarshal(envelope.Data, out)
 }

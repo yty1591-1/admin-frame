@@ -41,6 +41,10 @@ type Metrics interface {
 	ObservePing()
 	// ObserveInboundOp 记录一次入站帧处置结果。
 	ObserveInboundOp(op, result string)
+	// ObserveTelemetry 记录一条已落缓存的遥测。
+	ObserveTelemetry(topic string)
+	// ObserveTelemetryDropped 记录一条被丢弃的遥测（按原因分类）。
+	ObserveTelemetryDropped(reason string)
 }
 
 // Server 接受设备隧道连接并完成登录、密钥预置与能力授权握手。
@@ -55,9 +59,22 @@ type Server struct {
 	metrics      Metrics
 	readTimeout  time.Duration
 	writeTimeout time.Duration
+	// requestTimeout 是等设备 status 应答的上限（ADR-0021 决策 4）。
+	requestTimeout time.Duration
+	// telemetry 是遥测落地实现，默认进程内最新值缓存（ADR-0022）。
+	telemetry app.TelemetrySink
 
 	mu    sync.RWMutex
 	conns map[string]*sessionConn
+
+	// pending 按请求 id 关联等待中的业务帧应答。
+	pendingMu sync.Mutex
+	pending   map[string]chan protocol.Status
+	reqSeq    atomic.Int64
+
+	// subs 记录本副本为该设备建立的订阅话题。
+	subsMu sync.Mutex
+	subs   map[string]map[string]struct{}
 }
 
 // sessionConn 是一条已登录的隧道连接，允许被其他 goroutine 写入。
@@ -83,9 +100,13 @@ type Options struct {
 	// Logger 为空时使用 slog.Default()。
 	Logger *slog.Logger
 	// Metrics 可为空，为空时不上报指标。
-	Metrics      Metrics
-	ReadTimeout  time.Duration
-	WriteTimeout time.Duration
+	Metrics Metrics
+	// Telemetry 为空时使用进程内最新值缓存（ADR-0022 默认实现）。
+	Telemetry app.TelemetrySink
+	// RequestTimeout 覆盖等设备应答的上限（0 表示 5s）。
+	RequestTimeout time.Duration
+	ReadTimeout    time.Duration
+	WriteTimeout   time.Duration
 }
 
 // NewServer 校验 mTLS 配置并构造隧道 Server。
@@ -119,19 +140,38 @@ func NewServer(opts Options) (*Server, error) {
 	if opts.WriteTimeout <= 0 {
 		opts.WriteTimeout = 10 * time.Second
 	}
-	return &Server{
-		tlsConfig:    cfg,
-		auth:         opts.Authenticator,
-		provisioner:  opts.Provisioner,
-		sessions:     opts.Sessions,
-		negotiator:   negotiator,
-		ledger:       ledger,
-		logger:       logger,
-		metrics:      opts.Metrics,
-		readTimeout:  opts.ReadTimeout,
-		writeTimeout: opts.WriteTimeout,
-		conns:        make(map[string]*sessionConn),
-	}, nil
+	if opts.RequestTimeout <= 0 {
+		opts.RequestTimeout = 5 * time.Second
+	}
+	telemetry := opts.Telemetry
+	cache, isCache := telemetry.(*app.TelemetryCache)
+	if telemetry == nil {
+		cache = app.NewTelemetryCache(0)
+		telemetry = cache
+		isCache = true
+	}
+	server := &Server{
+		tlsConfig:      cfg,
+		auth:           opts.Authenticator,
+		provisioner:    opts.Provisioner,
+		sessions:       opts.Sessions,
+		negotiator:     negotiator,
+		ledger:         ledger,
+		logger:         logger,
+		metrics:        opts.Metrics,
+		readTimeout:    opts.ReadTimeout,
+		writeTimeout:   opts.WriteTimeout,
+		requestTimeout: opts.RequestTimeout,
+		telemetry:      telemetry,
+		conns:          make(map[string]*sessionConn),
+		pending:        make(map[string]chan protocol.Status),
+		subs:           make(map[string]map[string]struct{}),
+	}
+	if isCache && cache != nil {
+		// 缓存淘汰也属于丢弃，必须计数，否则「订阅了但没数据」无法归因。
+		cache.SetEvictHook(func(_, _ string) { server.observeTelemetryDropped("cache_evicted") })
+	}
+	return server, nil
 }
 
 // SetMetrics 在装配完成后注入指标实现（进程启动顺序决定它晚于 NewServer）。
@@ -292,6 +332,7 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	defer s.untrack(sc)
 	s.sessions.Connected(session.RobotID)
 	defer s.sessions.Disconnected(session.RobotID)
+	defer s.clearSubscriptions(session.RobotID)
 
 	s.recordHello(hello)
 	_ = s.sessions.HelloRecorded(session.RobotID, helloInfo(hello))
@@ -332,6 +373,8 @@ func (s *Server) serveSession(ctx context.Context, sc *sessionConn, reader *bufi
 			s.handleKeysAck(ctx, sc, keyVersion, env.Payload)
 		case "status":
 			s.handleStatus(ctx, sc, keyVersion, env.Payload)
+		case "publish":
+			s.handleTelemetry(sc, env.Payload)
 		case "auth.revoke_keys":
 			// 契约 §6.7：吊销方向是平台→设备。设备发来的同名帧不再被
 			// 当作授权吊销，否则设备可以单方面清空平台信任密钥。
@@ -429,7 +472,14 @@ func (s *Server) handleStatus(ctx context.Context, sc *sessionConn, keyVersion s
 		s.rejectFrame(sc, protocol.ErrMalformedFrame)
 		return
 	}
-	if status.Succeeded() && status.ID == "" && !sc.keysActivated.Load() {
+	if status.ID != "" {
+		// 带 id 的 status 是业务应答：交给等待方，迟到应答只记日志。
+		if !s.resolvePending(status) {
+			s.logger.DebugContext(ctx, "tunnel dropped late status", "robot_id", sc.robotID, "id", status.ID)
+		}
+		return
+	}
+	if status.Succeeded() && !sc.keysActivated.Load() {
 		s.activateKeys(ctx, sc, keyVersion)
 	}
 }
@@ -547,6 +597,18 @@ func (s *Server) observeHello(hello protocol.Hello) {
 func (s *Server) observeManifest(result string) {
 	if metrics := s.metricsSnapshot(); metrics != nil {
 		metrics.ObserveManifest(result)
+	}
+}
+
+func (s *Server) observeTelemetry(topic string) {
+	if metrics := s.metricsSnapshot(); metrics != nil {
+		metrics.ObserveTelemetry(topic)
+	}
+}
+
+func (s *Server) observeTelemetryDropped(reason string) {
+	if metrics := s.metricsSnapshot(); metrics != nil {
+		metrics.ObserveTelemetryDropped(reason)
 	}
 }
 

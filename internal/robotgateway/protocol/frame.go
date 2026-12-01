@@ -179,3 +179,104 @@ func EncodeRevokeKeys() ([]byte, error) {
 		Op string `json:"op"`
 	}{Op: "auth.revoke_keys"})
 }
+
+// EncodeSubscribe 渲染订阅帧。
+//
+// throttle_rate 单位为毫秒，设备侧下限由设备配置决定（默认 100ms）；
+// 平台传 0 表示用设备默认，不做二次换算。
+func EncodeSubscribe(id, topic string, throttleMs int) ([]byte, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(topic) == "" {
+		return nil, errors.New("robotgateway protocol: subscribe requires id and topic")
+	}
+	frame := struct {
+		Op           string `json:"op"`
+		ID           string `json:"id"`
+		Topic        string `json:"topic"`
+		ThrottleRate int    `json:"throttle_rate,omitempty"`
+	}{Op: "subscribe", ID: id, Topic: topic, ThrottleRate: throttleMs}
+	return json.Marshal(frame)
+}
+
+// EncodeUnsubscribe 渲染退订帧。
+func EncodeUnsubscribe(id, topic string) ([]byte, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(topic) == "" {
+		return nil, errors.New("robotgateway protocol: unsubscribe requires id and topic")
+	}
+	return json.Marshal(struct {
+		Op    string `json:"op"`
+		ID    string `json:"id"`
+		Topic string `json:"topic"`
+	}{Op: "unsubscribe", ID: id, Topic: topic})
+}
+
+// EncodePublish 渲染发布帧；msg 必须是 JSON 对象（契约 §7.7）。
+func EncodePublish(id, topic string, msg json.RawMessage) ([]byte, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(topic) == "" {
+		return nil, errors.New("robotgateway protocol: publish requires id and topic")
+	}
+	if !isJSONObject(msg) {
+		return nil, errors.New("robotgateway protocol: publish msg must be a JSON object")
+	}
+	return json.Marshal(struct {
+		Op    string          `json:"op"`
+		ID    string          `json:"id"`
+		Topic string          `json:"topic"`
+		Msg   json.RawMessage `json:"msg"`
+	}{Op: "publish", ID: id, Topic: topic, Msg: msg})
+}
+
+// EncodeCallService 渲染服务调用帧；args 必须是 JSON 对象。
+func EncodeCallService(id, service string, args json.RawMessage) ([]byte, error) {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(service) == "" {
+		return nil, errors.New("robotgateway protocol: call_service requires id and service")
+	}
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	if !isJSONObject(args) {
+		return nil, errors.New("robotgateway protocol: call_service args must be a JSON object")
+	}
+	return json.Marshal(struct {
+		Op      string          `json:"op"`
+		ID      string          `json:"id"`
+		Service string          `json:"service"`
+		Args    json.RawMessage `json:"args"`
+	}{Op: "call_service", ID: id, Service: service, Args: args})
+}
+
+// Telemetry 是设备推送的遥测帧（单向、无 id）。
+type Telemetry struct {
+	// Topic 是遥测话题名。
+	Topic string
+	// Msg 是话题载荷，形态以设备实现为准（多为 {"data": ...} 单层包装）。
+	Msg json.RawMessage
+}
+
+// ParseTelemetry 解析入站遥测 publish。
+//
+// 与出站 publish 的区别：遥测没有 id、不应答；缺 topic 或 msg 非对象时
+// 视为畸形遥测（计入 malformed 计数），而不是会话级错误。
+func ParseTelemetry(payload []byte) (Telemetry, error) {
+	var frame struct {
+		ID    string          `json:"id"`
+		Topic string          `json:"topic"`
+		Msg   json.RawMessage `json:"msg"`
+	}
+	if err := json.Unmarshal(payload, &frame); err != nil {
+		return Telemetry{}, ErrMalformedFrame
+	}
+	if frame.ID != "" {
+		// 带 id 的 publish 是平台请求的回显或设备异常，不按遥测处理。
+		return Telemetry{}, errors.New("robotgateway protocol: publish with id is not telemetry")
+	}
+	topic := strings.TrimSpace(frame.Topic)
+	if topic == "" || !isJSONObject(frame.Msg) {
+		return Telemetry{}, ErrMalformedFrame
+	}
+	return Telemetry{Topic: topic, Msg: frame.Msg}, nil
+}
+
+func isJSONObject(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
+}

@@ -23,6 +23,15 @@ info:
 
     幂等：写操作支持 `Idempotency-Key`，同键 5 分钟窗口内回放首次结果，不重复
     下发帧；动作失败会释放该键，允许修复后重试。
+
+    话题名与服务名都以 `/` 开头，不能作为路径参数（会被当成多段路径）：
+    订阅与发布用请求体、退订用 `?topic=` 查询参数、服务调用用 `services:call`
+    加请求体。
+
+    设备业务失败码到业务码的映射（`app.DeviceRejectError`）：`deny_scope`→40300、
+    `not_found`→40400、`quota`→42900，其余（`mode_locked` / `lease_invalid` /
+    `unsupported_op`）→40900；平台侧前置判定失败用同样的码。等设备应答超时
+    返回 50300 并提示结果未知——**调用方不得自动重发**。
 servers:
   - url: http://localhost:8091
     description: 隧道进程探针端口（集群内）
@@ -80,6 +89,188 @@ paths:
           $ref: '#/components/responses/Conflict'
         "500":
           $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/subscriptions:
+    post:
+      tags: [telemetry]
+      summary: 订阅只读话题
+      description: |
+        订阅设备只读话题并等待 `status` 确认。前置条件：会话在线、密钥就绪、
+        持有 `state.subscribe`、话题在设备能力清单的 `dir=read` 集合内；
+        任一不满足直接失败，不下发帧。
+      operationId: subscribeRobotTopic
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscribeRequest'
+      responses:
+        "200":
+          description: 已订阅
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscribeResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+        "500":
+          $ref: '#/components/responses/Internal'
+    delete:
+      tags: [telemetry]
+      summary: 退订话题
+      description: 退订并等待设备确认。话题名含 `/`，因此走查询参数。
+      operationId: unsubscribeRobotTopic
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - name: topic
+          in: query
+          required: true
+          description: 要退订的话题名（如 /battery_state）
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "200":
+          description: 已退订
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscribeResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+        "500":
+          $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/publish:
+    post:
+      tags: [business]
+      summary: 向设备写话题发布
+      description: |
+        发布到设备写话题（如 `/cmd_vel_limited`）。能力位由话题名推导：
+        名字不在平台资源映射内返回 40400，授权不足返回 40300。
+      operationId: publishToRobot
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishRequest'
+      responses:
+        "200":
+          description: 已下发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionAccepted'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+        "500":
+          $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/services:call:
+    post:
+      tags: [business]
+      summary: 调用设备服务
+      description: |
+        调用设备白名单服务（如 `/stand_up`）。服务名走请求体，因为名字含 `/`。
+        前置校验与发布一致：资源映射 → 能力位 → 入口 → 设备裁决。
+      operationId: callRobotService
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CallServiceRequest'
+      responses:
+        "200":
+          description: 已下发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionAccepted'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+        "500":
+          $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/telemetry:
+    get:
+      tags: [telemetry]
+      summary: 读取遥测最新值
+      description: |
+        返回本副本缓存的最新值（ADR-0022），不做历史与聚合。本副本没有该设备
+        会话时返回 40900 且文案含 `replica_miss`，**不返回空数组**。
+        `received_age_ms` 是平台侧投递龄期，与设备侧样本龄期 `age_ms` 不同源。
+      operationId: getRobotTelemetry
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - name: topics
+          in: query
+          required: false
+          description: 逗号分隔的话题名；省略表示返回全部已缓存话题
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 最新值快照
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TelemetryResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "500":
+          $ref: '#/components/responses/Internal'
   /internal/v1/robots/{robot_id}/session:
     get:
       tags: [session]
@@ -124,6 +315,88 @@ components:
         type: string
         maxLength: 128
   schemas:
+    SubscribeRequest:
+      type: object
+      required: [topic]
+      properties:
+        topic:
+          type: string
+          description: 只读话题名，必须出现在设备能力清单且 dir=read
+        throttle_ms:
+          type: integer
+          minimum: 0
+          description: 节流毫秒；0 或省略表示用设备默认（设备下限默认 100ms）
+    SubscribeResponse:
+      type: object
+      required: [robot_id, topic, subscribed]
+      properties:
+        robot_id:
+          type: string
+        topic:
+          type: string
+        subscribed:
+          type: boolean
+    PublishRequest:
+      type: object
+      required: [topic, msg]
+      properties:
+        topic:
+          type: string
+          description: 写话题名（如 /cmd_vel_limited）
+        msg:
+          type: object
+          description: 消息体，必须是 JSON 对象
+    CallServiceRequest:
+      type: object
+      required: [service]
+      properties:
+        service:
+          type: string
+          description: 服务名（如 /stand_up）
+        args:
+          type: object
+          description: 服务入参，省略时按空对象处理
+    ActionAccepted:
+      type: object
+      required: [robot_id]
+      properties:
+        robot_id:
+          type: string
+        topic:
+          type: string
+        service:
+          type: string
+        published:
+          type: boolean
+        called:
+          type: boolean
+    TelemetrySample:
+      type: object
+      required: [topic, msg, received_age_ms, received_at]
+      properties:
+        topic:
+          type: string
+        msg:
+          type: object
+          description: "载荷原文（多为 {\"data\": ...} 单层包装）"
+        received_age_ms:
+          type: integer
+          description: 平台侧投递龄期（毫秒），不是设备侧样本龄期
+        received_at:
+          type: string
+          format: date-time
+    TelemetryResponse:
+      type: object
+      required: [robot_id, count, samples]
+      properties:
+        robot_id:
+          type: string
+        count:
+          type: integer
+        samples:
+          type: array
+          items:
+            $ref: '#/components/schemas/TelemetrySample'
     KeyActionResponse:
       type: object
       required: [robot_id, keys]
@@ -174,7 +447,7 @@ components:
     ErrorCode:
       type: integer
       description: 稳定业务码
-      enum: [40100, 40300, 40400, 40900, 50000]
+      enum: [40000, 40100, 40300, 40400, 40900, 42900, 50000, 50300]
     ErrorEnvelope:
       type: object
       required: [code, message]
@@ -206,6 +479,18 @@ components:
             $ref: '#/components/schemas/ErrorEnvelope'
     Conflict:
       description: 会话不可用 / 密钥未就绪 / 同键请求处理中（40900）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    BadRequest:
+      description: 请求体非法（40000）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unavailable:
+      description: 等设备应答超时，结果未知（50300）。调用方不得自动重发。
       content:
         application/json:
           schema:

@@ -325,6 +325,17 @@ type revokeKeysResponse struct {
 	TunnelDispatch string `json:"tunnel_dispatch"`
 }
 
+// sessionUnavailable 由隧道客户端错误实现，管理面据此判断「设备离线」，
+// 不必依赖具体客户端包的类型。
+type sessionUnavailable interface {
+	SessionUnavailable() bool
+}
+
+func isSessionUnavailable(err error) bool {
+	var target sessionUnavailable
+	return errors.As(err, &target) && target.SessionUnavailable()
+}
+
 // dispatchKeys 执行隧道下发并返回结果分类。
 func (h *Handler) dispatchKeys(ctx context.Context, robotID string, revoke bool) string {
 	if h.tunnel == nil {
@@ -339,7 +350,7 @@ func (h *Handler) dispatchKeys(ctx context.Context, robotID string, revoke bool)
 	if err == nil {
 		return "sent"
 	}
-	if errors.Is(err, app.ErrSessionUnavailable) {
+	if errors.Is(err, app.ErrSessionUnavailable) || isSessionUnavailable(err) {
 		// 设备离线属于正常业务状态：库侧已吊销，等设备上线重新登录时按库状态生效。
 		return "offline"
 	}

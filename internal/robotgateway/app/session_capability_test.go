@@ -93,7 +93,7 @@ func TestHasScopeBeforeNegotiationIsFalse(t *testing.T) {
 	if registry.HasScope("robot-1", domain.ScopeStateSubscribe) {
 		t.Fatal("未协商授权时不应持有任何能力位")
 	}
-	if err := registry.CapabilitiesGranted("robot-1", "fnv1a:0000000000000001", []string{"state.subscribe"}); err != nil {
+	if err := registry.CapabilitiesGranted("robot-1", "fnv1a:0000000000000001", []string{"state.subscribe"}, []string{"/battery_state"}); err != nil {
 		t.Fatalf("写入授权失败: %v", err)
 	}
 	if !registry.HasScope("robot-1", domain.ScopeStateSubscribe) {
@@ -107,7 +107,7 @@ func TestHasScopeBeforeNegotiationIsFalse(t *testing.T) {
 func TestCapabilitySnapshotIsCopy(t *testing.T) {
 	registry := NewTunnelSessionRegistry()
 	registry.Connected("robot-1")
-	if err := registry.CapabilitiesGranted("robot-1", "rev", []string{"state.subscribe"}); err != nil {
+	if err := registry.CapabilitiesGranted("robot-1", "rev", []string{"state.subscribe"}, []string{"/battery_state"}); err != nil {
 		t.Fatalf("写入授权失败: %v", err)
 	}
 	state, _ := registry.Capability("robot-1")
@@ -162,7 +162,7 @@ func TestDisconnectedDropsAllState(t *testing.T) {
 	if err := registry.HelloRecorded("robot-1", HelloInfo{FirmwareVersion: "0.1.0", FirmwareKnown: true}); err != nil {
 		t.Fatalf("记录 hello 失败: %v", err)
 	}
-	if err := registry.CapabilitiesGranted("robot-1", "rev", []string{"state.subscribe"}); err != nil {
+	if err := registry.CapabilitiesGranted("robot-1", "rev", []string{"state.subscribe"}, []string{"/battery_state"}); err != nil {
 		t.Fatalf("写入授权失败: %v", err)
 	}
 	registry.Disconnected("robot-1")

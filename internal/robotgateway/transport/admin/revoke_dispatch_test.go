@@ -133,3 +133,23 @@ func TestRevokeKeysMarksDispatchFailure(t *testing.T) {
 		t.Fatalf("审计应记录失败: %+v", recorder.events)
 	}
 }
+
+// unavailableStub 模拟隧道客户端的「设备离线」错误（实现 SessionUnavailable 接口，
+// 管理面不需要导入具体客户端包也能分类）。
+type unavailableStub struct{}
+
+func (unavailableStub) Error() string                               { return "client: session unavailable" }
+func (unavailableStub) SessionUnavailable() bool                    { return true }
+func (unavailableStub) RevokeKeys(context.Context, string) error    { return unavailableStub{} }
+func (unavailableStub) ProvisionKeys(context.Context, string) error { return unavailableStub{} }
+
+func TestRevokeKeysTreatsClientUnavailableAsOffline(t *testing.T) {
+	handler, keys, _ := newHandlerWithDispatcher(t, unavailableStub{})
+	rec, body := revokeRequest(t, handler)
+	if rec.Code != http.StatusOK || !keys.revoked {
+		t.Fatalf("库侧吊销应成功: status=%d", rec.Code)
+	}
+	if body.TunnelDispatch != "offline" {
+		t.Fatalf("客户端报设备离线应标记 offline，实际 %q", body.TunnelDispatch)
+	}
+}

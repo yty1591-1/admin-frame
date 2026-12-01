@@ -146,11 +146,17 @@
 - **落点**：`docs/design/robotgateway/backend-integration-requirements.md` 换成 0.1.0 基线：`tunnel_hello` 示例补 `firmware_version`/`ros_profile`，新增 manifest 章节，回执语义改为"`status` 为准、`ack` 兼容"；scope 表与 `internal/robotgateway/domain/capability.go` 双向对账。
 - **验收**：`bash scripts/ci/check-doclinks.sh docs` 绿；`grep -R "SN-ROBOT-001" docs/design/robotgateway` 无残留；scope 名单一一对应。
 
-### GA-09 数据面业务帧与遥测（下一阶段）
+### GA-09 数据面业务帧与遥测（已完成）
 
-- **范围**：`subscribe`/`unsubscribe`/`publish`/`call_service` 四类出站帧 + `status` 关联 + 入站遥测 `publish` 分发；scope 闸门按 §7.1 判定链；请求超时与重试按 §10。
-- **前置**（均已解除）：`GA-03` 的授权结果可用；调用通道按 [ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md) 实现（`/internal/v1/robots/...`）；遥测按 [ADR-0022](../../adr/0022-robot-telemetry-snapshot.md) 落成进程内快照 + `TelemetrySink`，不做集中存储。
-- **验收**：mock 设备完成"订阅 → 收遥测 → 下发运动帧 → 收 `status`"闭环；`deny_scope`/`not_found`/`mode_locked` 三类码可区分。
+- **范围**：`subscribe`/`unsubscribe`/`publish`/`call_service` 四类出站帧 + `status` 关联 + 入站 `publish` 遥测分发；scope 闸门按 §7.1 判定链；超时按 ADR-0021 决策 4。
+- **落地**：
+  - `protocol`：四类出站帧渲染（`msg`/`args` 强制 JSON 对象）、入站遥测解析（带 `id` 的 `publish` 不当遥测）。
+  - `app`：`TelemetrySink`/`TelemetryReader` + `TelemetryCache`（最新值、64 话题/设备、按最久未更新淘汰、淘汰回调计数）；`DeviceRejectError`/`ErrDeviceTimeout`/`ErrScopeDenied`/`ErrResourceNotFound` 下沉到 app 层，避免两个 transport 互相依赖。
+  - `transport/tunnel`：`pending` 请求表按 `id` 关联应答、5 s 超时、迟到应答只记日志；订阅登记与会话同生共死；遥测丢弃按 `unsubscribed`/`no_session`/`cache_evicted`/`malformed` 分类计数。
+  - `internalapi`：新增 `subscriptions`（POST/DELETE）、`publish`、`services:call`、`telemetry` 五个端点；设备失败码映射见 ADR-0021 §5.1。
+  - `robottunnelclient`：对应五个方法 + `APIError`（`errors.Is` 可匹配离线/越权/找不到/配额/超时哨兵）。
+- **验收**（已达）：mock 设备完成"订阅 → 收遥测 → 下发运动帧 → 收 `status`"闭环；`deny_scope`/`not_found`/`mode_locked` 三类码分别映射到 40300/40400/40900；超时返回 50300 且不补发帧（e2e 断言超时后无第二帧）。
+- **边界**：运动仲裁（租约 `generation`、模式切换的幂等性）在设备侧实现，平台只负责透传与失败码分流；平台侧不缓存运动状态，也不重发超时帧。
 
 ### GA-10 台账持久化与灰度矩阵（触发式）
 
@@ -198,7 +204,7 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | `GA-06` | revoke 方向纠正 | 已完成（隧道层） | `Server.RevokeKeys`/`ProvisionKeys`、`KeySetProvisioner.RevokeTrust`、入站帧改为 `unsupported_op`；e2e `TestTunnelIgnoresInboundRevokeKeys`、`TestTunnelPlatformRevokeAndRecover`、`TestTunnelRevokeOfflineDeviceReportsUnavailable`；HTTP 接线见 `GA-06b` |
 | `GA-07` | 契约用例（控制面） | 已完成（12/18） | e2e 22 条全绿，覆盖表见下；`GA-09` 承接剩余 6 条 |
 | `GA-08` | 文档基线同步 | 已完成 | `docs/design/robotgateway/backend-integration-requirements.md` §6 重写为 0.1.0 基线；`SN-ROBOT-001` 残留 0 处；17 个 scope 与 `domain/capability.go` 双向对账一致；doclinks 通过 |
-| `GA-09` | 数据面业务帧与遥测 | 待启动（基础设施已就位） | 内部 API 服务端、客户端封装、契约与错误映射已在 `GA-06b` 落地，GA-09 只需增端点与分派；`protocol` 已提供 `ReadTopics`/`HasReadTopic` 供订阅闸门使用 |
+| `GA-09` | 数据面业务帧与遥测 | 已完成 | e2e 8 条（订阅/退订/发布/服务调用/超时/丢弃分类/快照）+ internalapi 10 条 + client 8 条；设备失败码映射 40300/40400/42900/40900/50300；契约 7 path / 8 operation |
 | `GA-10` | 台账持久化与灰度矩阵 | 待触发 | 真机联调后 |
 | `GA-06b` | `admin-api` → `robot-tunnel` 吊销通道 | 已完成 | 隧道侧 `transport/internalapi`（18 条单测）+ `cmd/internal/robottunnelclient`（6 条）+ 管理面下发 4 条；契约 `api/openapi/internal-robotgateway.yaml`；`DELETE .../keys` 响应新增 `tunnel_dispatch`（sent/offline/unconfigured/failed）并写入审计 |
 | `GA-11` | 隧道控制通道 ADR | 已完成 | ADR-0021（内部 HTTP 通道）+ ADR-0022（遥测快照）；`GA-06b` / `GA-09` 前置解除 |
@@ -219,9 +225,9 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | 10 未知 op → `unsupported_op` | e2e | `TestTunnelUnknownOpKeepsSession` | 已覆盖 |
 | 11 心跳往返 | e2e | `TestTunnelAnswersPing` | 已覆盖 |
 | 12 重连后重走 hello→ack | e2e | `TestTunnelReconnectRedoesHandshake` | 已覆盖 |
-| 13～15 运动/租约/模式 | 数据面 | — | 归 `GA-09` |
-| 16 遥测推送与延迟 | 数据面 | — | 归 `GA-09` |
-| 17～18 `/control/mode` 与 `publish` 参数错误 | 数据面 | — | 归 `GA-09` |
+| 13～15 运动/租约/模式 | 数据面 | `TestTunnelPublishFlowAndDeviceRejection`（`mode_locked` 透传） | 平台侧通路已覆盖；租约仲裁在设备侧 |
+| 16 遥测推送与延迟 | 数据面 | `TestTunnelSubscribeAndTelemetry`、`TestTunnelTelemetryDropReasons` | 推送与分类已覆盖；延迟随 `heartbeat_ms` 变化属设备侧行为，未验证 |
+| 17～18 `/control/mode` 与 `publish` 参数错误 | 数据面 | `TestTunnelPublishFlowAndDeviceRejection`、`protocol` 帧校验单测 | 链路已覆盖；`mode` 取值校验在设备侧 |
 
 > 用例有效性说明：12 条已覆盖用例中，`TestTunnelWithoutManifestHasZeroScope`、`TestTunnelAnswersPing`、`TestTunnelActivatesOnStatusReceipt`、`TestTunnelIgnoresInboundRevokeKeys` 四条所针对的分支在改造前**不存在**（`server.go` 旧会话循环只有 `auth.keys.ack` 与 `auth.revoke_keys` 两个分支，见 §1.2 的行号证据），因此它们在旧实现上必然失败；未做「回滚代码重跑」的动态验证，此处以静态分支缺失为证。
 
@@ -244,3 +250,4 @@ Windows 开发机若无 `bash`/Docker，以 WSL 或 CI 结果为准；不得以"
 | 2026-12-01 | v1.0 | 新建；把 `RW-10`～`RW-17` 落成 `GA-01`～`GA-10` 按序任务，含 `RW-10` 裁决与 `DD-1`～`DD-6` | 契约差距扫描（§1.2）、[剩余工作规划](../remaining-work-plan.md) |
 | 2026-12-01 | v1.1 | `GA-11` 关闭：ADR-0021 定内部通道、ADR-0022 定遥测落地；`GA-06b` / `GA-09` 前置解除并回写状态与风险 | [ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md)、[ADR-0022](../../adr/0022-robot-telemetry-snapshot.md) |
 | 2026-12-01 | v1.2 | `GA-06b` 关闭：隧道内部 API + 管理面客户端落地，吊销从「只落库」变为「库侧 + 设备下发」，响应与审计记录下发结果 | 本文件 §4 GA-06、`api/openapi/internal-robotgateway.yaml` |
+| 2026-12-01 | v1.3 | `GA-09` 关闭：四类业务帧 + 遥测快照落地；错误码复用既有标准码（ADR-0021 §5.1）；契约扩到 7 path / 8 operation | ADR-0021（含 5.1）、ADR-0022、`internal/robotgateway/transport/tunnel/business.go` |

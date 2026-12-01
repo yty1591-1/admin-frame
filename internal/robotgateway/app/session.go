@@ -33,6 +33,8 @@ type SessionState struct {
 	CapabilityRevision string
 	// GrantedScopes 是最近一次 ack 下发的能力位；为空表示零权限。
 	GrantedScopes []string
+	// ReadTopics 是清单中 dir=read 的话题名，订阅闸门的唯一白名单来源。
+	ReadTopics []string
 	// CapabilitiesNegotiated 表示本次会话已装载过授权。
 	CapabilitiesNegotiated bool
 	UpdatedAt              time.Time
@@ -62,6 +64,8 @@ type CapabilityState struct {
 	Revision string
 	// Scopes 是已下发的能力位。
 	Scopes []string
+	// ReadTopics 是清单中 dir=read 的话题名。
+	ReadTopics []string
 	// Negotiated 表示本次会话已装载过授权；false 等价零权限。
 	Negotiated bool
 	// UpdatedAt 是最后一次装载时间。
@@ -152,7 +156,7 @@ func (r *TunnelSessionRegistry) HelloRecorded(robotID string, info HelloInfo) er
 // CapabilitiesGranted 覆盖式记录本次授权结果。
 //
 // 覆盖语义与契约 §5.4 一致：每次 ack 都覆盖上一次，空集等价全部吊销。
-func (r *TunnelSessionRegistry) CapabilitiesGranted(robotID, revision string, scopes []string) error {
+func (r *TunnelSessionRegistry) CapabilitiesGranted(robotID, revision string, scopes, readTopics []string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	state, ok := r.sessions[robotID]
@@ -161,8 +165,11 @@ func (r *TunnelSessionRegistry) CapabilitiesGranted(robotID, revision string, sc
 	}
 	granted := make([]string, len(scopes))
 	copy(granted, scopes)
+	topics := make([]string, len(readTopics))
+	copy(topics, readTopics)
 	state.CapabilityRevision = revision
 	state.GrantedScopes = granted
+	state.ReadTopics = topics
 	state.CapabilitiesNegotiated = true
 	state.UpdatedAt = r.now().UTC()
 	r.sessions[robotID] = state
@@ -179,13 +186,35 @@ func (r *TunnelSessionRegistry) Capability(robotID string) (CapabilityState, err
 	}
 	scopes := make([]string, len(state.GrantedScopes))
 	copy(scopes, state.GrantedScopes)
+	topics := make([]string, len(state.ReadTopics))
+	copy(topics, state.ReadTopics)
 	return CapabilityState{
 		RobotID:    state.RobotID,
 		Revision:   state.CapabilityRevision,
 		Scopes:     scopes,
+		ReadTopics: topics,
 		Negotiated: state.CapabilitiesNegotiated,
 		UpdatedAt:  state.UpdatedAt,
 	}, nil
+}
+
+// HasReadTopic 判断话题是否在该设备清单的只读集合内。
+//
+// 订阅闸门必须同时满足「持有 state.subscribe」与「话题在清单内」：
+// 只查能力位会让平台订阅清单外的话题，设备回 not_found，排障成本更高。
+func (r *TunnelSessionRegistry) HasReadTopic(robotID, topic string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	state, ok := r.sessions[robotID]
+	if !ok || !state.Connected || !state.CapabilitiesNegotiated {
+		return false
+	}
+	for _, name := range state.ReadTopics {
+		if name == topic {
+			return true
+		}
+	}
+	return false
 }
 
 // HasScope 判断会话是否持有指定能力位。
@@ -236,6 +265,9 @@ func (r *TunnelSessionRegistry) Snapshot(robotID string) (SessionState, bool) {
 	scopes := make([]string, len(state.GrantedScopes))
 	copy(scopes, state.GrantedScopes)
 	state.GrantedScopes = scopes
+	topics := make([]string, len(state.ReadTopics))
+	copy(topics, state.ReadTopics)
+	state.ReadTopics = topics
 	return state, true
 }
 
@@ -248,6 +280,9 @@ func (r *TunnelSessionRegistry) List() []SessionState {
 		scopes := make([]string, len(state.GrantedScopes))
 		copy(scopes, state.GrantedScopes)
 		state.GrantedScopes = scopes
+		topics := make([]string, len(state.ReadTopics))
+		copy(topics, state.ReadTopics)
+		state.ReadTopics = topics
 		out = append(out, state)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].RobotID < out[j].RobotID })

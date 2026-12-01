@@ -78,13 +78,20 @@
 | `POST` | `/internal/v1/robots/{robot_id}/keys:revoke` | 下发 `auth.revoke_keys` 并置会话密钥未就绪 | `GA-06b` |
 | `POST` | `/internal/v1/robots/{robot_id}/keys:provision` | 重新下发 `auth.keys`（恢复路径） | `GA-06b` |
 | `POST` | `/internal/v1/robots/{robot_id}/subscriptions` | 订阅只读话题（`topic`、`throttle_ms`） | `GA-09` |
-| `DELETE` | `/internal/v1/robots/{robot_id}/subscriptions/{topic}` | 退订 | `GA-09` |
+| `DELETE` | `/internal/v1/robots/{robot_id}/subscriptions?topic=` | 退订（话题名含 `/`，走查询参数） | `GA-09` |
 | `POST` | `/internal/v1/robots/{robot_id}/publish` | 发布到写话题（`topic`、`msg`） | `GA-09` |
-| `POST` | `/internal/v1/robots/{robot_id}/services/{name}:call` | 调用服务（`args`） | `GA-09` |
+| `POST` | `/internal/v1/robots/{robot_id}/services:call` | 调用服务（`service`、`args` 走请求体） | `GA-09` |
 | `GET` | `/internal/v1/robots/{robot_id}/session` | 会话/密钥/授权/版本台账快照 | 运维与前置快速失败 |
 | `GET` | `/internal/v1/robots/{robot_id}/telemetry` | 遥测最新值快照（见 [ADR-0022](0022-robot-telemetry-snapshot.md)） | `GA-09` |
 
-用 `:verb` 后缀（`keys:revoke`）而不是 `POST /keys/revoke`：动作类端点避免与资源层级混淆，且便于后续按前缀做允许清单细分。
+用 `:verb` 后缀（`keys:revoke`、`services:call`）而不是 `POST /keys/revoke`：动作类端点避免与资源层级混淆，且便于后续按前缀做允许清单细分。
+
+**落地修正（2026-12-01 实现时确定）**：ROS 话题名与服务名都以 `/` 开头，
+
+- `DELETE /subscriptions/{topic}` 会被路径解析拆成多段，改为 `?topic=` 查询参数；
+- `POST /services/{name}:call` 同理，改为 `services:call` + 请求体 `service` 字段。
+
+两处偏差不改变语义，只改变参数承载位置，已在 `api/openapi/internal-robotgateway.yaml` 中固化。
 
 ### 4. 幂等与超时
 
@@ -96,13 +103,23 @@
 
 | 场景 | HTTP / 业务码 | 调用方处置 |
 |---|---|---|
-| 设备无在线会话或密钥未就绪 | `40900` | 查 `GET /session`，不要重试 |
-| 授权不含所需能力位 | `40901`（对应 `deny_scope`） | 停手，走授权申请 |
-| 资源不在设备清单（`not_found`） | `40902` | 查 `capability_manifest` 落库结果，不猜名字 |
-| 模式/租约冲突（`mode_locked` / `lease_invalid`） | `40903` | 按契约 §10 重取租约，不循环重试 |
-| 配额超限（`quota`） | `40904` | 收敛订阅数 |
-| 设备应答超时 | `50400` | 见决策 4，不自动重发 |
-| 隧道内部错误 | `50000` | 告警 |
+| 设备无在线会话或密钥未就绪 | `409` / `40900` | 查 `GET /session`，不要重试 |
+| 授权不含所需能力位（平台侧判定或设备 `deny_scope`） | `403` / `40300` | 停手，走授权申请 |
+| 资源不在设备清单或平台映射（`not_found`） | `404` / `40400` | 查 `capability_manifest` 落库结果，不猜名字 |
+| 模式/租约冲突（`mode_locked` / `lease_invalid`） | `409` / `40900` | 按契约 §10 重取租约，不循环重试 |
+| 配额超限（`quota`） | `429` / `42900` | 收敛订阅数 |
+| 设备应答超时（实现取 `503`） | `503` / `50300` | 见决策 4，不自动重发；文案含 `result unknown` |
+| 隧道内部错误 | `500` / `50000` | 告警 |
+
+### 5.1 错误码落地口径（2026-12-01 实现时确定）
+
+本节最初写入的 `40901`～`40904` / `50400` 在实际落地时改为复用既有标准码，理由：
+
+1. 新增 4 个数字码要同时改 `internal/shared/apperr`（目录 + 语义映射）与 `pkg/httpx.HTTPStatusFromBizCode`（HTTP 状态），而后者的 `default` 分支会把未登记码映射成 `400`——漏改一处就把「权限不足」报成「请求参数错误」，是跨全部通道的风险。
+2. 既有码已经能表达同样的语义分流：`40300` 权限不足、`40400` 资源不存在、`40900` 状态冲突、`42900` 配额、`50300` 依赖不可用。调用方需要的区分（停手 / 改名字 / 重取租约 / 收敛订阅 / 结果未知）一个不少。
+3. 设备失败码本身仍随响应文案返回（`publish rejected by device: mode_locked`），排障不缺信息。
+
+**取舍**：`40900` 同时覆盖「会话不可用」与「模式/租约冲突」，调用方若需要区分，先查 `GET /session`——两者的处置本来就不同（前者换设备，后者重取租约），一次会话查询即可分流。
 
 ### 6. 网络策略
 
@@ -153,3 +170,4 @@
 2. **内部契约是否收敛**：若后续第三个进程也需要内部 API，评估把 `internal.yaml` 与 `internal-robotgateway.yaml` 合并为一个多 `servers` 文档；当前拆开更清晰。
 3. **调用方客户端形态**：`admin-api` 与 `biz-api` 各自手写 HTTP client，还是抽 `pkg/robottunnelclient`。按 `GA-06b` / `GA-09` 实际复用度决定，避免为两个调用点先造一层抽象。
 4. **身份头的可信来源**：本 ADR 依赖集群侧注入身份头。若目标环境没有 mesh/ingress 注入能力，需要改为应用层签名（HMAC + 时间戳）或引入内部 mTLS，届时另立 ADR。
+5. **`40900` 是否拆成独立码**：若出现「调用方必须自动区分会话不可用与模式冲突」的真实场景（例如控制台要自动重取租约），再评估新增数字码并同步 `pkg/httpx` 与语义映射；当前按 §5.1 用会话查询分流。

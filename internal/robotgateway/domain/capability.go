@@ -196,6 +196,15 @@ var resourceCatalog = map[string]ResourceBinding{
 	"/voice/end_session":           {Scope: ScopeVoiceControl},
 }
 
+// ResourceBindingOf 返回资源名对应的能力位与入口限制。
+//
+// 供平台侧在发帧前做「资源 → 能力位」推导（契约 §7.1 判定链第 ② 步）；
+// 名字未登记时返回 false，调用方必须按 deny_scope 处理而不是猜能力位。
+func ResourceBindingOf(resource string) (ResourceBinding, bool) {
+	binding, ok := resourceCatalog[resource]
+	return binding, ok
+}
+
 // AuthorizeResource checks exact resource mapping, entry restriction, and token
 // scopes. Profile allowlists and arbitration state must be checked separately.
 func AuthorizeResource(resource string, entry EntryPoint, scopes []Scope) error {

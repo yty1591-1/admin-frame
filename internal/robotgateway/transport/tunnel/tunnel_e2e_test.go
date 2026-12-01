@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -211,6 +212,11 @@ type harness struct {
 
 // startTunnel 在随机端口启动隧道服务器，测试结束自动关闭。
 func startTunnel(t *testing.T, pki *testPKI, devices *fakeDevices, keys *fakeKeys) *harness {
+	return startTunnelWith(t, pki, devices, keys, nil)
+}
+
+// startTunnelWith 允许用例覆盖 Options（请求超时、指标实现等）。
+func startTunnelWith(t *testing.T, pki *testPKI, devices *fakeDevices, keys *fakeKeys, apply func(*Options)) *harness {
 	t.Helper()
 	authenticator, err := app.NewTunnelAuthenticator(devices)
 	if err != nil {
@@ -230,7 +236,7 @@ func startTunnel(t *testing.T, pki *testPKI, devices *fakeDevices, keys *fakeKey
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, err := NewServer(Options{
+	opts := Options{
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{pki.serverCert},
 			ClientAuth:   tls.RequireAndVerifyClientCert,
@@ -241,7 +247,11 @@ func startTunnel(t *testing.T, pki *testPKI, devices *fakeDevices, keys *fakeKey
 		Sessions:      sessions,
 		ReadTimeout:   2 * time.Second,
 		WriteTimeout:  2 * time.Second,
-	})
+	}
+	if apply != nil {
+		apply(&opts)
+	}
+	server, err := NewServer(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -912,4 +922,275 @@ func waitFor(t *testing.T, timeout time.Duration, condition func() bool, message
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal(message)
+}
+
+// ---- GA-09 数据面 ---------------------------------------------------------
+
+// recordingMetrics 记录遥测与丢弃计数，供断言分类是否正确。
+type recordingMetrics struct {
+	mu        sync.Mutex
+	telemetry []string
+	dropped   []string
+}
+
+func (m *recordingMetrics) ObserveHello(bool, string)       {}
+func (m *recordingMetrics) ObserveManifest(string)          {}
+func (m *recordingMetrics) ObservePing()                    {}
+func (m *recordingMetrics) ObserveInboundOp(string, string) {}
+func (m *recordingMetrics) ObserveTelemetry(topic string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.telemetry = append(m.telemetry, topic)
+}
+
+func (m *recordingMetrics) ObserveTelemetryDropped(reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dropped = append(m.dropped, reason)
+}
+
+func (m *recordingMetrics) droppedFor(reason string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, item := range m.dropped {
+		if item == reason {
+			count++
+		}
+	}
+	return count
+}
+
+// dataPlaneLogin 完成登录并装载清单，返回连接与 reader。
+func dataPlaneLogin(t *testing.T, pki *testPKI, h *harness, manifest string) (*tls.Conn, *bufio.Reader) {
+	t.Helper()
+	conn, reader := loginTunnel(t, pki, h, map[string]any{
+		"op": "tunnel_hello", "robot_id": "robot-1", "firmware_version": "0.1.0", "ros_profile": "rk3588",
+	})
+	// 业务帧的前置条件是密钥已激活：0.1.0 用 status 回执激活。
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "data": map[string]any{}})
+	waitFor(t, 2*time.Second, func() bool {
+		_, err := h.sessions.Ready("robot-1")
+		return err == nil
+	}, "密钥应已激活")
+	// 清单是原始 JSON 文本：用 writeLine 会被序列化成字符串字面量；
+	// 直接写入又必须压成单行，否则隧道按 "\n" 切帧会把半个对象当一帧。
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(manifest)); err != nil {
+		t.Fatalf("清单不是合法 JSON: %v", err)
+	}
+	if _, err := conn.Write(append(compact.Bytes(), '\n')); err != nil {
+		t.Fatalf("写清单失败: %v", err)
+	}
+	if ack := readOp(t, reader, "capability_ack"); ack == nil {
+		t.Fatal("应收到 capability_ack")
+	}
+	return conn, reader
+}
+
+const dataPlaneManifest = `{"op":"capability_manifest","schema":1,"revision":"fnv1a:00000000000000bb","profile":"rk3588",
+ "topics":[{"name":"/battery_state","dir":"read","scope":"state.subscribe"},
+           {"name":"/cmd_vel_limited","dir":"write","scope":"motion.command"}],
+ "services":[{"name":"/stand_up","scope":"body.stand","entry":"tunnel"}]}`
+
+const readOnlyManifest = `{"op":"capability_manifest","schema":1,"revision":"fnv1a:00000000000000cc","profile":"rk3588",
+ "topics":[{"name":"/battery_state","dir":"read","scope":"state.subscribe"}]}`
+
+// 订阅 → 设备回 status → 平台登记订阅；随后遥测可读。
+func TestTunnelSubscribeAndTelemetry(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := dataPlaneLogin(t, pki, h, dataPlaneManifest)
+	defer func() { _ = conn.Close() }()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- h.server.Subscribe(context.Background(), "robot-1", "/battery_state", 200) }()
+	frame := readOp(t, reader, "subscribe")
+	if frame["topic"] != "/battery_state" {
+		t.Fatalf("订阅话题错误: %v", frame["topic"])
+	}
+	if frame["throttle_rate"] != float64(200) {
+		t.Fatalf("节流参数错误: %v", frame["throttle_rate"])
+	}
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "id": frame["id"], "data": map[string]any{"topic": "/battery_state"}})
+	if err := <-errCh; err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+	if subs := h.server.Subscriptions("robot-1"); len(subs) != 1 || subs[0] != "/battery_state" {
+		t.Fatalf("订阅登记错误: %v", subs)
+	}
+
+	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.86}})
+	waitFor(t, 2*time.Second, func() bool {
+		samples, ok := h.server.Telemetry("robot-1", []string{"/battery_state"})
+		return ok && len(samples) == 1
+	}, "遥测应落入快照")
+	samples, _ := h.server.Telemetry("robot-1", nil)
+	if len(samples) != 1 || !strings.Contains(string(samples[0].Payload), "0.86") {
+		t.Fatalf("遥测内容错误: %+v", samples)
+	}
+}
+
+// 清单外的话题：平台侧先拒，不下发帧（避免设备回 not_found 的模糊结论）。
+func TestTunnelSubscribeRejectsTopicOutsideManifest(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := dataPlaneLogin(t, pki, h, readOnlyManifest)
+	defer func() { _ = conn.Close() }()
+
+	err := h.server.Subscribe(context.Background(), "robot-1", "/zsibot/odom", 100)
+	if !errors.Is(err, app.ErrResourceNotFound) {
+		t.Fatalf("期望 ErrResourceNotFound，实际 %v", err)
+	}
+	// 会话仍然可用：ping 有回应。
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 9})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(9) {
+		t.Fatalf("会话应继续可用: %v", pong)
+	}
+}
+
+// 未授予能力位：平台侧 403 语义错误，不下发帧。
+func TestTunnelPublishRequiresScope(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, _ := dataPlaneLogin(t, pki, h, readOnlyManifest)
+	defer func() { _ = conn.Close() }()
+
+	err := h.server.Publish(context.Background(), "robot-1", "/cmd_vel_limited", json.RawMessage(`{"linear":{"x":0.1}}`))
+	if !errors.Is(err, app.ErrScopeDenied) {
+		t.Fatalf("期望 ErrScopeDenied，实际 %v", err)
+	}
+	// 清单里没有的资源同样按资源不存在处理。
+	err = h.server.Publish(context.Background(), "robot-1", "/unknown_topic", json.RawMessage(`{}`))
+	if !errors.Is(err, app.ErrResourceNotFound) {
+		t.Fatalf("期望 ErrResourceNotFound，实际 %v", err)
+	}
+}
+
+// 发布成功路径 + 设备拒绝透传。
+func TestTunnelPublishFlowAndDeviceRejection(t *testing.T) {
+	pki, h, _ := newHarness(t)
+	conn, reader := dataPlaneLogin(t, pki, h, dataPlaneManifest)
+	defer func() { _ = conn.Close() }()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- h.server.Publish(context.Background(), "robot-1", "/cmd_vel_limited", json.RawMessage(`{"linear":{"x":0.1},"generation":2}`))
+	}()
+	frame := readOp(t, reader, "publish")
+	if frame["topic"] != "/cmd_vel_limited" {
+		t.Fatalf("发布话题错误: %v", frame["topic"])
+	}
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "id": frame["id"], "data": map[string]any{}})
+	if err := <-errCh; err != nil {
+		t.Fatalf("发布失败: %v", err)
+	}
+
+	errCh = make(chan error, 1)
+	go func() {
+		errCh <- h.server.CallService(context.Background(), "robot-1", "/stand_up", nil)
+	}()
+	call := readOp(t, reader, "call_service")
+	if call["service"] != "/stand_up" {
+		t.Fatalf("服务名错误: %v", call["service"])
+	}
+	writeLine(t, conn, map[string]any{"op": "status", "level": "error", "msg": "mode_locked", "code": "mode_locked", "id": call["id"]})
+	err := <-errCh
+	var reject *app.DeviceRejectError
+	if !errors.As(err, &reject) || reject.Code != "mode_locked" {
+		t.Fatalf("应透传设备失败码，实际 %v", err)
+	}
+}
+
+// 设备不应答：超时错误，且不自动重发（只下发一次帧）。
+func TestTunnelRequestTimeout(t *testing.T) {
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{RobotID: "robot-1", Version: "v1", JWKS: `{"keys":[{"kid":"k1","kty":"EC"}]}`, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) {
+		opts.RequestTimeout = 150 * time.Millisecond
+	})
+	conn, reader := dataPlaneLogin(t, pki, h, dataPlaneManifest)
+	defer func() { _ = conn.Close() }()
+
+	err := h.server.Subscribe(context.Background(), "robot-1", "/battery_state", 100)
+	if !errors.Is(err, app.ErrDeviceTimeout) {
+		t.Fatalf("期望 ErrDeviceTimeout，实际 %v", err)
+	}
+	// 超时后不得补发：再读一帧应该是 ping 的回执，而不是第二个 subscribe。
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 5})
+	next := readOp(t, reader, "pong")
+	if next["ts_ms"] != float64(5) {
+		t.Fatalf("超时后不应补发订阅: %v", next)
+	}
+}
+
+// 未订阅就推遥测：按 unsubscribed 丢弃；订阅后正常落缓存。
+func TestTunnelTelemetryDropReasons(t *testing.T) {
+	metrics := &recordingMetrics{}
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{RobotID: "robot-1", Version: "v1", JWKS: `{"keys":[{"kid":"k1","kty":"EC"}]}`, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) { opts.Metrics = metrics })
+	conn, reader := dataPlaneLogin(t, pki, h, dataPlaneManifest)
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.5}})
+	waitFor(t, 2*time.Second, func() bool { return metrics.droppedFor("unsubscribed") == 1 }, "未订阅应记为 unsubscribed")
+	if samples, _ := h.server.Telemetry("robot-1", nil); len(samples) != 0 {
+		t.Fatalf("未订阅不应落缓存: %+v", samples)
+	}
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- h.server.Subscribe(context.Background(), "robot-1", "/battery_state", 100) }()
+	frame := readOp(t, reader, "subscribe")
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "id": frame["id"]})
+	if err := <-errCh; err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.7}})
+	waitFor(t, 2*time.Second, func() bool { return len(metrics.telemetry) == 1 }, "订阅后应计入遥测")
+
+	// 畸形遥测（msg 不是对象）单独计数，不误判成 unsubscribed。
+	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": "not-an-object"})
+	waitFor(t, 2*time.Second, func() bool { return metrics.droppedFor("malformed") == 1 }, "畸形遥测应单独计数")
+}
+
+// 退订后停推：新遥测按 unsubscribed 丢弃，缓存保留旧值。
+func TestTunnelUnsubscribeStopsTelemetry(t *testing.T) {
+	metrics := &recordingMetrics{}
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{RobotID: "robot-1", Version: "v1", JWKS: `{"keys":[{"kid":"k1","kty":"EC"}]}`, UpdatedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) { opts.Metrics = metrics })
+	conn, reader := dataPlaneLogin(t, pki, h, dataPlaneManifest)
+	defer func() { _ = conn.Close() }()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- h.server.Subscribe(context.Background(), "robot-1", "/battery_state", 100) }()
+	sub := readOp(t, reader, "subscribe")
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "id": sub["id"]})
+	if err := <-errCh; err != nil {
+		t.Fatalf("订阅失败: %v", err)
+	}
+
+	errCh = make(chan error, 1)
+	go func() { errCh <- h.server.Unsubscribe(context.Background(), "robot-1", "/battery_state") }()
+	unsub := readOp(t, reader, "unsubscribe")
+	writeLine(t, conn, map[string]any{"op": "status", "level": "info", "msg": "ok", "id": unsub["id"]})
+	if err := <-errCh; err != nil {
+		t.Fatalf("退订失败: %v", err)
+	}
+	if subs := h.server.Subscriptions("robot-1"); len(subs) != 0 {
+		t.Fatalf("退订后不应有登记: %v", subs)
+	}
+
+	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.1}})
+	waitFor(t, 2*time.Second, func() bool { return metrics.droppedFor("unsubscribed") == 1 }, "退订后应丢弃")
 }
