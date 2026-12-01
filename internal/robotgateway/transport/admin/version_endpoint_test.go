@@ -119,25 +119,31 @@ func TestListVersionsPassesFilters(t *testing.T) {
 	stub := &stubVersions{entries: []domain.DeviceLedgerEntry{sampleEntry()}}
 	handler := newVersionHandler(t, stub)
 	req := withPrincipal(httptest.NewRequest(http.MethodGet,
-		"/admin/v1/robots/versions?ros_profile=rk3588&firmware_version=0.1.0&limit=5&offset=10", http.NoBody), auth.ChannelAdmin)
+		"/admin/v1/robots/versions?ros_profile=rk3588&firmware_version=0.1.0&page=3&page_size=5", http.NoBody), auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
 	handler.ListVersions(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	// page=3 / page_size=5 → 仓储层 limit=5、offset=10。
 	if stub.lastFilter.ROSProfile != "rk3588" || stub.lastFilter.FirmwareVersion != "0.1.0" ||
 		stub.lastFilter.Limit != 5 || stub.lastFilter.Offset != 10 {
 		t.Fatalf("过滤条件未透传: %+v", stub.lastFilter)
 	}
 }
 
-func TestListVersionsRejectsInvalidLimit(t *testing.T) {
+func TestListVersionsRejectsInvalidPage(t *testing.T) {
 	handler := newVersionHandler(t, &stubVersions{})
-	req := withPrincipal(httptest.NewRequest(http.MethodGet, "/admin/v1/robots/versions?limit=abc", http.NoBody), auth.ChannelAdmin)
-	rec := httptest.NewRecorder()
-	handler.ListVersions(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("非法 limit 应 400，实际 %d", rec.Code)
+	for _, target := range []string{
+		"/admin/v1/robots/versions?page=abc",
+		"/admin/v1/robots/versions?page_size=101",
+	} {
+		req := withPrincipal(httptest.NewRequest(http.MethodGet, target, http.NoBody), auth.ChannelAdmin)
+		rec := httptest.NewRecorder()
+		handler.ListVersions(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: 应 400，实际 %d", target, rec.Code)
+		}
 	}
 }
 

@@ -218,10 +218,19 @@ admin-v1-robots-keys:
     tags: [robot]
     summary: 预置机器人验签公钥
     description: |
-      需要 `robot:keys:write`。只预置为 provisioning，不激活：
-      激活必须等网关 `auth.keys.ack`，否则平台会误判密钥已生效。
-      JWKS 必须只含公钥且每项带唯一 `kid`，出现 `d` / `p` / `q` 等私钥成员直接拒绝。
+      需要 `robot:keys:write`。JWKS 必须只含公钥且每项带唯一 `kid`，
+      出现 `d` / `p` / `q` 等私钥成员直接拒绝。
       写 `robot.keys.stage` 审计事件（只记版本与 kid 数，不记 JWKS 本体）。
+
+      **返回状态取决于是否首版**：
+      - 该设备没有任何 `active` 版本时（首次接入，或全量吊销后重建信任根），
+        预置即激活，返回 `status=active`。不存在「旧密钥仍可用」这个需要
+        等待确认的保护对象，若仍等回执会形成死锁：下发只取 active 版本，
+        而转正又要等设备收到密钥后的回执。
+      - 已有 `active` 版本时（轮换），新版本保持 `provisioning`，等设备
+        `auth.keys` 回执后才转 `active`——提前转正会让还没拿到新公钥的设备验签失败。
+
+      前端必须按返回的 `status` 分支提示，不得假设总是「等待回执」。
     operationId: adminStageRobotKeys
     security:
       - bearerAuth: []
@@ -287,10 +296,18 @@ admin-v1-robots-keys:
                   properties:
                     data:
                       type: object
-                      required: [robot_id, status]
+                      required: [robot_id, status, tunnel_dispatch]
                       properties:
                         robot_id: {type: string}
                         status: {type: string, enum: [revoked]}
+                        tunnel_dispatch:
+                          type: string
+                          enum: [sent, offline, unconfigured, failed]
+                          description: |
+                            吊销指令向隧道进程的下发结果。`sent` 已推送；`offline` 设备当前
+                            未连接、指令未送达（该设备下次登录时公钥已全量吊销，仍会失败）；
+                            `unconfigured` 未配置隧道内部接口，只落了库；`failed` 推送失败。
+                            前端必须展示该值——只提示「已吊销」会让运维以为设备侧已经收到。
       "401":
         $ref: "../../components.yaml#/components/responses/Unauthorized"
       "403":
@@ -354,12 +371,8 @@ admin-v1-robots-versions:
       - in: query
         name: firmware_version
         schema: {type: string}
-      - in: query
-        name: limit
-        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
-      - in: query
-        name: offset
-        schema: {type: integer, minimum: 0, default: 0}
+      - $ref: "../../components.yaml#/components/parameters/Page"
+      - $ref: "../../components.yaml#/components/parameters/PageSize"
     responses:
       "200":
         description: 台账分页

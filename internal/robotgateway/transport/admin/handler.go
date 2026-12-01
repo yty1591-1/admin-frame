@@ -129,10 +129,10 @@ type deviceResponse struct {
 }
 
 type deviceListResponse struct {
-	Items  []deviceResponse `json:"items"`
-	Total  int              `json:"total"`
-	Limit  int              `json:"limit"`
-	Offset int              `json:"offset"`
+	Items    []deviceResponse `json:"items"`
+	Total    int              `json:"total"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"page_size"`
 }
 
 type keySetVersionResponse struct {
@@ -203,22 +203,17 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	query := r.URL.Query()
-	limit, err := parseInt(query.Get("limit"), 20)
+	page, pageSize, err := parsePagination(r)
 	if err != nil {
-		apiresp.FromError(w, apperr.BadRequest("invalid limit"), traceID)
-		return
-	}
-	offset, err := parseInt(query.Get("offset"), 0)
-	if err != nil {
-		apiresp.FromError(w, apperr.BadRequest("invalid offset"), traceID)
+		apiresp.FromError(w, err, traceID)
 		return
 	}
 	devices, total, err := h.devices.List(r.Context(), app.DeviceListQuery{
 		TenantID: query.Get("tenant_id"),
 		Status:   query.Get("status"),
 		Keyword:  query.Get("keyword"),
-		Limit:    limit,
-		Offset:   offset,
+		Limit:    pageSize,
+		Offset:   pageOffset(page, pageSize),
 	})
 	if err != nil {
 		apiresp.FromError(w, mapError(err), traceID)
@@ -228,7 +223,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	for _, d := range devices {
 		items = append(items, toDeviceResponse(d))
 	}
-	apiresp.OK(w, deviceListResponse{Items: items, Total: total, Limit: limit, Offset: offset}, traceID)
+	apiresp.OK(w, deviceListResponse{Items: items, Total: total, Page: page, PageSize: pageSize}, traceID)
 }
 
 // Get 处理 GET /admin/v1/robots/devices/{robot_id}。
@@ -496,7 +491,7 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // ListVersions 处理 GET /admin/v1/robots/versions。
 func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
-	limit, offset, err := parsePage(r)
+	page, pageSize, err := parsePagination(r)
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
@@ -504,8 +499,8 @@ func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	entries, total, err := h.versions.List(r.Context(), domain.DeviceLedgerFilter{
 		ROSProfile:      strings.TrimSpace(r.URL.Query().Get("ros_profile")),
 		FirmwareVersion: strings.TrimSpace(r.URL.Query().Get("firmware_version")),
-		Limit:           limit,
-		Offset:          offset,
+		Limit:           pageSize,
+		Offset:          pageOffset(page, pageSize),
 	})
 	if err != nil {
 		apiresp.FromError(w, mapError(err), traceID)
@@ -515,7 +510,7 @@ func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	for _, entry := range entries {
 		items = append(items, toVersionResponse(entry))
 	}
-	apiresp.OK(w, map[string]any{"items": items, "total": total, "limit": limit, "offset": offset}, traceID)
+	apiresp.OK(w, map[string]any{"items": items, "total": total, "page": page, "page_size": pageSize}, traceID)
 }
 
 // versionBucketResponse 是版本分布的一档。
@@ -549,18 +544,30 @@ func (h *Handler) VersionSummary(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, map[string]any{"items": items, "total": total}, traceID)
 }
 
-// parsePage 解析 limit/offset，默认与设备列表一致（20/0）。
-func parsePage(r *http.Request) (limit, offset int, err error) {
+// parsePagination 解析 page / page_size（API-05：列表强制分页，上限 100）。
+//
+// 超限直接拒绝而不是夹紧：调用方按自己的分页循环翻页时，被静默夹紧会
+// 让它以为「这一页就是能取到的全部」，与它算出的偏移不一致，表现为漏数据
+// 而没有任何报错。
+func parsePagination(r *http.Request) (page, pageSize int, err error) {
 	query := r.URL.Query()
-	limit, err = parseInt(query.Get("limit"), 20)
-	if err != nil {
-		return 0, 0, apperr.BadRequest("invalid limit")
+	page, err = parseInt(query.Get("page"), 1)
+	if err != nil || page < 1 {
+		return 0, 0, apperr.BadRequest("invalid page")
 	}
-	offset, err = parseInt(query.Get("offset"), 0)
+	pageSize, err = parseInt(query.Get("page_size"), 20)
 	if err != nil {
-		return 0, 0, apperr.BadRequest("invalid offset")
+		return 0, 0, apperr.BadRequest("invalid page_size")
 	}
-	return limit, offset, nil
+	if pageSize < 1 || pageSize > 100 {
+		return 0, 0, apperr.BadRequest("page_size must be between 1 and 100")
+	}
+	return page, pageSize, nil
+}
+
+// pageOffset 把 1-based 页码换算成仓储层的 0-based 偏移。
+func pageOffset(page, pageSize int) int {
+	return (page - 1) * pageSize
 }
 
 func toVersionResponse(entry domain.DeviceLedgerEntry) deviceVersionResponse {
