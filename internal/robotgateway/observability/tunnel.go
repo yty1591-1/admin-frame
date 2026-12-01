@@ -21,7 +21,10 @@ type TunnelMetrics struct {
 	telemetry *prometheus.CounterVec
 	dropped   *prometheus.CounterVec
 	ledger    *prometheus.GaugeVec
-	registry  *app.TunnelSessionRegistry
+	// 会话亲和（ADR-0023）：查询分布与写入失败。
+	affinityLookup *prometheus.CounterVec
+	affinityWrite  prometheus.Counter
+	registry       *app.TunnelSessionRegistry
 }
 
 // RegisterTunnel 注册隧道监听就绪、在线会话数与协议处置计数。
@@ -56,6 +59,14 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_inbound_op_total",
 		Help: "Inbound frames by op and disposition (ok/ignored/rejected/unsupported)",
 	}, []string{"op", "result"})
+	affinityLookup := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "robotgateway_affinity_lookup_total",
+		Help: "Tunnel session registry lookups by result (hit/miss/stale/error)",
+	}, []string{"result"})
+	affinityWrite := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "robotgateway_affinity_write_failures_total",
+		Help: "Session registry writes that failed during login; devices stay online but may be unroutable",
+	})
 	ledger := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "robotgateway_tunnel_ledger_devices",
 		Help: "Devices in this process's in-memory version ledger, by ros_profile and firmware_version; not a cluster-wide distribution (use the admin API for that)",
@@ -68,7 +79,10 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		Name: "robotgateway_tunnel_telemetry_dropped_total",
 		Help: "Telemetry samples dropped, by reason (unsubscribed/no_session/cache_evicted/malformed)",
 	}, []string{"reason"})
-	for _, collector := range []prometheus.Collector{listening, sessionsGauge, hello, manifests, pings, inbound, telemetry, dropped, ledger} {
+	for _, collector := range []prometheus.Collector{
+		listening, sessionsGauge, hello, manifests, pings, inbound, telemetry, dropped, ledger,
+		affinityLookup, affinityWrite,
+	} {
 		if err := met.Register(collector); err != nil {
 			return nil, err
 		}
@@ -77,6 +91,7 @@ func RegisterTunnel(met *metrics.Metrics, sessions *app.TunnelSessionRegistry) (
 		listening: listening, sessions: sessionsGauge,
 		hello: hello, manifests: manifests, pings: pings, inbound: inbound,
 		telemetry: telemetry, dropped: dropped, ledger: ledger,
+		affinityLookup: affinityLookup, affinityWrite: affinityWrite,
 		registry: sessions,
 	}, nil
 }
@@ -171,6 +186,53 @@ func (m *TunnelMetrics) ObserveTelemetryDropped(reason string) {
 		return
 	}
 	m.dropped.WithLabelValues(reason).Inc()
+}
+
+// ObserveAffinityWriteFailure 记录一次注册表写入失败。
+func (m *TunnelMetrics) ObserveAffinityWriteFailure() {
+	if m == nil || m.affinityWrite == nil {
+		return
+	}
+	m.affinityWrite.Inc()
+}
+
+// ObserveAffinityLookup 记录一次注册表路由查询结果。
+func (m *TunnelMetrics) ObserveAffinityLookup(result string) {
+	if m == nil || m.affinityLookup == nil {
+		return
+	}
+	m.affinityLookup.WithLabelValues(result).Inc()
+}
+
+// AffinityClientMetrics 是调用方进程的亲和指标（pod 不可达只在客户端可见）。
+//
+// 单独一个类型：隧道进程测不到「命中但连不上」，而调用方进程（admin-api）
+// 没有隧道指标注册表；分开注册避免把两个进程的口径混在一个结构里。
+type AffinityClientMetrics struct {
+	podUnreachable prometheus.Counter
+}
+
+// RegisterAffinityClient 注册调用方侧的亲和指标。
+func RegisterAffinityClient(met *metrics.Metrics) (*AffinityClientMetrics, error) {
+	if met == nil {
+		return nil, nil
+	}
+	counter := prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "robotgateway_affinity_pod_unreachable_total",
+		Help: "Registry hits whose target pod could not be reached; device is online but unroutable",
+	})
+	if err := met.Register(counter); err != nil {
+		return nil, err
+	}
+	return &AffinityClientMetrics{podUnreachable: counter}, nil
+}
+
+// ObserveAffinityPodUnreachable 记录一次「命中但连不上 pod」。
+func (m *AffinityClientMetrics) ObserveAffinityPodUnreachable() {
+	if m == nil || m.podUnreachable == nil {
+		return
+	}
+	m.podUnreachable.Inc()
 }
 
 // ObserveInboundOp 记录一次入站帧处置结果。

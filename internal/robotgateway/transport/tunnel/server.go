@@ -45,6 +45,10 @@ type Metrics interface {
 	ObserveTelemetry(topic string)
 	// ObserveTelemetryDropped 记录一条被丢弃的遥测（按原因分类）。
 	ObserveTelemetryDropped(reason string)
+	// ObserveAffinityWriteFailure 记录一次注册表写入失败（ADR-0023 决策 6）。
+	ObserveAffinityWriteFailure()
+	// ObserveAffinityLookup 记录一次注册表路由查询结果（hit/miss/stale/error）。
+	ObserveAffinityLookup(result string)
 }
 
 // Server 接受设备隧道连接并完成登录、密钥预置与能力授权握手。
@@ -63,6 +67,8 @@ type Server struct {
 	requestTimeout time.Duration
 	// telemetry 是遥测落地实现，默认进程内最新值缓存（ADR-0022）。
 	telemetry app.TelemetrySink
+	// affinity 为空表示不做会话位置登记（单副本或未启用亲和的部署）。
+	affinity *app.SessionAffinity
 
 	mu    sync.RWMutex
 	conns map[string]*sessionConn
@@ -103,6 +109,8 @@ type Options struct {
 	Metrics Metrics
 	// Telemetry 为空时使用进程内最新值缓存（ADR-0022 默认实现）。
 	Telemetry app.TelemetrySink
+	// Affinity 为空表示不登记会话位置（单副本部署即可留空）。
+	Affinity *app.SessionAffinity
 	// RequestTimeout 覆盖等设备应答的上限（0 表示 5s）。
 	RequestTimeout time.Duration
 	ReadTimeout    time.Duration
@@ -163,6 +171,7 @@ func NewServer(opts Options) (*Server, error) {
 		writeTimeout:   opts.WriteTimeout,
 		requestTimeout: opts.RequestTimeout,
 		telemetry:      telemetry,
+		affinity:       opts.Affinity,
 		conns:          make(map[string]*sessionConn),
 		pending:        make(map[string]chan protocol.Status),
 		subs:           make(map[string]map[string]struct{}),
@@ -334,6 +343,16 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	defer s.sessions.Disconnected(session.RobotID)
 	defer s.clearSubscriptions(session.RobotID)
 
+	// 注册会话位置：写失败不阻断登录（ADR-0023 决策 6）。
+	// defer 顺序为 LIFO，这里的注销先于 clearSubscriptions 与 Disconnected 执行。
+	generation, registerErr := s.registerAffinity(ctx, session.RobotID)
+	if registerErr != nil {
+		s.logger.WarnContext(ctx, "tunnel session affinity register failed",
+			"robot_id", session.RobotID, "error", registerErr)
+		s.observeAffinityWriteFailure()
+	}
+	defer s.dropAffinity(ctx, session.RobotID, generation)
+
 	s.recordHello(ctx, hello)
 	_ = s.sessions.HelloRecorded(session.RobotID, helloInfo(hello))
 	s.observeHello(hello)
@@ -368,7 +387,7 @@ func (s *Server) serveSession(ctx context.Context, sc *sessionConn, reader *bufi
 		case "capability_manifest":
 			s.handleManifest(ctx, sc, env.Payload)
 		case "ping":
-			s.handlePing(sc, env.Payload)
+			s.handlePing(ctx, sc, env.Payload)
 		case "auth.keys.ack":
 			s.handleKeysAck(ctx, sc, keyVersion, env.Payload)
 		case "status":
@@ -434,7 +453,10 @@ func (s *Server) handleManifest(ctx context.Context, sc *sessionConn, payload []
 }
 
 // handlePing 回 pong；ts_ms 原样回填设备上报值（设备不校验该值）。
-func (s *Server) handlePing(sc *sessionConn, payload []byte) {
+//
+// 顺带续期会话位置登记：心跳是唯一稳定的周期性信号，断线检测本身由
+// 读超时负责，续期只影响「平台能否找到这台设备」。
+func (s *Server) handlePing(ctx context.Context, sc *sessionConn, payload []byte) {
 	ping := protocol.ParsePing(payload)
 	ts := time.Now().UnixMilli()
 	if ping.TsMs != nil {
@@ -448,6 +470,7 @@ func (s *Server) handlePing(sc *sessionConn, payload []byte) {
 		return
 	}
 	s.observePing()
+	s.renewAffinity(ctx, sc.robotID)
 }
 
 // handleKeysAck 处理 0.1.0 之前的 auth.keys.ack 回执（兼容窗口）。
@@ -614,6 +637,55 @@ func (s *Server) observeTelemetry(topic string) {
 func (s *Server) observeTelemetryDropped(reason string) {
 	if metrics := s.metricsSnapshot(); metrics != nil {
 		metrics.ObserveTelemetryDropped(reason)
+	}
+}
+
+// affinityRegisterTimeout 是登录时登记会话位置的上限。
+//
+// 注册只是让平台能主动调过来，不该让设备为平台的路由表付延迟；
+// 超时后照常完成登录，由心跳续期重试落库。
+const affinityRegisterTimeout = 500 * time.Millisecond
+
+// registerAffinity 登记设备当前连接，返回本次连接的令牌。
+func (s *Server) registerAffinity(ctx context.Context, robotID string) (int64, error) {
+	if s.affinity == nil {
+		return 0, nil
+	}
+	regCtx, cancel := context.WithTimeout(ctx, affinityRegisterTimeout)
+	defer cancel()
+	return s.affinity.Register(regCtx, robotID)
+}
+
+// dropAffinity 删除会话位置登记。
+//
+// 用脱离取消的上下文：连接关闭时传入的 ctx 往往已被取消，直接复用会让
+// 删除请求立刻失败，留下一条要等 60s TTL 才失效的记录。
+func (s *Server) dropAffinity(ctx context.Context, robotID string, generation int64) {
+	if s.affinity == nil || generation == 0 {
+		return
+	}
+	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	if err := s.affinity.Unregister(dropCtx, robotID, generation); err != nil {
+		s.logger.WarnContext(dropCtx, "tunnel session affinity unregister failed",
+			"robot_id", robotID, "error", err)
+	}
+}
+
+// renewAffinity 心跳续期；失败只记 debug，过期会由路由侧体现为不可达。
+func (s *Server) renewAffinity(ctx context.Context, robotID string) {
+	if s.affinity == nil {
+		return
+	}
+	if err := s.affinity.Renew(ctx, robotID); err != nil {
+		s.logger.DebugContext(ctx, "tunnel session affinity renew failed",
+			"robot_id", robotID, "error", err)
+	}
+}
+
+func (s *Server) observeAffinityWriteFailure() {
+	if metrics := s.metricsSnapshot(); metrics != nil {
+		metrics.ObserveAffinityWriteFailure()
 	}
 }
 

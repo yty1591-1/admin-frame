@@ -938,6 +938,10 @@ func (m *recordingMetrics) ObserveHello(bool, string)       {}
 func (m *recordingMetrics) ObserveManifest(string)          {}
 func (m *recordingMetrics) ObservePing()                    {}
 func (m *recordingMetrics) ObserveInboundOp(string, string) {}
+
+func (m *recordingMetrics) ObserveAffinityLookup(string) {}
+
+func (m *recordingMetrics) ObserveAffinityWriteFailure() {}
 func (m *recordingMetrics) ObserveTelemetry(topic string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1223,5 +1227,133 @@ func TestTunnelPersistsFirmwareLedger(t *testing.T) {
 	}
 	if entry.FirmwareVersion != "0.1.0" || !entry.FirmwareKnown || entry.ROSProfile != "rk3588" || entry.ROSDistro != "humble" {
 		t.Fatalf("台账字段错误: %+v", entry)
+	}
+}
+
+// ---- GA-12 会话位置登记 ---------------------------------------------------
+
+// countingSessionRepo 统计注册表写入次数，并可注入写失败。
+type countingSessionRepo struct {
+	inner      domain.TunnelSessionRepository
+	mu         sync.Mutex
+	upserts    int
+	failUpsert bool
+}
+
+func (r *countingSessionRepo) Upsert(ctx context.Context, record domain.TunnelSessionRecord) error {
+	r.mu.Lock()
+	r.upserts++
+	fail := r.failUpsert
+	r.mu.Unlock()
+	if fail {
+		return errors.New("registry unavailable")
+	}
+	return r.inner.Upsert(ctx, record)
+}
+
+func (r *countingSessionRepo) Delete(ctx context.Context, robotID string, generation int64) (bool, error) {
+	return r.inner.Delete(ctx, robotID, generation)
+}
+
+func (r *countingSessionRepo) Lookup(ctx context.Context, robotID string, now time.Time) (domain.TunnelSessionRecord, error) {
+	return r.inner.Lookup(ctx, robotID, now)
+}
+
+func (r *countingSessionRepo) SweepExpired(ctx context.Context, before time.Time, limit int) (int, error) {
+	return r.inner.SweepExpired(ctx, before, limit)
+}
+
+func (r *countingSessionRepo) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.upserts
+}
+
+func newAffinityHarness(t *testing.T, repo domain.TunnelSessionRepository) (*harness, *testPKI) {
+	t.Helper()
+	affinity, err := app.NewSessionAffinity(repo, "robot-tunnel-0", "10.0.0.7")
+	if err != nil {
+		t.Fatalf("构造亲和失败: %v", err)
+	}
+	pki := newTestPKI(t)
+	devices, _ := registeredDevice(t, pki, "robot-1")
+	keys := newFakeKeys()
+	if err := keys.Put(domain.KeySet{
+		RobotID: "robot-1", Version: "v1",
+		JWKS: `{"keys":[{"kid":"k1","kty":"EC"}]}`, UpdatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) { opts.Affinity = affinity })
+	return h, pki
+}
+
+func TestTunnelRegistersSessionLocation(t *testing.T) {
+	repo := memory.NewTunnelSessionRepository()
+	h, pki := newAffinityHarness(t, repo)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	waitFor(t, 2*time.Second, func() bool {
+		_, err := repo.Lookup(context.Background(), "robot-1", time.Now().UTC())
+		return err == nil
+	}, "登录后注册表应有记录")
+	record, err := repo.Lookup(context.Background(), "robot-1", time.Now().UTC())
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if record.PodName != "robot-tunnel-0" || record.PodIP != "10.0.0.7" {
+		t.Fatalf("记录应带 pod 身份: %+v", record)
+	}
+}
+
+func TestTunnelUnregistersOnDisconnect(t *testing.T) {
+	repo := memory.NewTunnelSessionRepository()
+	h, pki := newAffinityHarness(t, repo)
+	conn, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	waitFor(t, 2*time.Second, func() bool {
+		_, err := repo.Lookup(context.Background(), "robot-1", time.Now().UTC())
+		return err == nil
+	}, "登录后注册表应有记录")
+
+	_ = conn.Close()
+	waitFor(t, 3*time.Second, func() bool {
+		_, err := repo.Lookup(context.Background(), "robot-1", time.Now().UTC())
+		return errors.Is(err, domain.ErrSessionRecordNotFound)
+	}, "断开后登记应被删除")
+}
+
+// 心跳续期按 30s 节流：窗口内连发 ping 不应产生额外写入。
+func TestTunnelRenewsAffinityOnPingThrottled(t *testing.T) {
+	repo := &countingSessionRepo{inner: memory.NewTunnelSessionRepository()}
+	h, pki := newAffinityHarness(t, repo)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	waitFor(t, 2*time.Second, func() bool { return repo.count() == 1 }, "登录应写入一次")
+	for i := 0; i < 3; i++ {
+		writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 100 + i})
+		if pong := readOp(t, reader, "pong"); pong == nil {
+			t.Fatal("应回 pong")
+		}
+	}
+	if got := repo.count(); got != 1 {
+		t.Fatalf("节流窗口内不应重复写库，实际写入 %d 次", got)
+	}
+}
+
+// 注册表写失败不阻断登录：设备仍能拿到密钥并得到心跳回应。
+func TestTunnelAffinityWriteFailureKeepsSession(t *testing.T) {
+	repo := &countingSessionRepo{inner: memory.NewTunnelSessionRepository(), failUpsert: true}
+	h, pki := newAffinityHarness(t, repo)
+	conn, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = conn.Close() }()
+
+	writeLine(t, conn, map[string]any{"op": "ping", "ts_ms": 7})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(7) {
+		t.Fatalf("写注册表失败不应影响会话: %v", pong)
+	}
+	if repo.count() == 0 {
+		t.Fatal("应至少尝试写入一次")
 	}
 }

@@ -71,3 +71,40 @@ func TestRefreshLedgerLabels(t *testing.T) {
 		t.Fatalf("刷新后应清零，实际 %v", got)
 	}
 }
+
+// 亲和指标：查询四态标签齐全，写失败计数可读（ADR-0023 §8）。
+func TestAffinityMetrics(t *testing.T) {
+	met, err := pkgmetrics.New(pkgmetrics.Options{Service: "robot-tunnel", Channel: "internal", Env: "test"})
+	if err != nil {
+		t.Fatalf("metrics: %v", err)
+	}
+	tunnelMet, err := RegisterTunnel(met, app.NewTunnelSessionRegistry())
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	for _, result := range []string{"hit", "miss", "stale", "error"} {
+		tunnelMet.ObserveAffinityLookup(result)
+	}
+	tunnelMet.ObserveAffinityWriteFailure()
+	if got := testutil.ToFloat64(tunnelMet.affinityLookup.WithLabelValues("stale")); got != 1 {
+		t.Fatalf("stale 应为 1，实际 %v", got)
+	}
+	if got := testutil.ToFloat64(tunnelMet.affinityWrite); got != 1 {
+		t.Fatalf("写失败应为 1，实际 %v", got)
+	}
+
+	clientMet, err := RegisterAffinityClient(met)
+	if err != nil {
+		t.Fatalf("client register: %v", err)
+	}
+	clientMet.ObserveAffinityPodUnreachable()
+	if got := testutil.ToFloat64(clientMet.podUnreachable); got != 1 {
+		t.Fatalf("pod 不可达应为 1，实际 %v", got)
+	}
+	// nil 接收者必须安全：未配置指标时业务照常跑。
+	var nilMetrics *AffinityClientMetrics
+	nilMetrics.ObserveAffinityPodUnreachable()
+	var nilTunnel *TunnelMetrics
+	nilTunnel.ObserveAffinityLookup("hit")
+	nilTunnel.ObserveAffinityWriteFailure()
+}

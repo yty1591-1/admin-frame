@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -41,6 +42,8 @@ type Options struct {
 	KeySetRepository   app.ProvisionableKeySetProvider
 	// DeviceLedgerRepository 覆盖设备版本台账仓储（默认按环境装配）。
 	DeviceLedgerRepository domain.DeviceLedgerRepository
+	// TunnelSessionRepository 覆盖隧道会话位置注册表（默认按环境装配）。
+	TunnelSessionRepository domain.TunnelSessionRepository
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -140,6 +143,7 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	devices := opts.DeviceRepository
 	keys := opts.KeySetRepository
 	ledger := opts.DeviceLedgerRepository
+	sessionRepo := opts.TunnelSessionRepository
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
@@ -151,6 +155,13 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 				return nil, err
 			}
 			ledger = repository
+		}
+		if sessionRepo == nil {
+			repository, err := persistence.NewTunnelSessionRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			sessionRepo = repository
 		}
 		if devices == nil {
 			repository, err := persistence.NewDeviceRepository(sqlDB)
@@ -176,6 +187,9 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 		if ledger == nil {
 			ledger = memory.NewDeviceLedgerRepository()
 		}
+		if sessionRepo == nil {
+			sessionRepo = memory.NewTunnelSessionRepository()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
@@ -190,8 +204,12 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	}
 	if ledger == nil {
 		// 调用方只注入了设备与公钥仓储时，台账退回内存：它是观测数据，
-		// 缺持久化不影响鉴权，但接口不能因此不可用。
+		// 缺持久化不影响鉴权，但接口因此不可用时排障会失明。
 		ledger = memory.NewDeviceLedgerRepository()
+	}
+	if sessionRepo == nil {
+		// 注册表是纯位置信息，同样退化为内存实现：单副本进程内等价可用。
+		sessionRepo = memory.NewTunnelSessionRepository()
 	}
 	versions, err := app.NewDeviceVersionService(ledger)
 	if err != nil {
@@ -203,7 +221,7 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	}
 
 	if opts.Tunnel.Enable {
-		server, sessions, err := newTunnelServer(devices, keys, ledger, opts.Tunnel)
+		server, sessions, err := newTunnelServer(devices, keys, ledger, sessionRepo, opts.Tunnel)
 		if err != nil {
 			return nil, err
 		}
@@ -217,7 +235,13 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 //
 // 三项依赖缺一不可：验证客户端证书的 CA、把证书身份映射到设备的认证器、
 // 以及在 auth.keys.ack 后才激活公钥的 provisioner。
-func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeySetProvider, ledger domain.DeviceLedgerRepository, opts TunnelOptions) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
+func newTunnelServer(
+	devices domain.DeviceRepository,
+	keys app.ProvisionableKeySetProvider,
+	ledger domain.DeviceLedgerRepository,
+	sessionRepo domain.TunnelSessionRepository,
+	opts TunnelOptions,
+) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
 	if !certPoolNonEmpty(opts.ClientCA) {
 		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
 	}
@@ -237,6 +261,10 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 	if err != nil {
 		return nil, nil, err
 	}
+	affinity, err := buildSessionAffinity(sessionRepo)
+	if err != nil {
+		return nil, nil, err
+	}
 	server, err := tunnel.NewServer(tunnel.Options{
 		TLSConfig: &tls.Config{
 			Certificates: []tls.Certificate{opts.ServerCertificate},
@@ -248,6 +276,7 @@ func newTunnelServer(devices domain.DeviceRepository, keys app.ProvisionableKeyS
 		Provisioner:   provisioner,
 		Sessions:      sessions,
 		Ledger:        deviceLedger,
+		Affinity:      affinity,
 		Logger:        opts.Logger,
 		ReadTimeout:   opts.ReadTimeout,
 		WriteTimeout:  opts.WriteTimeout,
@@ -305,4 +334,38 @@ func devEnv(env, driver string) bool {
 //nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
 func certPoolNonEmpty(pool *x509.CertPool) bool {
 	return pool != nil && len(pool.Subjects()) > 0
+}
+
+// AffinityEnv 是会话亲和的开关变量（on/off，缺省 off）。
+//
+// 只控制「读路径是否按注册表直连 pod」：注册表写入始终进行，否则扩容
+// 那一刻表是空的，要等一轮重连才生效（ADR-0023 迁移第 1 条）。
+const AffinityEnv = "ROBOT_TUNNEL_AFFINITY"
+
+// affinityRequested 表示部署显式要求路由亲和。
+func affinityRequested() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv(AffinityEnv)), "on")
+}
+
+// buildSessionAffinity 构造会话位置登记服务。
+//
+// pod 名优先取 downward API 注入的 POD_NAME，缺失时退回 os.Hostname()
+// （k8s 里 hostname 默认就是 pod 名）。两者都拿不到时：
+//   - 显式开启亲和 → 启动失败。否则会写出一批没有 pod 身份、永远路由不到的记录；
+//   - 未开启 → 返回 nil，本副本只服务设备连接，不参与平台主动调用路由。
+func buildSessionAffinity(repo domain.TunnelSessionRepository) (*app.SessionAffinity, error) {
+	if repo == nil {
+		return nil, nil
+	}
+	podName := strings.TrimSpace(os.Getenv("POD_NAME"))
+	if podName == "" {
+		podName, _ = os.Hostname()
+	}
+	if podName == "" {
+		if affinityRequested() {
+			return nil, fmt.Errorf("robotgateway: %s=on requires POD_NAME or a hostname", AffinityEnv)
+		}
+		return nil, nil
+	}
+	return app.NewSessionAffinity(repo, podName, os.Getenv("POD_IP"))
 }
