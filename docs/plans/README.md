@@ -2,6 +2,10 @@
 
 返回[工程文档](../README.md)。本页按领域提供入口，状态、范围、负责人和验收证据以各计划正文为准。已关闭并完成回写的计划见[历史归档](../archive/README.md)。
 
+## 跨领域
+
+- [剩余工作规划](./remaining-work-plan.md)汇总 `v1.5.0` 之后的 P0 收口、robot-gateway 契约对齐、前端取证与触发式 P2。
+
 ## 平台与配置中心
 
 - [生产就绪实施计划](./platform/production-readiness-implementation-plan.md)维护平台能力缺口、触发条件与验收状态。
@@ -16,3 +20,8 @@
 ## 文件存储
 
 - [文件存储整改计划](./filestore/filestore-remediation-plan.md)记录已关闭的整改项和剩余运维挂账。
+
+## 机器人网关
+
+- [ROS 网关接入文档包](./ros-gateway/README.md)是 `ros-gateway` 0.1.0 面向平台后端的上游契约快照（隧道协议、接入要求、能力清单、Registry OpenAPI），只读参考，不在本仓库回写状态；本仓库侧的落地任务见[剩余工作规划](./remaining-work-plan.md) `RW-10`～`RW-17`。
+- [机器人网关契约对齐开发规划](./robotgateway/contract-alignment-plan.md)把 `RW-10`～`RW-17` 落成按序执行的 `GA-01`～`GA-10`，含 `RW-10` 裁决、双版本兼容策略与控制面/数据面分期。

@@ -56,7 +56,7 @@ Token 使用三段式 JWT。算法仅支持网关实现允许的 ES256 或 EdDSA
 ```json
 {
   "iss": "https://platform.example",
-  "aud": "SN-ROBOT-001",
+  "aud": "XSR3126470000168",
   "sub": "operator-123",
   "nbf": 1795766400,
   "exp": 1795768200,
@@ -152,37 +152,105 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 
 禁止通过不断重连、换角色字段或更改资源名称来绕过拒绝结果。
 
-## 6. 隧道登录与 JWKS 供给
+## 6. 隧道登录、能力授权与密钥供给
 
-设备首先通过 mTLS 建立 TCP/TLS 连接，随后发送一行 JSON：
+本章基线为 `ros-gateway` **0.1.0**（上游契约快照见 [ROS 网关文档包](../../plans/ros-gateway/README.md)）。与旧草案的差异集中在四处：`tunnel_hello` 新增版本字段、新增能力清单与授权回执、`auth.keys` 回执语义、`auth.revoke_keys` 方向。
 
-```json
-{"op":"tunnel_hello","robot_id":"SN-ROBOT-001"}
-```
+### 6.1 `tunnel_hello`（设备 → 平台）
 
-平台需校验设备证书身份与 `robot_id` 一致后，返回成功登录确认：
+设备通过 mTLS 建连后立即发送一行 JSON：
 
 ```json
-{"op":"tunnel_login_ack","ok":true,"robot_id":"SN-ROBOT-001","uplink":"online"}
+{"op":"tunnel_hello","robot_id":"XSR3126470000168","firmware_version":"0.1.0","ros_profile":"rk3588","ros_distro":"humble"}
 ```
 
-拒绝登录时必须返回 `ok:false`，不得继续按已登录设备发送管理命令或密钥。登录确认成功后可发送 JWKS 供给帧：
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `robot_id` | 是 | 设备 SN，与证书身份同源；平台必须与证书指纹绑定的设备记录比对 |
+| `firmware_version` | 是 | 网关软件版本，三段式；0.1.0 之前的固件可能整体缺省该键 |
+| `ros_profile` | 是 | `spike` 或 `rk3588`；旧固件可能缺省 |
+| `ros_distro` | 否 | `humble` / `jazzy`；未编译 ROS 后端时**整个键省略**（不是 `null`） |
+
+平台处置顺序：校验证书 → 校验设备状态为 `active` → 校验 `robot_id` 与设备记录一致 → 记录版本矩阵 → 回登录确认。版本字段**不参与**登录判定：缺失或非法只写台账（`internal/robotgateway/app/ledger.go`）与日志，不拒绝登录，否则旧固件会被整体踢下线且无法灰度。
+
+### 6.2 `tunnel_login_ack`（平台 → 设备）
 
 ```json
-{"op":"auth.keys","jwks":"{\"keys\":[{...JWK...}]}"}
+{"op":"tunnel_login_ack","ok":true,"robot_id":"XSR3126470000168","uplink":"online"}
 ```
 
-当前网关协议将 JWKS 作为 JSON 字符串放在 `jwks` 字段；发送前应确保内容可被网关支持的 JWK 解析器接受。JWKS 至少需要包含 JWT 验签公钥和 PoP 验证公钥（PoP key 可由 token `cnf.jkt` 匹配）；禁止包含 `d` 等私钥成员。收到有效材料后网关返回 status；无效材料不能被视为已配置。
+硬要求：登录后**第一行**、3 s 内、紧凑单行。设备对原始行做文本匹配（判据是 `tunnel_login_ack` 与 `"ok":true`/`"ok": true`，冒号后最多一个空格），美化输出、`ok" : true`、`True` 一律被判为登录失败。拒绝登录必须 `ok:false`，不得继续下发密钥或命令。
 
-全量吊销/清空网关当前信任密钥可发送：
+### 6.3 `capability_manifest` / `capability_ack`（能力授权）
+
+设备登录成功后立即上报一次清单：
+
+```json
+{"op":"capability_manifest","schema":1,"revision":"fnv1a:84ae266a5b320200","profile":"rk3588",
+ "topics":[{"name":"/battery_state","type":"sensor_msgs/msg/BatteryState","dir":"read","scope":"state.subscribe","present":true}],
+ "services":[{"name":"/stand_up","type":"std_srvs/srv/Trigger","scope":"body.stand","entry":"tunnel","present":null}],
+ "extensions":[{"id":"motion","available":true}]}
+```
+
+平台必须按三步裁剪后回 ack：
+
+1. **候选集** = 清单条目声明的 scope（`+` 连接、`-` 表示无需能力）∩ 平台已知目录（`internal/robotgateway/domain/capability.go`）。未登记的 scope 丢弃并记问题，不整组拒绝。
+2. **策略裁剪** = 候选集经 `CapabilityPolicy`（租户/工单维度）。当前默认策略为「候选集全量下发」，工单系统接入时只替换该实现。
+3. **会话写入** = 结果覆盖写入会话授权；结果为空也写入，等价全部吊销。
+
+```json
+{"op":"capability_ack","revision":"fnv1a:84ae266a5b320200","granted":["state.subscribe","control.mode","body.stand"]}
+```
+
+- `revision` 必须**原样回显本次清单**的值；回显旧摘要会让设备判为 `internal` 并保持旧授权。
+- `granted` 必须是字符串数组；空授权输出 `[]` 而不是 `null`，否则设备判为 `unsupported_op`。
+- ack 是**静默**的：设备成功后不回任何帧，平台不得等待回执或空转超时。
+- **未收到清单即零权限**：会话授权状态由 `TunnelSessionRegistry.HasScope` 统一判定，业务入口不得绕开它去读清单候选集。
+- `present:null` 表示未探测，不等于不可用，不能据此禁用能力。
+
+平台实现的落点：`internal/robotgateway/protocol/manifest.go`（解析与候选集）、`internal/robotgateway/app/capability.go`（策略与协商）、`internal/robotgateway/transport/tunnel/server.go`（分派与回帧）。指标：`robotgateway_tunnel_manifest_total{result}`。
+
+### 6.4 `auth.keys` 与回执语义
+
+登录确认后可发送 JWKS 供给帧（`jwks` 是**转义后的 JSON 字符串**，不是嵌套对象）：
+
+```json
+{"op":"auth.keys","version":"v1","jwks":"{\"keys\":[{\"kid\":\"k1\",\"kty\":\"EC\"}]}"}
+```
+
+- 全量替换：设备的信任密钥环被整体替换，轮换时必须一次下发「当前 + 下一把」的完整集合。
+- 只允许公钥成员；含 `d`、`p`、`q` 等私钥字段属于严重错误，必须在下发前拦截。
+- **回执有两种，平台都要认**：0.1.0 固件回 `status{level:"info",msg:"ok",data:{}}`（无 `id`）；旧固件回 `auth.keys.ack{version}`。两路都视为激活成功，且必须幂等（同一会话重复回执不重复激活）。
+- 无回执时密钥保持未就绪，业务入口按 `ErrKeysNotReady` 全拒（fail-closed）。
+
+### 6.5 `auth.revoke_keys`（平台 → 设备）
 
 ```json
 {"op":"auth.revoke_keys"}
 ```
 
-该操作会使之后的新 WS token 鉴权全部失败，应仅用于紧急停用；随后需下发新的有效 `auth.keys` 恢复服务。生产平台应实现独立、审计化的单 `jti`/主体撤销流程；在网关协议明确支持前，不得假设它等价于逐 token 撤销。
+- **方向只能是平台→设备**。设备发来的同名帧不产生任何吊销效果，平台只回 `status{level:"error",code:"unsupported_op",msg:"auth.revoke_keys is platform-initiated"}` 并告警。
+- 平台侧入口是隧道服务的 `RevokeKeys` / `ProvisionKeys`：前者下发吊销并把会话置为密钥未就绪，后者重新下发 `auth.keys` 走恢复路径。
+- 该操作是「清空全部验签公钥」的粗粒度动作，等价不了逐 token 撤销；单点撤销仍走 `POST /api/v1/tokens/{jti}/revoke`。
+- 已知边界：`admin-api` 与 `robot-tunnel` 是不同进程，`DELETE /admin/v1/robots/{id}/keys` 目前只做库侧吊销；把平台下发接到 HTTP 入口需要内部 RPC 通道与鉴权，须先出 ADR（规划 `GA-06b`）。
 
-协议目前没有协商版本字段。平台与网关升级应按兼容矩阵灰度，至少验证字段、JWKS 格式、签名算法、scope 目录和失败行为后再推广。
+### 6.6 心跳 `ping` / `pong`
+
+```json
+{"op":"ping","ts_ms":1795766400123}
+{"op":"pong","ts_ms":1795766400123}
+```
+
+- 设备每个心跳周期（默认 15 s）主动发 `ping`，平台**必须**回 `pong`，`ts_ms` 可原样回填。
+- 回 `pong` 会触发设备冲刷一次遥测队列，因此及时回 `pong` 直接决定遥测延迟（最坏情况等于一个心跳周期）。
+- 设备不因心跳丢失主动断链；平台读超时应覆盖多个心跳周期（当前实现 75 s），不要设成单周期，否则空闲会话会被平台自己踢掉。
+- 指标：`robotgateway_tunnel_ping_total`。
+
+### 6.7 版本识别与灰度
+
+隧道层**没有独立的协议版本字段**。版本识别只能依赖 `tunnel_hello.firmware_version` + `ros_profile` + `ros_distro`，三者应纳入灰度与回滚条件。兼容规则：新增可选字段是兼容变更，新增 `op` 或改变既有帧语义是不兼容变更；能力清单另有 `schema`（当前 `1`），不兼容变更时递增并由平台分支处理。
+
+平台侧台账见 `DeviceFirmwareLedger`，指标见 `robotgateway_tunnel_hello_total{profile,firmware_known}`；固件持久化与分布统计留待规划 `GA-10`。
 
 ## 7. 密钥、安全与运维要求
 
@@ -207,8 +275,10 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 6. scope 正确但资源未在白名单、LAN 调用隧道专属服务、模式不匹配时分别验证 `not_found`、`deny_scope`、`mode_locked`。
 7. `/cmd_vel_limited` 验证 token scope、Shared/ServerOnly 模式、租约与 generation；释放/断连后确认安全停车行为。
 8. 重复使用同一 `jti` 的 token 被拒绝；每个设备/客户端新会话应使用平台新签发 token。
-9. JWKS 轮换后新旧 key 窗口符合约定；执行 `auth.revoke_keys` 后新认证失败，重新 provision 后恢复。
+9. JWKS 轮换后新旧 key 窗口符合约定；由**平台**下发 `auth.revoke_keys` 后设备新认证失败，重新下发 `auth.keys` 并回执后恢复；设备发来的同名帧不产生吊销。
 10. 测量连接并发、订阅/节流、慢客户端、断网重连和密钥更新期间的服务可用性。
+11. 设备上报 `capability_manifest` 后平台回 ack 且 `revision` 原样回显；不发清单或 `granted:[]` 时业务帧全部 `deny_scope`；`schema` 不受支持时不回 ack、只回 `unsupported_op`，会话继续。
+12. 心跳周期内 `ping` 均得到 `pong`，会话跨越 10 个周期不断开；`tunnel_hello` 缺 `firmware_version`/`ros_profile` 时登录仍成功、台账记录为未知版本。
 
 ## 9. 交付物与变更流程
 

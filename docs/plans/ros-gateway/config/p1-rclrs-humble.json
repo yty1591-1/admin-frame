@@ -1,0 +1,24 @@
+{
+  "robot_id": "XSDEV26010000124",
+  "bind": "127.0.0.1:8080",
+  "role": "b_online",
+  "mode": "SHARED",
+  "limits": {
+    "max_sessions": 4,
+    "max_subs_per_session": 16,
+    "min_throttle_ms": 100,
+    "publish_hz": 20
+  },
+  "auth": {
+    "max_attempts": 3,
+    "timeout_ms": 5000,
+    "max_session_ms": 1800000,
+    "clock_skew_ms": 60000
+  },
+  "dev_mock": true,
+  "ros_backend": "rclrs",
+  "ros_distro": "humble",
+  "ros_profile": "rk3588",
+  "ros_node": "ros_gateway_rk3588",
+  "tunnel_bind": null
+}
