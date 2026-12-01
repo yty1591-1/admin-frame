@@ -167,6 +167,13 @@ services:
     depends_on:
       config-api:
         condition: service_healthy
+      # rustfs-init 是一次性 job（建 bucket 后 exit 0）。必须显式声明
+      # service_completed_successfully：否则 `up --wait` 会把它的正常退出
+      # 判为「服务未就绪」，让 make prod-start 以退出码 1 结束，看起来像
+      # 启动失败。migrate 同理，已由 config-api 这样依赖。
+      # 语义上也成立：文件服务的 bucket 由它创建。
+      rustfs-init:
+        condition: service_completed_successfully
     environment:
       <<: *prod-env
       CONFIG_SERVICE_IDENTITY: biz-api
