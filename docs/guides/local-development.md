@@ -57,6 +57,7 @@ docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env u
 - 顺序：`migrate` → `config-api` → `install-runner`（begin/apply/complete）→ `worker` / 三端 API
 - 每个进程注入独立 `CONFIG_SERVICE_IDENTITY` 与唯一 `ADMIN_FRAME_ID_NODE_ID`
 - 安装向导 overrides：`db.driver=mysql`、`redis.addr=redis:6379`、`auth.mode=jwt`、`storage.driver=memory`
+- 手工导入模板：[`deploy/compose/install/`](../../deploy/compose/install/)（`dev.yaml` 对齐本栈；勿放入 `configs/`）
 - 日志：`docker compose -f deploy/compose/local.yml logs -f admin-api`
 
 ### 2.3 破坏性重置密钥表

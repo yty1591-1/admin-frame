@@ -1,0 +1,59 @@
+# 安装导入模板：CONFIGCENTER_ENV=prod
+# 生产基线：须替换桶名/区域/Redis 地址；禁止把样例凭据用于真实环境。
+# db.dsn / Vault / mTLS 走部署 env，不在本文件。
+
+db:
+  driver: mysql
+
+storage:
+  driver: s3
+  s3:
+    bucket: REPLACE_ME_PROD_BUCKET
+    region: REPLACE_ME_REGION
+    endpoint: ""
+    force_path_style: false
+
+redis:
+  addr: REPLACE_ME_REDIS_HOST:6379
+
+auth:
+  mode: jwt
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: true
+  driver: db
+
+idempotency:
+  enabled: true
+  required: true
+  driver: redis
+
+rate_limit:
+  enabled: false
+  driver: redis
+
+log:
+  level: info
+  format: json
+
+identity:
+  mfa:
+    admin_required: true
+
+notification:
+  channels:
+    email:
+      driver: disabled
+    sms:
+      driver: disabled
+    push:
+      driver: disabled

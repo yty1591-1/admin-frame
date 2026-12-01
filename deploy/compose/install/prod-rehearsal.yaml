@@ -1,0 +1,65 @@
+# 安装导入模板：make prod-up（CONFIGCENTER_ENV=prod + RustFS）
+# 对齐 deploy/compose/prod-rehearsal.yml；凭据为公开演练值，禁止用于真实环境。
+
+db:
+  driver: mysql
+
+storage:
+  driver: s3
+  s3:
+    bucket: admin-frame
+    region: us-east-1
+    endpoint: http://rustfs:9000
+    force_path_style: true
+    # 以下敏感键写入密钥子域；值为 compose 公开演练凭据。
+    access_key: rustfsadmin
+    secret_key: rustfsadmin
+
+redis:
+  addr: redis:6379
+  # 与 deploy/compose/prod-rehearsal.yml 的 `--requirepass prod-rehearsal-redis` 对齐：
+  # 缺这个键时安装本身能完成，但连通性探测会 WRONGPASS，阻塞键会一直挂在
+  # platform/redis.addr 上（reason=connectivity_failed），看起来像地址没填。
+  password: prod-rehearsal-redis
+
+auth:
+  mode: jwt
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: true
+  driver: db
+
+idempotency:
+  enabled: true
+  required: true
+  driver: redis
+
+rate_limit:
+  enabled: false
+  driver: redis
+
+log:
+  level: info
+  format: json
+
+identity:
+  mfa:
+    admin_required: true
+
+notification:
+  channels:
+    email:
+      driver: disabled
+    sms:
+      driver: disabled
+    push:
+      driver: disabled

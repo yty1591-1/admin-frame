@@ -32,6 +32,7 @@ make prod-vault-init    # transit/keys/configcenter
 make prod-start         # 构建并拉起 migrate + 五进程（导出 VAULT_TOKEN）
 make prod-status
 # 浏览器打开 Admin /setup/install，填入 CONFIG_INSTALL_SETUP_TOKEN 完成播种
+# 可上传 deploy/compose/install/prod-rehearsal.yaml 预填（RustFS + Redis）
 ```
 
 > **禁止**：在 WSL 里用 `nohup` 拉 Windows `.exe`。应用与依赖一律走 Docker Compose。
@@ -76,6 +77,7 @@ docker compose -f deploy/compose/prod-rehearsal.yml down
 |------|------|
 | `deploy/compose/prod.env.example` | 可跟踪样例 |
 | `deploy/compose/prod.env` | 本机 dotenv（gitignore） |
+| `deploy/compose/install/prod-rehearsal.yaml` | 首装导入模板（RustFS；非运行时 configs） |
 | `deploy/compose/prod-rehearsal.yml` | MySQL/Redis/RustFS/Vault + 应用栈（端口绑 `127.0.0.1`） |
 | `deploy/compose/prod/vault.hcl` | Vault file 存储配置 |
 | `deploy/compose/prod/gen-mtls-certs.sh` | 自签 CA / server / 各进程 client 证书 |

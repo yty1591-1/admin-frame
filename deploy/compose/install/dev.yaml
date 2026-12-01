@@ -1,0 +1,54 @@
+# 安装导入模板：CONFIGCENTER_ENV=dev
+# 对齐 deploy/compose/local.yml + install-wizard.sh（MySQL / Redis / JWT）。
+# 对象存储默认 memory；需要文件中心时改 storage.driver 并加 --profile object。
+
+db:
+  driver: mysql
+
+storage:
+  driver: memory
+
+redis:
+  addr: redis:6379
+
+auth:
+  mode: jwt
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: false
+  driver: db
+
+idempotency:
+  enabled: true
+  required: false
+  driver: redis
+
+rate_limit:
+  enabled: false
+  driver: redis
+
+log:
+  level: debug
+  format: json
+
+identity:
+  mfa:
+    admin_required: false
+
+notification:
+  channels:
+    email:
+      driver: memory
+    sms:
+      driver: memory
+    push:
+      driver: memory

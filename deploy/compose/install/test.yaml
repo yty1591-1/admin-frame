@@ -1,0 +1,53 @@
+# 安装导入模板：CONFIGCENTER_ENV=test
+# 对齐 CI / 集成测试：MySQL + Redis；存储 memory 以免强依赖对象存储。
+
+db:
+  driver: mysql
+
+storage:
+  driver: memory
+
+redis:
+  addr: redis:6379
+
+auth:
+  mode: jwt
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: false
+  driver: db
+
+idempotency:
+  enabled: true
+  required: false
+  driver: redis
+
+rate_limit:
+  enabled: false
+  driver: redis
+
+log:
+  level: info
+  format: json
+
+identity:
+  mfa:
+    admin_required: false
+
+notification:
+  channels:
+    email:
+      driver: memory
+    sms:
+      driver: memory
+    push:
+      driver: memory

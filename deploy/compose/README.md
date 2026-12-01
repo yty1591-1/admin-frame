@@ -20,3 +20,5 @@ cp deploy/compose/prod.env.example deploy/compose/prod.env
 ```
 
 prod 演练辅助脚本在 [`prod/`](./prod/)：`gen-mtls-certs.sh`、`vault-init.sh`、`reset-config-secrets.sh`、`vault.hcl`。
+
+首装导入 YAML 模板在 [`install/`](./install/)（按 `CONFIGCENTER_ENV` 选用；经 `/setup/install` 上传，不是运行时 `configs/`）。
