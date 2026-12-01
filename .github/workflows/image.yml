@@ -58,22 +58,87 @@ env:
   # scripts/ci/install-trivy.sh 的 DEFAULT_VERSION 一致，三处不同会让
   # 「扫的版本」与「装好的版本」错位。
   TRIVY_VERSION: 0.70.0
-  # 漏洞库来源。默认 ghcr.io，但 Harbor 的 pull-through cache 只代理 docker.io
-  # （2026-11-29 实测：admin_frame 项目拉 ghcr 镜像返回 401），自建 runner 上
-  # ghcr 大文件易中断。public.ecr.aws 是 AWS 官方公开镜像库，匿名可拉，且本地
-  # scripts/ci/check-image-scan.sh 已统一用它 —— 两边同源，扫出的结论才可比。
-  TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
-  TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
+  # 漏洞库多源回退（逗号分隔）：任一源 TOOMANYREQUESTS / 超时则试下一个。
+  # 顺序：ECR Public → GHCR → Docker Hub（与 aquasecurity 官方建议一致）。
+  # 本地 scripts/ci/check-image-scan.sh 保持同一列表，扫描结论才可比。
+  TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2,aquasec/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1,aquasec/trivy-java-db:1
   # docker.io 拉取镜像（buildkit 前导镜像 + 基础镜像）。默认走公共加速代理
   # docker.1ms.run；自建 runner / GitHub hosted 均适用。换地址或强制直连：
   # 设 Repository variable DOCKERHUB_MIRROR（设为 "-" 表示直连 docker.io）。
   DOCKERHUB_MIRROR: ${{ vars.DOCKERHUB_MIRROR || 'docker.1ms.run' }}
 
 jobs:
+  # 矩阵 8 路并发时若各自冷拉 trivy-db，会在 GitHub 共享出口 IP 上撞
+  # ECR Public 匿名配额（TOOMANYREQUESTS: Data limit exceeded）。
+  # 先串行暖库并写入按日 cache，再让 image matrix 复用。
+  trivy-db:
+    name: warm trivy DB cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # workspace 仅在 job 上下文可靠；与 trivy-action 默认 cache-dir 对齐。
+      TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore Trivy binary from cache
+        id: trivy-bin
+        uses: actions/cache@v5
+        with:
+          path: /opt/trivy-toolchain/bin
+          key: trivy-bin-${{ env.TRIVY_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Install Trivy (multi-source)
+        run: bash scripts/ci/install-trivy.sh "${TRIVY_VERSION}"
+
+      - name: Verify Trivy
+        run: |
+          if ! command -v trivy >/dev/null 2>&1; then
+            echo "::error::trivy 未在 PATH 中，install-trivy.sh 未生效" >&2
+            exit 1
+          fi
+          trivy --version
+          if ! trivy --version | grep -q "Version: ${TRIVY_VERSION}"; then
+            echo "::error::trivy 版本与 TRIVY_VERSION=${TRIVY_VERSION} 不符" >&2
+            exit 1
+          fi
+
+      - name: Cache date key
+        id: date
+        run: echo "date=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vulnerability DB cache
+        id: db-cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.TRIVY_CACHE_DIR }}
+          # 与 trivy-action@v0.36 内置 key 对齐，matrix 命中同一份暖库。
+          key: cache-trivy-${{ steps.date.outputs.date }}
+          restore-keys: cache-trivy-
+
+      - name: Download vulnerability DBs
+        if: steps.db-cache.outputs.cache-hit != 'true'
+        env:
+          TRIVY_CACHE_DIR: ${{ env.TRIVY_CACHE_DIR }}
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORY }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${TRIVY_CACHE_DIR}"
+          echo "拉取 vuln DB（多源回退）：${TRIVY_DB_REPOSITORY}"
+          trivy image --download-db-only --cache-dir "${TRIVY_CACHE_DIR}"
+          echo "拉取 Java DB（多源回退）：${TRIVY_JAVA_DB_REPOSITORY}"
+          trivy image --download-java-db-only --cache-dir "${TRIVY_CACHE_DIR}"
+
   image:
     name: image (${{ matrix.cmd }})
+    needs: [trivy-db]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      TRIVY_CACHE_DIR: ${{ github.workspace }}/.cache/trivy
     strategy:
       fail-fast: false
       matrix:
@@ -333,6 +398,9 @@ jobs:
           version: v${{ env.TRIVY_VERSION }}
           # 跳过 action 内建的 setup-trivy（它会 clone github.com 源码）。
           skip-setup-trivy: "true"
+          # 复用 warm job 写入的按日 cache；与 action 默认一致，显式写出防漂移。
+          cache: "true"
+          cache-dir: ${{ env.TRIVY_CACHE_DIR }}
 
       - name: SBOM (CycloneDX, by digest)
         # RELS-13：SBOM 与镜像同源（同一个 digest），不做「先造 SBOM 再补镜像」的事。
@@ -348,6 +416,8 @@ jobs:
           exit-code: "0"
           version: v${{ env.TRIVY_VERSION }}
           skip-setup-trivy: "true"
+          cache: "true"
+          cache-dir: ${{ env.TRIVY_CACHE_DIR }}
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@v7

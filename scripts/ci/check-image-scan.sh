@@ -21,8 +21,9 @@ IMAGES="${IMAGES:-admin-api}"
 TAG="${SCAN_TAG:-ci-scan}"
 # mirror.gcr.io / ghcr 在部分网络下会超时或 EOF；允许用 TRIVY_* 覆盖。
 TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-15m}"
-TRIVY_DB_REPOSITORY="${TRIVY_DB_REPOSITORY:-public.ecr.aws/aquasecurity/trivy-db:2}"
-TRIVY_JAVA_DB_REPOSITORY="${TRIVY_JAVA_DB_REPOSITORY:-public.ecr.aws/aquasecurity/trivy-java-db:1}"
+# 与 image.yml 同源：多源回退，避免单一 registry 触发 TOOMANYREQUESTS。
+TRIVY_DB_REPOSITORY="${TRIVY_DB_REPOSITORY:-public.ecr.aws/aquasecurity/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2,aquasec/trivy-db:2}"
+TRIVY_JAVA_DB_REPOSITORY="${TRIVY_JAVA_DB_REPOSITORY:-public.ecr.aws/aquasecurity/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1,aquasec/trivy-java-db:1}"
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "error: docker 不可用；镜像扫描依赖 docker build" >&2

@@ -520,7 +520,7 @@ Waiting 11 seconds before trying again      # 再等 20s，第 3 次后判失败
 | 谁来装 | `scripts/ci/install-trivy.sh` | 执行扫描的 `entrypoint.sh` 只按 PATH 找二进制（`TRIVY_CMD="${TRIVY_CMD:-trivy}"`），装进 PATH 即可 |
 | 下载源 | gh-proxy → ghfast → github.com 直连 | release 资产与源码 clone 是两条链路：前者只要 HTTP GET，可被反代；后者要 git 协议 + 凭据 |
 | 校验 | 官方 `trivy_<ver>_checksums.txt` 的 sha256，取不到即 `exit 1` | 扫描器二进制是供应链信任根，**不得**用「体量像不像」兜底 |
-| 漏洞库源 | `public.ecr.aws/aquasecurity/trivy-db:2`（`TRIVY_DB_REPOSITORY`） | 见下 |
+| 漏洞库源 | 多源回退：`public.ecr.aws` → `ghcr.io` → `aquasec`（`TRIVY_DB_REPOSITORY`） | 见下；warm job + 按日 Actions cache 防矩阵并发撞配额 |
 | 安装位置 | 默认 `/opt/trivy-toolchain`，`GITHUB_PATH` 前置 | 与 Node 同理，不污染 runner harness |
 | 版本 | workflow 级 `TRIVY_VERSION` 单点定义 | 三处对账：`env.TRIVY_VERSION` / action `version: v${{ env.TRIVY_VERSION }}` / 脚本 `DEFAULT_VERSION`；不一致会让「扫的版本」与「装好的版本」错位 |
 | 断言 | `Verify Trivy` 检查 PATH + 版本 | 把「没装上」提前暴露，不伪装成后续扫描失败 |
@@ -536,22 +536,24 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 `library` 一个公开项目；registry 协议拉 `admin_frame/aquasecurity/trivy-db`
 返回 `401 UNAUTHORIZED`，而同一令牌拉 docker.io 代理路径正常）。
 
-因此 db 统一改用 **`public.ecr.aws/aquasecurity/trivy-db:2`**（`TRIVY_DB_REPOSITORY`
-+ `TRIVY_JAVA_DB_REPOSITORY`）：
+因此 db 采用 **多源回退 + 按日 cache**（`TRIVY_DB_REPOSITORY` /
+`TRIVY_JAVA_DB_REPOSITORY`）：
 
-| 项 | 结果 |
+| 项 | 约定 |
 |---|---|
-| 匿名 token 端点 | `200`（`public.ecr.aws/token`，需跟随 301 到带斜杠的路径，否则 `400`） |
-| `trivy-db:2` manifest | `200`（匿名 bearer 即可拉） |
-| 与本地一致 | `scripts/ci/check-image-scan.sh` 早已用同一地址 —— **两边同源，扫描结论才可比** |
+| 源顺序 | `public.ecr.aws/...` → `ghcr.io/aquasecurity/...` → `aquasec/...`（Docker Hub） |
+| 限流症状 | ECR Public 匿名配额：`TOOMANYREQUESTS: Data limit exceeded`（按共享出口 IP 计） |
+| warm job | `trivy-db` 先串行 `--download-db-only` / `--download-java-db-only`，写入 `cache-trivy-<UTC-date>` |
+| matrix | `image` job `needs: [trivy-db]`，`trivy-action` `cache: true` + 同一 `cache-dir` |
+| 与本地一致 | `scripts/ci/check-image-scan.sh` 使用同一多源列表 —— **两边同源，扫描结论才可比** |
 
 两个易踩点：
 
 1. `TRIVY_DB_REPOSITORY` 必须在 workflow 里**显式下发到 trivy 步骤的 `env:`**，
    不要依赖 workflow 级 `env` 的隐式继承：composite action 的步骤环境在 act runner
-   上继承行为不稳定，漏传会静默退回 `ghcr.io`，又变成「本地绿、远端红」。
-2. 仍拉不动时才用重手段：把 db 同步到自建 registry，或预置 db 文件并用
-   `--skip-db-update`。**不要**为此关闭扫描。
+   上继承行为不稳定，漏传会静默退回单一 `ghcr.io`，又变成「本地绿、远端红」。
+2. 仍拉不动时才用重手段：ECR Public OIDC 登录、或把 db 同步到自建 registry。
+   **不要**为此关闭扫描。
 
 **推广口径**：凡 `uses:` 的 action 若在其 `action.yaml` 里有 `skip-*-setup` /
 `skip-*-install` 类输入，或运行时会 clone 第三方仓库，一律按本节处理 ——
