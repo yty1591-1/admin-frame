@@ -1,6 +1,6 @@
 # 机器人网关管理页面（A 端）前端规划
 
-> **状态**：待启动（v1.0，2026-12-01）；基线 `e48a893` 之后的 `robot-tunnel` 冒烟提交
+> **状态**：已实施（v1.1，2026-12-01）；四处契约缺陷已修，三个页面已落文件并进构建产物
 > **定位**：`internal/robotgateway/transport/admin` 已暴露设备、验签公钥与版本台账三组管理接口（10 条路由），而 `frontend/apps/web-admin` 下**没有任何机器人页面**：`views/`、`api/`、`locales` 三处 `robot` 检索均为 0 命中，`iam_menu` 也无机器人菜单节点（迁移 `000043` 只播种了 4 条权限码）。本文件把这些接口落成可执行、可验收的前端页面任务，并把会阻断页面工作的契约缺陷单列在前置任务里
 > **效力**：任务范围与验收标准对合入有约束力；关闭须回写「七、状态跟踪」并附命令与输出
 > **上游**：[机器人网关契约对齐开发规划](../robotgateway/contract-alignment-plan.md)（`GA-02`～`GA-12` 的后端能力）、[前端开发规范](../../standards/frontend-standards.md)（`FE-*`，本文所有任务以它为验收依据）、[前端规范与门禁整改计划](./frontend-remediation-plan.md)（门禁接入现状）
@@ -52,6 +52,8 @@
 | `Q4` | 预置公钥的契约说明与实现相反 | 契约 `robotgateway.yaml:221-224` 写“只预置为 provisioning，不激活”；实现 `app/keys_admin.go` 在**首版**预置后立即激活（上一轮冒烟修复的首次接入死锁） | 前端按契约统一提示“已预置，等待回执”，对首版是错的——设备其实已经可以登录 |
 
 > `Q1` 与 `Q2` 是同一件事的两面，修的时候一起改；`Q3` 与 `Q4` 是纯契约文字补齐，风险极低。
+>
+> **实施结果（v1.1）**：四条已全部修掉，证据见 §7。`Q1`/`Q2` 由 `RG-B-01` 一并修（`parsePagination` + `pageOffset`），`Q3` → `RG-B-02`，`Q4` → `RG-B-03`。
 
 ---
 
@@ -267,7 +269,7 @@ go test ./internal/robotgateway/... ./internal/iam/menuview/ -count=1
 
 # 契约与数据
 bash scripts/ci/check-openapi.sh      # 本机 Windows 的 breaking 段会因 tar 路径失败并降级为 "validate only"，属环境限制；validate 段须为 OK
-go test ./internal/robotgateway/transport/admin/ -run TestPagination -count=1   # 用例随 RG-B-01 新增；当前尚无，跑不到属预期
+go test ./internal/robotgateway/transport/admin/ -run 'TestList|TestListVersions' -count=1
 bash scripts/ci/check-migrations.sh
 bash scripts/ci/check-layering.sh
 bash scripts/ci/check-doclinks.sh docs
@@ -293,18 +295,20 @@ make frontend-check
 
 | 编号 | 任务 | 状态 | 证据 |
 |---|---|---|---|
-| `RG-B-01` | 分页统一为 `page`/`page_size` | 待启动 | 实测 `page=2&page_size=1` → `limit=20,offset=0`（参数被忽略） |
-| `RG-B-02` | 吊销响应契约补 `tunnel_dispatch` | 待启动 | 实现已有（`handler.go:349`），契约缺 |
-| `RG-B-03` | 预置契约说明修正（`Q4`） | 待启动 | 契约写“不激活”，实现首版即激活 |
-| `RG-UI-01` | 请求层与类型 | 待启动 | — |
-| `RG-UI-02` | 设备列表页 | 待启动 | — |
-| `RG-UI-03` | 设备详情页 | 待启动 | — |
-| `RG-UI-04` | 版本台账页 | 待启动 | — |
-| `RG-UI-05` | 菜单 + 白名单 | 待启动 | `menuview` 白名单当前 25 条，无 `robot` |
-| `RG-UI-06` | 文案 | 待启动 | `page.json` 无 `robot` 段 |
-| `RG-UI-07` | 单测 | 待启动 | — |
-| `RG-UI-08` | 门禁与回写 | 待启动 | — |
-| `RG-B-05` | 设备在线状态端点 | 本期不做 | 需先把会话注册表接进 `admin-api` |
+| `RG-B-01` | 分页统一为 `page`/`page_size` | 已完成 | `handler.go` 新增 `parsePagination`/`pageOffset`，`List` 与 `ListVersions` 改读 `page`/`page_size`；契约两处列表 schema 改 `page`/`page_size`。实测：`page=2&page_size=1` → `page=2, page_size=1, items=0`（第二页确为空）；`page_size=101` → `400/40000 page_size must be between 1 and 100`；`page_size=100` 正常返回。新增用例 `TestListRejectsOversizePageSize`、`TestListMapsPageToOffset`、`TestListDefaultsToFirstPage`，台账侧改 `TestListVersionsPassesFilters`（page=3/size=5 → limit=5/offset=10） |
+| `RG-B-02` | 吊销响应契约补 `tunnel_dispatch` | 已完成 | `robotgateway.yaml` DELETE 200 响应新增 `tunnel_dispatch`（`sent`/`offline`/`unconfigured`/`failed`）并写明各值含义；本地 ref 校验 90 文件 / 2498 处 `$ref` 全解析、`required` 全在 `properties` 内 |
+| `RG-B-03` | 预置契约说明修正 | 已完成 | `robotgateway.yaml` POST keys 描述改为「首版即激活、轮换待回执」，并显式写明「前端必须按返回 `status` 分支提示」；与 `TestStageActivatesFirstKeySet` / `TestStageKeepsRotationVersionProvisioning` / `TestStageAfterRevokeActivatesAgain` 三条用例行为一致 |
+| `RG-UI-01` | 请求层与类型 | 已完成 | `api/robotgateway/{index,types,errors}.ts`：10 个函数经 `requestClient`（相对导入 `../request`，不用 `#/api/*` 深导入），列表复用 `toPageQuery`；`validateFingerprint`/`validateJwksText` 镜像后端规则 |
+| `RG-UI-02` | 设备列表页 | 已完成 | `views/robot/device/index.vue`：三筛选、指纹缩写+Tooltip、注册弹窗（租户下拉无权限时降级手输）、启停二次确认 |
+| `RG-UI-03` | 设备详情页 | 已完成 | `views/robot/device-detail/index.vue`：公钥页签（四态标签、预置分支提示、吊销展示 `tunnel_dispatch`）+ 台账页签（404 解释为未上报） |
+| `RG-UI-04` | 版本台账页 | 已完成 | `views/robot/versions/index.vue`：筛选、分页、分布表格（未知版本置顶 + 占比条，未引图表库） |
+| `RG-UI-05` | 菜单 seed + 白名单 | 已完成 | 迁移 `000048` 已应用到演练库；`/admin/v1/iam/me/menus` 实测下发 `RobotGateway`（catalog）+ `RobotDevice` + `RobotDeviceDetail`（hide_in_menu）+ `RobotVersions`；`go test ./internal/iam/menuview/` 三条用例全绿（含 seed 反向扫描） |
+| `RG-UI-06` | 文案 | 已完成 | `zh-CN`/`en-US` 的 `page.json` 各新增 `robot` 段（97 个叶子 key）；三个页面无硬编码中文；`check:cspell` 995 文件 0 问题（新增词典词 `unconfigured`） |
+| `RG-UI-07` | 单测 | 已完成 | `api/__tests__/robotgateway-errors.test.ts` 24 条（指纹 5 + 归一化 3 + JWKS 16）；`web-admin` 77 条全绿，覆盖率 85.29%/88.57%/87.87% |
+| `RG-UI-08` | 门禁与回写 | 部分完成 | 逐项通过：`vue-tsc`（web-admin）、`eslint`（新文件 0 问题）、`oxlint`（0 问题）、`cspell`、`check:circular`、`check:dep`、`check-frontend-security.sh`（879 文件 5 处 allowlist）、`check-frontend-headers.sh`、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`、`check-frontend-build-meta.sh`、`build:admin`（11 tasks，产物含 `device`/`device-detail`/`versions` 三个 chunk）。**未跑通**：`make frontend-check` 整链——第 1 步 `pnpm install --frozen-lockfile` 的 postinstall（tsdown 构建 `internal/*`）被本机 safe-delete 包装拦截（`SAFE_DELETE_BULK_CONFIRM_REQUIRED`），与本次改动无关 |
+| `RG-B-05` | 设备在线状态端点 | 本期不做 | 需先把会话注册表接进 `admin-api`；一期用台账 `observed_at` 并在页面写明它不等于在线 |
+
+**门禁残余（存量，非本次引入）**：`pnpm lint` 全量在本机会报 `views/_core/install/__tests__/schema.test.ts` 的 import 排序 1 处 error 与 `views/_core/install/index.vue` 的格式 2 处；`git status` 确认这两个文件未被本次改动触碰，属既有状态。
 
 ---
 
@@ -325,3 +329,4 @@ make frontend-check
 | 日期 | 版本 | 变更 | 依据 |
 |---|---|---|---|
 | 2026-12-01 | v1.0 | 首版：四段前置（分页、台账分页、吊销下发结果、预置语义）+ 三页（设备列表、设备详情、版本台账）+ 菜单/文案/单测/门禁 | 后端 10 条接口已就绪、前端三处 0 命中；四处契约偏差经 `curl` 实测与代码核对确认 |
+| 2026-12-01 | v1.1 | 实施完成：`Q1`～`Q4` 全部修掉，三页落文件并进构建产物，菜单已在演练库下发；`RG-UI-08` 仅 `make frontend-check` 整链因环境 `pnpm install` 受阻未能跑完，其余 12 项逐条通过 | 见 §7 各行的命令与实测结果 |
