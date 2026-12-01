@@ -55,7 +55,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/readyz
 - 基础设施：`ADMIN_FRAME_DB_*`（DSN 使用容器主机名 `mysql`，须加引号）
 - 配置中心：`CONFIGCENTER_ENV=prod`、`CONFIGCENTER_KEK_DRIVER=vault`、`VAULT_ADDR=http://vault:8200`（`VAULT_TOKEN` 由 `make prod-start` 从 `var/prod-vault/root.token` 导出，**仅注入 config-api / admin-api**）
 - 首次安装令牌：`CONFIG_INSTALL_SETUP_TOKEN`（ADR-0017；**仅**供 Admin `/setup/install`，compose 不自动安装）
-- mTLS：证书挂载到 `/certs`，`CONFIG_API_MTLS=require`、`CONFIG_API_NAMESPACE_ALLOWLIST`
+- mTLS：证书挂载到 `/certs`，`CONFIG_API_MTLS=require`、`CONFIG_API_NAMESPACE_ALLOWLIST`（须覆盖注册表全部 namespace：`platform,identity,iam,audit,tenant,notification,filestore,robotgateway`；漏项会让业务进程拉全量快照时 403 退出）
 - 密钥播种授权：`CONFIG_BOOTSTRAP_GRANT_IDENTITY`（prod 必填，CC-R-05）
 - 每进程唯一 `ADMIN_FRAME_ID_NODE_ID`（compose 按角色覆盖 1～5）
 

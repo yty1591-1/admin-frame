@@ -37,7 +37,9 @@ x-prod-env: &prod-env
   CONFIG_API_TLS_KEY: /certs/server.key
   CONFIG_API_TLS_CLIENT_CA: /certs/ca.crt
   CONFIG_API_TLS_CA: /certs/ca.crt
-  CONFIG_API_NAMESPACE_ALLOWLIST: ${CONFIG_API_NAMESPACE_ALLOWLIST:-*:platform,identity,iam,audit,tenant,notification,featureflag,config}
+  # 必须覆盖 spec.Platform() 注册表的全部 namespace（当前 8 个）：漏一个，业务进程
+  # 拉全量快照时就会被 403 打断启动（CC-R-04）。新增 namespace 时同步这里。
+  CONFIG_API_NAMESPACE_ALLOWLIST: ${CONFIG_API_NAMESPACE_ALLOWLIST:-*:platform,identity,iam,audit,tenant,notification,featureflag,config,filestore,robotgateway}
   CONFIG_BOOTSTRAP_GRANT_IDENTITY: ${CONFIG_BOOTSTRAP_GRANT_IDENTITY:-config-api,admin-api,biz-api,c-api,worker}
   # config-api prod 自举用 local 存储；容器内 appuser 不能写 /app/var。
   ADMIN_FRAME_STORAGE_LOCAL_ROOT: ${ADMIN_FRAME_STORAGE_LOCAL_ROOT:-/tmp/prod-storage}

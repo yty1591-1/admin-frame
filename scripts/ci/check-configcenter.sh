@@ -22,6 +22,7 @@
 #   CC-14 M3 无 tracked configs、EnvAllowlist、JWT secretclient 冒烟
 #   CC-15 排除理由对齐 CONFIG_STANDARDS §3.1.1；禁止过时「M1 暂不支持」；
 #        HotKeySet / 声明键 hot_whitelist / Cancel 路由契约存在（CC-R-18）
+#   CC-16 演练 namespace allowlist 覆盖注册表全部命名空间（防 403 启动失败）
 #
 # 用法: bash scripts/ci/check-configcenter.sh
 set -euo pipefail
@@ -363,8 +364,37 @@ else
     "TestExcludedReasonsForbidStalePhrases" "排除理由测试存在（本机 PATH 无 go，跳过执行）"
 fi
 
+# CC-16 演练 namespace allowlist 覆盖注册表：漏一个命名空间，业务进程拉全量
+# 快照时会被 403 打断启动（install 完成后尤其难定位）。以 spec 常量为单一事实源。
+registry_namespaces="$(
+  for f in internal/configcenter/spec/*.go; do
+    grep -hoE 'Namespace[A-Za-z]+ += "[a-z]+"' "$f" 2>/dev/null | sed -E 's/.*"([a-z]+)"/\1/' || true
+  done | sort -u | tr '\n' ',' | sed 's/,$//'
+)"
+allowlist_namespaces="$(
+  grep -oE '\*:[a-z,]+' deploy/compose/prod-rehearsal.yml 2>/dev/null | head -1 | sed 's/^\*://' || true
+)"
+missing_namespaces=""
+if [[ -z "${allowlist_namespaces}" ]]; then
+  fail "deploy/compose/prod-rehearsal.yml 未声明 CONFIG_API_NAMESPACE_ALLOWLIST 默认值"
+else
+  IFS=',' read -ra ns_array <<< "${registry_namespaces}"
+  for ns in "${ns_array[@]}"; do
+    [[ -z "${ns}" ]] && continue
+    case ",${allowlist_namespaces}," in
+      *",${ns},"*) ;;
+      *) missing_namespaces="${missing_namespaces} ${ns}" ;;
+    esac
+  done
+  if [[ -n "${missing_namespaces}" ]]; then
+    fail "CONFIG_API_NAMESPACE_ALLOWLIST 未覆盖注册表命名空间：${missing_namespaces}"
+  else
+    ok "演练 namespace allowlist 覆盖注册表（${registry_namespaces}）"
+  fi
+fi
+
 if [[ "${FAIL}" -ne 0 ]]; then
-  echo "配置中心门禁失败（CC-01～CC-15）" >&2
+  echo "配置中心门禁失败（CC-01～CC-16）" >&2
   exit 1
 fi
 
