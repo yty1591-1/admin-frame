@@ -19,6 +19,24 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/memory"
 )
 
+func TestAffinityRequiresDownwardIdentityWhenEnabled(t *testing.T) {
+	t.Setenv(AffinityEnv, "on")
+	t.Setenv("POD_NAME", "")
+	t.Setenv("POD_IP", "")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err == nil {
+		t.Fatal("开启亲和必须有 downward API 身份")
+	}
+	t.Setenv("POD_NAME", "robot-tunnel-0")
+	t.Setenv("POD_IP", "10.0.0.1")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(AffinityEnv, "invalid")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err == nil {
+		t.Fatal("非法开关不能静默关闭亲和")
+	}
+}
+
 // testDeps 构造最小 platform.Deps：本地环境 + 无数据库（退回内存仓储）。
 func testDeps(t *testing.T) *platform.Deps {
 	t.Helper()

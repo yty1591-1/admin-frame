@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
+
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
@@ -56,6 +58,53 @@ func TestTunnelSessionDeleteConditionsOnGeneration(t *testing.T) {
 	query := strings.ToUpper(state.exec)
 	if !strings.Contains(query, "GENERATION = ?") {
 		t.Fatalf("删除条件缺少 generation:\n%s", state.exec)
+	}
+}
+
+func TestTunnelSessionRenewConditionsOnGenerationWithoutInsert(t *testing.T) {
+	state := &fakeState{}
+	repo, err := NewTunnelSessionRepository(newTestDB(t, state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, err := repo.Renew(context.Background(), tunnelSessionRecord())
+	if err != nil || !renewed {
+		t.Fatalf("续期应报告更新: renewed=%v err=%v", renewed, err)
+	}
+	query := strings.ToUpper(state.exec)
+	if !strings.HasPrefix(query, "UPDATE ROBOT_GATEWAY_TUNNEL_SESSION") ||
+		!strings.Contains(query, "WHERE ROBOT_ID = ? AND GENERATION = ?") || strings.Contains(query, "INSERT") {
+		t.Fatalf("续期只能更新相同令牌: %s", state.exec)
+	}
+}
+
+func TestTunnelSessionInsertIfAbsentOnlyIgnoresDuplicate(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		err          error
+		wantInserted bool
+		wantErr      bool
+	}{
+		{name: "插入成功", wantInserted: true},
+		{name: "主键冲突", err: &mysql.MySQLError{Number: 1062, Message: "duplicate"}},
+		{name: "数据库故障", err: errors.New("connection lost"), wantErr: true},
+		{name: "字段错误", err: &mysql.MySQLError{Number: 1406, Message: "too long"}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &fakeState{execErr: tc.err}
+			repo, err := NewTunnelSessionRepository(newTestDB(t, state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			inserted, err := repo.InsertIfAbsent(context.Background(), tunnelSessionRecord())
+			if inserted != tc.wantInserted || (err != nil) != tc.wantErr {
+				t.Fatalf("插入结果错误: inserted=%v err=%v", inserted, err)
+			}
+			query := strings.ToUpper(state.exec)
+			if strings.Contains(query, "ON DUPLICATE KEY UPDATE") || strings.Contains(query, "INSERT IGNORE") {
+				t.Fatalf("补登记不能覆盖现有记录或忽略非唯一键错误: %s", state.exec)
+			}
+		})
 	}
 }
 
@@ -131,10 +180,10 @@ func TestTunnelSessionSweepExpiredTwoStep(t *testing.T) {
 	if removed != 1 {
 		t.Fatalf("RowsAffected=1 时应报告 1，实际 %d", removed)
 	}
-	if !strings.Contains(strings.ToUpper(state.query), "ORDER BY EXPIRES_AT LIMIT") {
+	if !strings.Contains(strings.ToUpper(state.query), "ORDER BY EXPIRES_AT, ROBOT_ID LIMIT") {
 		t.Fatalf("候选查询应带排序与上限: %s", state.query)
 	}
-	if !strings.Contains(strings.ToUpper(state.exec), "EXPIRES_AT < ?") {
+	if !strings.Contains(strings.ToUpper(state.exec), "EXPIRES_AT <= ?") {
 		t.Fatalf("删除时应二次校验过期: %s", state.exec)
 	}
 }

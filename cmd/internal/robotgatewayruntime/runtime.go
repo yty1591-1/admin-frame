@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -357,7 +358,15 @@ func buildSessionAffinity(repo domain.TunnelSessionRepository) (*app.SessionAffi
 	if repo == nil {
 		return nil, nil
 	}
+	mode := strings.ToLower(strings.TrimSpace(os.Getenv(AffinityEnv)))
+	if mode != "" && mode != "on" && mode != "off" {
+		return nil, fmt.Errorf("robotgateway: %s must be on or off", AffinityEnv)
+	}
 	podName := strings.TrimSpace(os.Getenv("POD_NAME"))
+	podIP := strings.TrimSpace(os.Getenv("POD_IP"))
+	if affinityRequested() && (podName == "" || net.ParseIP(podIP) == nil) {
+		return nil, fmt.Errorf("robotgateway: %s=on requires POD_NAME and a valid POD_IP from downward API", AffinityEnv)
+	}
 	if podName == "" {
 		podName, _ = os.Hostname()
 	}

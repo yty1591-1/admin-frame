@@ -36,6 +36,43 @@ func (r *TunnelSessionRepository) Upsert(ctx context.Context, record domain.Tunn
 	return nil
 }
 
+// Renew 仅更新令牌匹配的现有记录，旧连接不能覆盖新登记。
+func (r *TunnelSessionRepository) Renew(ctx context.Context, record domain.TunnelSessionRecord) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := record.Validate(); err != nil {
+		return false, err
+	}
+	record.RobotID = strings.TrimSpace(record.RobotID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	current, ok := r.records[record.RobotID]
+	if !ok || current.Generation != record.Generation {
+		return false, nil
+	}
+	r.records[record.RobotID] = record
+	return true, nil
+}
+
+// InsertIfAbsent 只补回缺失的登记，绝不覆盖现有所有者。
+func (r *TunnelSessionRepository) InsertIfAbsent(ctx context.Context, record domain.TunnelSessionRecord) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := record.Validate(); err != nil {
+		return false, err
+	}
+	record.RobotID = strings.TrimSpace(record.RobotID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.records[record.RobotID]; ok {
+		return false, nil
+	}
+	r.records[record.RobotID] = record
+	return true, nil
+}
+
 // Delete 仅在 generation 匹配时删除，返回是否真的删掉了一行。
 func (r *TunnelSessionRepository) Delete(ctx context.Context, robotID string, generation int64) (bool, error) {
 	if err := ctx.Err(); err != nil {
@@ -69,7 +106,7 @@ func (r *TunnelSessionRepository) Lookup(ctx context.Context, robotID string, no
 	return record, nil
 }
 
-// SweepExpired 批量删除 before 之前过期的记录，返回删除行数。
+// SweepExpired 按过期时间、设备 ID 升序清理不晚于 before 过期的记录。
 func (r *TunnelSessionRepository) SweepExpired(ctx context.Context, before time.Time, limit int) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -86,7 +123,13 @@ func (r *TunnelSessionRepository) SweepExpired(ctx context.Context, before time.
 			expired = append(expired, robotID)
 		}
 	}
-	sort.Strings(expired)
+	sort.Slice(expired, func(i, j int) bool {
+		left, right := r.records[expired[i]], r.records[expired[j]]
+		if left.ExpiresAt.Equal(right.ExpiresAt) {
+			return expired[i] < expired[j]
+		}
+		return left.ExpiresAt.Before(right.ExpiresAt)
+	})
 	if len(expired) > limit {
 		expired = expired[:limit]
 	}

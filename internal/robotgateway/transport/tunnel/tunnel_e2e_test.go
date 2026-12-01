@@ -1251,6 +1251,14 @@ func (r *countingSessionRepo) Upsert(ctx context.Context, record domain.TunnelSe
 	return r.inner.Upsert(ctx, record)
 }
 
+func (r *countingSessionRepo) Renew(ctx context.Context, record domain.TunnelSessionRecord) (bool, error) {
+	return r.inner.Renew(ctx, record)
+}
+
+func (r *countingSessionRepo) InsertIfAbsent(ctx context.Context, record domain.TunnelSessionRecord) (bool, error) {
+	return r.inner.InsertIfAbsent(ctx, record)
+}
+
 func (r *countingSessionRepo) Delete(ctx context.Context, robotID string, generation int64) (bool, error) {
 	return r.inner.Delete(ctx, robotID, generation)
 }
@@ -1286,6 +1294,33 @@ func newAffinityHarness(t *testing.T, repo domain.TunnelSessionRepository) (*har
 	}
 	h := startTunnelWith(t, pki, devices, keys, func(opts *Options) { opts.Affinity = affinity })
 	return h, pki
+}
+
+func TestTunnelReplacementKeepsNewSession(t *testing.T) {
+	repo := memory.NewTunnelSessionRepository()
+	h, pki := newAffinityHarness(t, repo)
+	first, _ := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = first.Close() }()
+	old, err := repo.Lookup(context.Background(), "robot-1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, reader := loginTunnel(t, pki, h, map[string]any{"op": "tunnel_hello", "robot_id": "robot-1"})
+	defer func() { _ = second.Close() }()
+	if err := h.server.affinity.Unregister(context.Background(), "robot-1", old.Generation); err != nil {
+		t.Fatal(err)
+	}
+	writeLine(t, second, map[string]any{"op": "ping", "ts_ms": 17})
+	if pong := readOp(t, reader, "pong"); pong["ts_ms"] != float64(17) {
+		t.Fatalf("新会话心跳失败: %v", pong)
+	}
+	current, err := repo.Lookup(context.Background(), "robot-1", time.Now())
+	if err != nil || current.Generation == old.Generation {
+		t.Fatalf("旧连接退出抹掉新位置: %+v %v", current, err)
+	}
+	if state, found := h.server.Session("robot-1"); !found || !state.Connected {
+		t.Fatal("旧连接清理不得移除新会话")
+	}
 }
 
 func TestTunnelRegistersSessionLocation(t *testing.T) {

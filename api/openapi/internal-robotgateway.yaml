@@ -271,6 +271,29 @@ paths:
           $ref: '#/components/responses/Conflict'
         "500":
           $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/route:
+    get:
+      tags: [session]
+      summary: 查询设备当前所在副本
+      description: 集群位置视图；未命中或过期返回 40900，注册表不可用返回 50300；不返回会话授权内容。
+      operationId: getRobotRoute
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+      responses:
+        "200":
+          description: 未过期的位置登记；响应头 X-Robot-Tunnel-Replica 标识处理查询的副本
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RouteResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
   /internal/v1/robots/{robot_id}/session:
     get:
       tags: [session]
@@ -407,10 +430,21 @@ components:
           type: string
           enum: [revoked, provisioning]
           description: revoked 已吊销；provisioning 已重新下发待设备回执
+    RouteResponse:
+      type: object
+      required: [robot_id, pod, generation, expires_at]
+      properties:
+        robot_id: {type: string}
+        pod: {type: string}
+        pod_ip: {type: string}
+        generation: {type: integer, format: int64, description: 连接令牌，仅比较相等；不表示先后次序}
+        expires_at: {type: string, format: date-time}
     SessionResponse:
       type: object
-      required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, updated_at]
+      required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, routable, updated_at]
       properties:
+        pod: {type: string, description: 处理本次请求的本副本名}
+        routable: {type: boolean, description: 注册表指向当前本地连接且未过期}
         robot_id:
           type: string
         connected:

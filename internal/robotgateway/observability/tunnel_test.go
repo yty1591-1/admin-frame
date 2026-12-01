@@ -44,6 +44,35 @@ func TestRegisterTunnelMetrics(t *testing.T) {
 	}
 }
 
+func TestAffinityMetricOutcomes(t *testing.T) {
+	met, err := pkgmetrics.New(pkgmetrics.Options{Service: "robot-tunnel", Channel: "internal", Env: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := RegisterTunnel(met, app.NewTunnelSessionRegistry())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range []string{"hit", "miss", "stale", "error"} {
+		m.ObserveAffinityLookup(result)
+		if got := testutil.ToFloat64(m.affinityLookup.WithLabelValues(result)); got != 1 {
+			t.Fatalf("%s=%v", result, got)
+		}
+	}
+	m.ObserveAffinityWriteFailure()
+	if testutil.ToFloat64(m.affinityWrite) != 1 {
+		t.Fatal("写失败未计数")
+	}
+	client, err := RegisterAffinityClient(met)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.ObserveAffinityPodUnreachable()
+	if testutil.ToFloat64(client.podUnreachable) != 1 {
+		t.Fatal("不可达未计数")
+	}
+}
+
 // 台账 gauge 只反映本进程内存台账，未知版本归入 unknown 档。
 func TestRefreshLedgerLabels(t *testing.T) {
 	met, err := pkgmetrics.New(pkgmetrics.Options{Service: "robot-tunnel", Channel: "internal", Env: "test"})

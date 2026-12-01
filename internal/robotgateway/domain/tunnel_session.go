@@ -64,6 +64,10 @@ func (r TunnelSessionRecord) Expired(now time.Time) bool {
 type TunnelSessionRepository interface {
 	// Upsert 覆盖写入设备的当前会话位置。
 	Upsert(ctx context.Context, record TunnelSessionRecord) error
+	// Renew 仅更新 generation 匹配的现有记录，不插入缺失记录。
+	Renew(ctx context.Context, record TunnelSessionRecord) (bool, error)
+	// InsertIfAbsent 仅在设备尚无记录时插入，用于失败登记的安全重试。
+	InsertIfAbsent(ctx context.Context, record TunnelSessionRecord) (bool, error)
 	// Delete 仅在 generation 匹配时删除；返回是否真的删掉了一行。
 	//
 	// 返回 false 有两种含义：记录已过期被清理，或设备已在别的副本重新登录
@@ -71,6 +75,6 @@ type TunnelSessionRepository interface {
 	Delete(ctx context.Context, robotID string, generation int64) (bool, error)
 	// Lookup 查询设备当前位置；未命中与过期分别返回 NotFound / Stale。
 	Lookup(ctx context.Context, robotID string, now time.Time) (TunnelSessionRecord, error)
-	// SweepExpired 批量删除 before 之前过期的记录，返回删除行数。
+	// SweepExpired 按过期时间、设备 ID 升序批量删除 ExpiresAt <= before 的记录。
 	SweepExpired(ctx context.Context, before time.Time, limit int) (int, error)
 }

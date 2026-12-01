@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apiresp"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
@@ -29,6 +30,9 @@ const AllowlistEnv = "ROBOT_TUNNEL_INTERNAL_ALLOWLIST"
 
 // IdentityHeader 是调用方服务身份请求头（与 config-api 内部接口同名字段）。
 const IdentityHeader = "X-Service-Identity"
+
+// ReplicaHeader 回带处理本请求的副本 pod 名，命中与未命中都可追溯（ADR-0023 §5）。
+const ReplicaHeader = "X-Robot-Tunnel-Replica"
 
 const (
 	// defaultIdempotencyTTL 是幂等窗口默认值（ADR-0021 决策 4）。
@@ -55,6 +59,20 @@ type Tunnel interface {
 	CallService(ctx context.Context, robotID, service string, args json.RawMessage) error
 	// Telemetry 返回本副本的遥测最新值；false 表示本副本无该设备会话。
 	Telemetry(robotID string, topics []string) ([]app.TelemetrySample, bool)
+	// Route 查询设备所在副本（集群视图）。
+	//
+	// 与 Session 的区别：Session 只答「本副本有没有」，供排障；Route 答
+	// 「集群里在哪」，供两跳路由。混用会让单副本排障把「本机没有」读成
+	// 「设备离线」。
+	Route(ctx context.Context, robotID string) (app.Routing, error)
+	// PodName 返回本副本 pod 名；未装配亲和时为空。
+	PodName() string
+}
+
+// AffinityMetrics 记录注册表路由查询结果（ADR-0023 §8）。
+type AffinityMetrics interface {
+	// ObserveAffinityLookup 记录一次查询结果（hit/miss/stale/error）。
+	ObserveAffinityLookup(result string)
 }
 
 // Options 构造内部 API 路由。
@@ -69,6 +87,8 @@ type Options struct {
 	IdempotencyTTL time.Duration
 	// Logger 为空时使用 slog.Default()。
 	Logger *slog.Logger
+	// Metrics 可为空；为空时不上报查询分布。
+	Metrics AffinityMetrics
 }
 
 // NewRouter 构造内部 API 处理器。
@@ -89,12 +109,13 @@ func NewRouter(opts Options) (http.Handler, error) {
 		ttl = defaultIdempotencyTTL
 	}
 	router := &router{
-		tunnel: opts.Tunnel,
-		allow:  list,
-		local:  isLocalEnv(opts.Env),
-		logger: logger,
-		now:    func() time.Time { return time.Now().UTC() },
-		idem:   newIdempotencyCache(ttl, maxIdempotencyEntries),
+		tunnel:  opts.Tunnel,
+		allow:   list,
+		local:   isLocalEnv(opts.Env),
+		logger:  logger,
+		now:     func() time.Time { return time.Now().UTC() },
+		idem:    newIdempotencyCache(ttl, maxIdempotencyEntries),
+		metrics: opts.Metrics,
 	}
 	if !list.configured && !router.local {
 		// 不在构造期报错：配置缺失不应让隧道进程起不来（设备入口仍要工作），
@@ -107,6 +128,7 @@ func NewRouter(opts Options) (http.Handler, error) {
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:revoke", router.guard(http.HandlerFunc(router.handleRevoke)))
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:provision", router.guard(http.HandlerFunc(router.handleProvision)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/session", router.guard(http.HandlerFunc(router.handleSession)))
+	mux.Handle("GET /internal/v1/robots/{robot_id}/route", router.guard(http.HandlerFunc(router.handleRoute)))
 	// 话题名与服务名都以 "/" 开头，不能做路径参数（会被当成多段路径），
 	// 因此订阅/发布用请求体、退订用查询参数，服务调用用 services:call + 请求体。
 	mux.Handle("POST /internal/v1/robots/{robot_id}/subscriptions", router.guard(http.HandlerFunc(router.handleSubscribe)))
@@ -118,12 +140,13 @@ func NewRouter(opts Options) (http.Handler, error) {
 }
 
 type router struct {
-	tunnel Tunnel
-	allow  allowlist
-	local  bool
-	logger *slog.Logger
-	now    func() time.Time
-	idem   *idempotencyCache
+	tunnel  Tunnel
+	allow   allowlist
+	local   bool
+	logger  *slog.Logger
+	now     func() time.Time
+	idem    *idempotencyCache
+	metrics AffinityMetrics
 }
 
 // guard 校验服务身份后放行。
@@ -140,6 +163,11 @@ func (r *router) guard(next http.Handler) http.Handler {
 				"identity", identity, "path", req.URL.Path, "trace_id", traceID)
 			apiresp.FromError(w, apperr.Forbidden("service identity not allowed"), traceID)
 			return
+		}
+		// 命中与未命中都带副本名：排障第一眼要看「请求被哪个副本处理」，
+		// 否则两跳失败时分不清是路由错还是目标副本错。
+		if pod := r.tunnel.PodName(); pod != "" {
+			w.Header().Set(ReplicaHeader, pod)
 		}
 		next.ServeHTTP(w, req)
 	})
@@ -374,6 +402,65 @@ func (r *router) respondAction(w http.ResponseWriter, robotID, state, traceID st
 	apiresp.OK(w, map[string]string{"robot_id": robotID, "keys": state}, traceID)
 }
 
+// handleRoute 处理 GET /internal/v1/robots/{robot_id}/route。
+//
+// 集群视图：任何副本都能回答「设备在哪个 pod」。未命中与过期都是 40900
+// （设备确实不在），仓储故障是 50300——把数据库抖动报成「设备离线」会让
+// 运维去查设备，方向错误（ADR-0023 §5）。
+func (r *router) handleRoute(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	routing, err := r.route(req.Context(), robotID)
+	switch {
+	case err == nil:
+		r.observeLookup("hit")
+		apiresp.OK(w, routeResponse{
+			RobotID:    routing.RobotID,
+			Pod:        routing.PodName,
+			PodIP:      routing.PodIP,
+			Generation: routing.Generation,
+			ExpiresAt:  routing.ExpiresAt,
+		}, traceID)
+	case errors.Is(err, domain.ErrSessionRecordStale):
+		r.observeLookup("stale")
+		apiresp.FromError(w, apperr.Conflict("robot tunnel session record stale (expired); device may be offline"), traceID)
+	case errors.Is(err, domain.ErrSessionRecordNotFound):
+		r.observeLookup("miss")
+		apiresp.FromError(w, apperr.Conflict("robot tunnel session not found in registry"), traceID)
+	default:
+		r.observeLookup("error")
+		r.logger.ErrorContext(req.Context(), "robot tunnel session registry lookup failed",
+			"robot_id", robotID, "error", err, "trace_id", traceID)
+		apiresp.FromError(w, apperr.Unavailable("robot tunnel session registry unavailable"), traceID)
+	}
+}
+
+type routeResponse struct {
+	RobotID string `json:"robot_id"`
+	Pod     string `json:"pod"`
+	PodIP   string `json:"pod_ip,omitempty"`
+	// Generation 是连接令牌，仅用于排障比对，不是版本号。
+	Generation int64     `json:"generation"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
+// route 限制观测查询耗时，数据库抖动不能占满内部 HTTP 连接。
+func (r *router) route(ctx context.Context, robotID string) (app.Routing, error) {
+	lookupCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	return r.tunnel.Route(lookupCtx, robotID)
+}
+
+func (r *router) observeLookup(result string) {
+	if r.metrics == nil {
+		return
+	}
+	r.metrics.ObserveAffinityLookup(result)
+}
+
 // handleSession 处理 GET /internal/v1/robots/{robot_id}/session。
 //
 // 用于调用方前置快速失败与运维排障；不存在的设备按 40400 处理，不区分
@@ -389,6 +476,18 @@ func (r *router) handleSession(w http.ResponseWriter, req *http.Request) {
 		apiresp.FromError(w, apperr.NotFound("robot tunnel session not found"), traceID)
 		return
 	}
+	pod := r.tunnel.PodName()
+	// routable 表示「注册表指向本副本且未过期」：在线但注册表写失败时它是
+	// false，让「在线却调不到」可见，而不是等调用方遇到莫名的 40900。
+	routable := false
+	if pod != "" {
+		if routing, routeErr := r.route(req.Context(), robotID); routeErr == nil && routing.PodName == pod {
+			routable = true
+		} else if routeErr != nil {
+			r.logger.DebugContext(req.Context(), "robot tunnel session routable check failed",
+				"robot_id", robotID, "error", routeErr)
+		}
+	}
 	apiresp.OK(w, sessionResponse{
 		RobotID:            state.RobotID,
 		Connected:          state.Connected,
@@ -401,23 +500,29 @@ func (r *router) handleSession(w http.ResponseWriter, req *http.Request) {
 		ROSDistro:          state.ROSDistro,
 		CapabilityRevision: state.CapabilityRevision,
 		GrantedScopes:      state.GrantedScopes,
+		Pod:                pod,
+		Routable:           routable,
 		UpdatedAt:          state.UpdatedAt,
 	}, traceID)
 }
 
 type sessionResponse struct {
-	RobotID            string    `json:"robot_id"`
-	Connected          bool      `json:"connected"`
-	KeysReady          bool      `json:"keys_ready"`
-	KeySetVersion      string    `json:"keyset_version,omitempty"`
-	FirmwareVersion    string    `json:"firmware_version,omitempty"`
-	FirmwareKnown      bool      `json:"firmware_known"`
-	ROSProfile         string    `json:"ros_profile,omitempty"`
-	ProfileKnown       bool      `json:"profile_known"`
-	ROSDistro          string    `json:"ros_distro,omitempty"`
-	CapabilityRevision string    `json:"capability_revision,omitempty"`
-	GrantedScopes      []string  `json:"granted_scopes"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	RobotID            string   `json:"robot_id"`
+	Connected          bool     `json:"connected"`
+	KeysReady          bool     `json:"keys_ready"`
+	KeySetVersion      string   `json:"keyset_version,omitempty"`
+	FirmwareVersion    string   `json:"firmware_version,omitempty"`
+	FirmwareKnown      bool     `json:"firmware_known"`
+	ROSProfile         string   `json:"ros_profile,omitempty"`
+	ProfileKnown       bool     `json:"profile_known"`
+	ROSDistro          string   `json:"ros_distro,omitempty"`
+	CapabilityRevision string   `json:"capability_revision,omitempty"`
+	GrantedScopes      []string `json:"granted_scopes"`
+	// Pod 是处理本请求的副本名；空表示未装配会话亲和。
+	Pod string `json:"pod,omitempty"`
+	// Routable 表示注册表指向本副本且记录未过期。
+	Routable  bool      `json:"routable"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func robotIDFrom(req *http.Request, w http.ResponseWriter, traceID string) (robotID string, ok bool) {

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,12 @@ const (
 	// 2 个周期余量）。失败不更新该时间戳，因此下一个心跳会重试。
 	DefaultAffinityRenewEvery = 30 * time.Second
 )
+
+// ErrAffinityUnavailable 表示本副本未装配会话亲和，无法回答集群位置。
+//
+// 与 ErrSessionRecordNotFound 分开：前者是部署形态问题（该返 50300），
+// 后者是设备确实不在（40900）。
+var ErrAffinityUnavailable = errors.New("robotgateway: session affinity not configured")
 
 // Routing 是设备当前所在的副本位置。
 type Routing struct {
@@ -50,6 +57,7 @@ type SessionAffinity struct {
 	ttl     time.Duration
 	renew   time.Duration
 	now     func() time.Time
+	random  io.Reader
 
 	mu    sync.Mutex
 	conns map[string]affinityConn
@@ -58,6 +66,7 @@ type SessionAffinity struct {
 type affinityConn struct {
 	generation int64
 	lastRenew  time.Time
+	pending    bool
 }
 
 // NewSessionAffinity 构造亲和服务。
@@ -78,6 +87,7 @@ func NewSessionAffinity(repo domain.TunnelSessionRepository, podName, podIP stri
 		ttl:     DefaultAffinityTTL,
 		renew:   DefaultAffinityRenewEvery,
 		now:     func() time.Time { return time.Now().UTC() },
+		random:  rand.Reader,
 		conns:   make(map[string]affinityConn),
 	}, nil
 }
@@ -104,20 +114,31 @@ func (a *SessionAffinity) Register(ctx context.Context, robotID string) (int64, 
 	if robotID == "" {
 		return 0, domain.ErrInvalidSessionRecord
 	}
-	generation := newGeneration()
-	now := a.now()
+	generation, err := newGeneration(a.random)
+	if err != nil {
+		return 0, err
+	}
 	a.mu.Lock()
-	a.conns[robotID] = affinityConn{generation: generation, lastRenew: now}
-	a.mu.Unlock()
-
-	err := a.repo.Upsert(ctx, domain.TunnelSessionRecord{
+	defer a.mu.Unlock()
+	now := a.now()
+	record := domain.TunnelSessionRecord{
 		RobotID:    robotID,
 		PodName:    a.podName,
 		PodIP:      a.podIP,
 		Generation: generation,
 		ExpiresAt:  now.Add(a.ttl),
 		UpdatedAt:  now,
-	})
+	}
+	if err := record.Validate(); err != nil {
+		return 0, err
+	}
+	conn := affinityConn{generation: generation, pending: true}
+	err = a.repo.Upsert(ctx, record)
+	if err == nil {
+		conn.lastRenew = now
+		conn.pending = false
+	}
+	a.conns[robotID] = conn
 	return generation, err
 }
 
@@ -126,40 +147,57 @@ func (a *SessionAffinity) Register(ctx context.Context, robotID string) (int64, 
 // 失败时不更新节流时间戳，下一个心跳会重试；在重试成功的这段窗口里，
 // 记录可能过期，表现为 `affinity_unreachable` 而不是静默错路由。
 func (a *SessionAffinity) Renew(ctx context.Context, robotID string) error {
+	return a.renewGeneration(ctx, robotID, 0)
+}
+
+// RenewGeneration 仅续期指定连接，忽略同副本旧连接迟到的心跳。
+func (a *SessionAffinity) RenewGeneration(ctx context.Context, robotID string, generation int64) error {
+	if generation == 0 {
+		return nil
+	}
+	return a.renewGeneration(ctx, robotID, generation)
+}
+
+func (a *SessionAffinity) renewGeneration(ctx context.Context, robotID string, generation int64) error {
 	if a == nil {
 		return nil
 	}
 	robotID = strings.TrimSpace(robotID)
-	now := a.now()
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	conn, ok := a.conns[robotID]
-	if !ok {
-		a.mu.Unlock()
-		// 没有登记过（注册失败且尚未被调用方清理）时按无操作处理：
-		// 续期不能凭空造出一条记录，否则会写出没有真实连接的条目。
+	if !ok || (generation != 0 && conn.generation != generation) {
 		return nil
 	}
+	now := a.now()
 	if a.renew > 0 && !conn.lastRenew.IsZero() && now.Sub(conn.lastRenew) < a.renew {
-		a.mu.Unlock()
 		return nil
 	}
-	a.mu.Unlock()
-
-	err := a.repo.Upsert(ctx, domain.TunnelSessionRecord{
+	record := domain.TunnelSessionRecord{
 		RobotID:    robotID,
 		PodName:    a.podName,
 		PodIP:      a.podIP,
 		Generation: conn.generation,
 		ExpiresAt:  now.Add(a.ttl),
 		UpdatedAt:  now,
-	})
+	}
+	renewed, err := a.repo.Renew(ctx, record)
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	conn.lastRenew = now
+	if !renewed && conn.pending {
+		// 首次写入失败（含结果未知）可补缺，已有所有者时绝不抢占。
+		renewed, err = a.repo.InsertIfAbsent(ctx, record)
+		if err != nil {
+			return err
+		}
+	}
+	if renewed {
+		conn.lastRenew = now
+	}
+	// 一次确定的所有权冲突后，后续心跳不能在新所有者离线时抢回登记。
+	conn.pending = false
 	a.conns[robotID] = conn
-	a.mu.Unlock()
 	return nil
 }
 
@@ -172,15 +210,13 @@ func (a *SessionAffinity) Unregister(ctx context.Context, robotID string, genera
 		return nil
 	}
 	robotID = strings.TrimSpace(robotID)
-	if _, err := a.repo.Delete(ctx, robotID, generation); err != nil {
-		return err
-	}
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	if conn, ok := a.conns[robotID]; ok && conn.generation == generation {
 		delete(a.conns, robotID)
 	}
-	a.mu.Unlock()
-	return nil
+	_, err := a.repo.Delete(ctx, robotID, generation)
+	return err
 }
 
 // Lookup 查询设备所在副本。
@@ -189,7 +225,7 @@ func (a *SessionAffinity) Unregister(ctx context.Context, robotID string, genera
 // domain.ErrSessionRecordStale（两者必须可区分，路由与指标都依赖它）。
 func (a *SessionAffinity) Lookup(ctx context.Context, robotID string) (Routing, error) {
 	if a == nil {
-		return Routing{}, errors.New("robotgateway: session affinity is not configured")
+		return Routing{}, ErrAffinityUnavailable
 	}
 	record, err := a.repo.Lookup(ctx, strings.TrimSpace(robotID), a.now())
 	routing := Routing{
@@ -206,18 +242,15 @@ func (a *SessionAffinity) Lookup(ctx context.Context, robotID string) (Routing, 
 //
 // 不用自增序号：删除条件只需要相等比较，自增要在
 // ON DUPLICATE KEY UPDATE 后回读，且各副本进程内自增会撞号。
-func newGeneration() int64 {
+func newGeneration(random io.Reader) (int64, error) {
 	var buf [8]byte
-	value := time.Now().UnixNano()
-	if _, err := rand.Read(buf[:]); err == nil {
-		// 先取 63 位再转有符号：掩码后必然落在 int64 正数范围内。
-		value = int64(binary.BigEndian.Uint64(buf[:]) & (1<<62 - 1))
+	for {
+		if _, err := io.ReadFull(random, buf[:]); err != nil {
+			return 0, err
+		}
+		generation := int64(binary.BigEndian.Uint64(buf[:]) & (1<<63 - 1))
+		if generation != 0 {
+			return generation, nil
+		}
 	}
-	// 取 63 位保持正数，便于按有符号整数落库与比较。
-	generation := value & (1<<62 - 1)
-	if generation == 0 {
-		// 0 被 Validate 保留为「未设置」，避开极小概率的零值。
-		generation = 1
-	}
-	return generation
 }

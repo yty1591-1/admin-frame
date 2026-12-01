@@ -156,7 +156,7 @@ func runWithApp(
 	handle.Server.SetMetrics(tunnelMet)
 	go refreshTunnelSessionMetrics(ctx, tunnelMet, handle.Server)
 
-	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server)
+	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server, tunnelMet)
 	defer stopHTTP()
 
 	serveErrCh := make(chan error, 1)
@@ -270,6 +270,7 @@ func startProbeHTTP(
 	boot *configboot.Result,
 	ready *tunnelReady,
 	ctl *tunnel.Server,
+	tunnelMet *rgobs.TunnelMetrics,
 ) func() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", met.Handler())
@@ -305,6 +306,7 @@ func startProbeHTTP(
 			Env:       cfg.Env,
 			Allowlist: os.Getenv(internalapi.AllowlistEnv),
 			Logger:    logger,
+			Metrics:   tunnelMet,
 		})
 		if err != nil {
 			// 内部接口装配失败不阻断设备入口：设备隧道必须继续工作，

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	appconfig "github.com/admin-frame/admin-frame/cmd/internal/appconfig"
 	"github.com/admin-frame/admin-frame/cmd/internal/auditruntime"
@@ -28,6 +29,7 @@ import (
 	notificationrest "github.com/admin-frame/admin-frame/internal/notification/transport/rest"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
+	robotgatewayobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
 	robotgatewayadmin "github.com/admin-frame/admin-frame/internal/robotgateway/transport/admin"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 	"github.com/admin-frame/admin-frame/internal/tenant/app"
@@ -194,7 +196,31 @@ func robotTunnelDispatcher(deps *platform.Deps) robotgatewayadmin.TunnelKeyDispa
 			"env_var", robottunnelclient.URLEnv)
 		return nil
 	}
-	return client
+	if err := client.Validate(); err != nil {
+		// 保留客户端使下发显式失败；不能把配置错误当成未启用或静默单跳。
+		deps.Logger.Error("robot tunnel dispatcher unavailable: invalid client configuration", "error", err)
+	}
+	return client.WithMetrics(affinityClientMetrics(deps))
+}
+
+var (
+	affinityMetricsOnce sync.Once
+	affinityMetrics     *robotgatewayobs.AffinityClientMetrics
+)
+
+// affinityClientMetrics 注册调用方侧的亲和指标（pod 不可达只在调用方可见）。
+//
+// 用 Once：注册表重复注册同一个 collector 会返回错误，而 Register 可能被多次调用。
+func affinityClientMetrics(deps *platform.Deps) *robotgatewayobs.AffinityClientMetrics {
+	affinityMetricsOnce.Do(func() {
+		registered, err := robotgatewayobs.RegisterAffinityClient(deps.Metrics)
+		if err != nil {
+			deps.Logger.Warn("robot tunnel affinity client metrics disabled", "error", err)
+			return
+		}
+		affinityMetrics = registered
+	})
+	return affinityMetrics
 }
 
 // robotGatewayEmitter 选择机器人网关的审计出口。

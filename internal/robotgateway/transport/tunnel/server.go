@@ -91,6 +91,7 @@ type sessionConn struct {
 	// keysActivated 保证同一会话内密钥只激活一次（重复回执幂等）。
 	keysActivated atomic.Bool
 	writeMu       sync.Mutex
+	generation    int64
 }
 
 // Options 构造隧道 Server 的 TLS 与业务依赖。
@@ -337,21 +338,19 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 		robotID: session.RobotID,
 		session: app.TunnelSessionContext{RobotID: session.RobotID, Fingerprint: session.Fingerprint, TenantID: session.TenantID},
 	}
-	s.track(sc)
+	// 同设备在本副本只保留一个连接。替换和本地状态初始化在同一锁内，
+	// 旧连接退出时不得清理新连接的授权、订阅或会话状态。
+	registerErr := s.track(ctx, sc)
 	defer s.untrack(sc)
-	s.sessions.Connected(session.RobotID)
-	defer s.sessions.Disconnected(session.RobotID)
-	defer s.clearSubscriptions(session.RobotID)
 
 	// 注册会话位置：写失败不阻断登录（ADR-0023 决策 6）。
-	// defer 顺序为 LIFO，这里的注销先于 clearSubscriptions 与 Disconnected 执行。
-	generation, registerErr := s.registerAffinity(ctx, session.RobotID)
+	// token 与本地连接替换一起登记，避免旧连接的迟到登记覆盖新连接。
 	if registerErr != nil {
 		s.logger.WarnContext(ctx, "tunnel session affinity register failed",
 			"robot_id", session.RobotID, "error", registerErr)
 		s.observeAffinityWriteFailure()
 	}
-	defer s.dropAffinity(ctx, session.RobotID, generation)
+	defer s.dropAffinity(ctx, session.RobotID, sc.generation)
 
 	s.recordHello(ctx, hello)
 	_ = s.sessions.HelloRecorded(session.RobotID, helloInfo(hello))
@@ -470,7 +469,7 @@ func (s *Server) handlePing(ctx context.Context, sc *sessionConn, payload []byte
 		return
 	}
 	s.observePing()
-	s.renewAffinity(ctx, sc.robotID)
+	s.renewAffinity(ctx, sc.robotID, sc.generation)
 }
 
 // handleKeysAck 处理 0.1.0 之前的 auth.keys.ack 回执（兼容窗口）。
@@ -585,10 +584,19 @@ func loginAck(ok bool, robotID string) loginAckFrame {
 	return frame
 }
 
-func (s *Server) track(sc *sessionConn) {
+func (s *Server) track(ctx context.Context, sc *sessionConn) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	old := s.conns[sc.robotID]
 	s.conns[sc.robotID] = sc
+	s.clearSubscriptions(sc.robotID)
+	s.sessions.Connected(sc.robotID)
+	generation, err := s.registerAffinity(ctx, sc.robotID)
+	sc.generation = generation
+	s.mu.Unlock()
+	if old != nil && old != sc {
+		_ = old.conn.Close()
+	}
+	return err
 }
 
 func (s *Server) untrack(sc *sessionConn) {
@@ -596,6 +604,8 @@ func (s *Server) untrack(sc *sessionConn) {
 	defer s.mu.Unlock()
 	if current, ok := s.conns[sc.robotID]; ok && current == sc {
 		delete(s.conns, sc.robotID)
+		s.clearSubscriptions(sc.robotID)
+		s.sessions.Disconnected(sc.robotID)
 	}
 }
 
@@ -646,6 +656,19 @@ func (s *Server) observeTelemetryDropped(reason string) {
 // 超时后照常完成登录，由心跳续期重试落库。
 const affinityRegisterTimeout = 500 * time.Millisecond
 
+// Route 返回设备所在副本（集群视图），供内部 API 的两跳路由使用。
+func (s *Server) Route(ctx context.Context, robotID string) (app.Routing, error) {
+	if s.affinity == nil {
+		return app.Routing{}, app.ErrAffinityUnavailable
+	}
+	return s.affinity.Lookup(ctx, robotID)
+}
+
+// PodName 返回本副本 pod 名；未装配亲和时为空。
+func (s *Server) PodName() string {
+	return s.affinity.PodName()
+}
+
 // registerAffinity 登记设备当前连接，返回本次连接的令牌。
 func (s *Server) registerAffinity(ctx context.Context, robotID string) (int64, error) {
 	if s.affinity == nil {
@@ -673,12 +696,15 @@ func (s *Server) dropAffinity(ctx context.Context, robotID string, generation in
 }
 
 // renewAffinity 心跳续期；失败只记 debug，过期会由路由侧体现为不可达。
-func (s *Server) renewAffinity(ctx context.Context, robotID string) {
-	if s.affinity == nil {
+func (s *Server) renewAffinity(ctx context.Context, robotID string, generation int64) {
+	if s.affinity == nil || generation == 0 {
 		return
 	}
-	if err := s.affinity.Renew(ctx, robotID); err != nil {
-		s.logger.DebugContext(ctx, "tunnel session affinity renew failed",
+	renewCtx, cancel := context.WithTimeout(ctx, affinityRegisterTimeout)
+	defer cancel()
+	if err := s.affinity.RenewGeneration(renewCtx, robotID, generation); err != nil {
+		s.observeAffinityWriteFailure()
+		s.logger.WarnContext(ctx, "tunnel session affinity renew failed",
 			"robot_id", robotID, "error", err)
 	}
 }

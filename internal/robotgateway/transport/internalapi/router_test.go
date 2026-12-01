@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
 
@@ -26,6 +27,9 @@ type fakeTunnel struct {
 	called      []string
 	sessions    map[string]app.SessionState
 	telemetry   map[string][]app.TelemetrySample
+	routing     map[string]app.Routing
+	podName     string
+	routeErr    error
 	revokeErr   error
 	recoverErr  error
 	frameErr    error
@@ -35,6 +39,7 @@ func newFakeTunnel() *fakeTunnel {
 	return &fakeTunnel{
 		sessions:  map[string]app.SessionState{},
 		telemetry: map[string][]app.TelemetrySample{},
+		routing:   map[string]app.Routing{},
 	}
 }
 
@@ -570,5 +575,146 @@ func TestBusinessEndpointsRequireIdentity(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("未登记身份应 403，实际 %d", rec.Code)
+	}
+}
+
+func (f *fakeTunnel) Route(_ context.Context, robotID string) (app.Routing, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.routeErr != nil {
+		return app.Routing{}, f.routeErr
+	}
+	routing, ok := f.routing[robotID]
+	if !ok {
+		return app.Routing{}, domain.ErrSessionRecordNotFound
+	}
+	return routing, nil
+}
+
+func (f *fakeTunnel) PodName() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.podName
+}
+
+// recordingAffinityMetrics 锁定查询结果的四态标签。
+type recordingAffinityMetrics struct {
+	mu      sync.Mutex
+	results []string
+}
+
+func (m *recordingAffinityMetrics) ObserveAffinityLookup(result string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.results = append(m.results, result)
+}
+
+func (m *recordingAffinityMetrics) last() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.results) == 0 {
+		return ""
+	}
+	return m.results[len(m.results)-1]
+}
+
+func TestRouteHitReturnsPod(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.routing["robot-1"] = app.Routing{
+		RobotID: "robot-1", PodName: "robot-tunnel-1", PodIP: "10.0.0.7", Generation: 42,
+	}
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/route", "admin-api", "")
+	if rec.Code != http.StatusOK || env.Code != 0 {
+		t.Fatalf("期望 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(string(env.Data), `"pod":"robot-tunnel-1"`) {
+		t.Fatalf("应返回 pod: %s", env.Data)
+	}
+}
+
+// 未命中必须是 40900（设备不在任何副本），不能是 40400（那是本副本视图）。
+func TestRouteMissReturnsConflict(t *testing.T) {
+	router := newTestRouter(t, newFakeTunnel(), "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodGet, "/internal/v1/robots/robot-404/route", "admin-api", "")
+	if rec.Code != http.StatusConflict || env.Code != apperr.CodeConflict {
+		t.Fatalf("期望 409/40900，实际 %d/%d", rec.Code, env.Code)
+	}
+	if !strings.Contains(env.Message, "not found") {
+		t.Fatalf("文案应说明未命中: %q", env.Message)
+	}
+}
+
+func TestRouteStaleIsDistinguishable(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.routeErr = domain.ErrSessionRecordStale
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/route", "admin-api", "")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("过期应 409，实际 %d", rec.Code)
+	}
+	if !strings.Contains(env.Message, "expired") {
+		t.Fatalf("过期文案应与未命中区分: %q", env.Message)
+	}
+}
+
+// 注册表故障必须 50300：报成 40900 会让运维去查设备，方向错误。
+func TestRouteRegistryErrorReturns503(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.routeErr = errors.New("db down")
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/route", "admin-api", "")
+	if rec.Code != http.StatusServiceUnavailable || env.Code != apperr.CodeServiceUnavailable {
+		t.Fatalf("期望 503/50300，实际 %d/%d", rec.Code, env.Code)
+	}
+}
+
+func TestRouteLookupMetrics(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.routing["robot-1"] = app.Routing{RobotID: "robot-1", PodName: "robot-tunnel-1"}
+	metrics := &recordingAffinityMetrics{}
+	router, err := NewRouter(Options{Tunnel: tunnel, Env: "prod", Allowlist: "admin-api:*", Metrics: metrics})
+	if err != nil {
+		t.Fatalf("构造失败: %v", err)
+	}
+	do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/route", "admin-api", "")
+	do(t, router, http.MethodGet, "/internal/v1/robots/robot-404/route", "admin-api", "")
+	tunnel.routeErr = domain.ErrSessionRecordStale
+	do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/route", "admin-api", "")
+	if metrics.last() != "stale" {
+		t.Fatalf("最后一次应为 stale，实际 %q", metrics.last())
+	}
+}
+
+// /session 保持本副本语义（40400），同时给出 pod 与 routable。
+func TestSessionReportsPodAndRoutable(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.podName = "robot-tunnel-1"
+	tunnel.sessions["robot-1"] = app.SessionState{RobotID: "robot-1", Connected: true}
+	tunnel.routing["robot-1"] = app.Routing{RobotID: "robot-1", PodName: "robot-tunnel-1"}
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+
+	rec, env := do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/session", "admin-api", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("期望 200，实际 %d: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(string(env.Data), `"pod":"robot-tunnel-1"`) || !strings.Contains(string(env.Data), `"routable":true`) {
+		t.Fatalf("应带 pod 与 routable: %s", env.Data)
+	}
+	if rec.Header().Get(ReplicaHeader) != "robot-tunnel-1" {
+		t.Fatalf("应回带副本头，实际 %q", rec.Header().Get(ReplicaHeader))
+	}
+
+	// 注册表指向别的副本时 routable=false。
+	tunnel.routing["robot-1"] = app.Routing{RobotID: "robot-1", PodName: "robot-tunnel-9"}
+	_, env = do(t, router, http.MethodGet, "/internal/v1/robots/robot-1/session", "admin-api", "")
+	if !strings.Contains(string(env.Data), `"routable":false`) {
+		t.Fatalf("指向别的副本时应 routable=false: %s", env.Data)
+	}
+
+	// 本副本没有会话时仍是 40400（排障视图语义不变）。
+	rec, env = do(t, router, http.MethodGet, "/internal/v1/robots/robot-2/session", "admin-api", "")
+	if rec.Code != http.StatusNotFound || env.Code != apperr.CodeNotFound {
+		t.Fatalf("本副本无会话应 404/40400，实际 %d/%d", rec.Code, env.Code)
 	}
 }
