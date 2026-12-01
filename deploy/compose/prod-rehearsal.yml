@@ -142,6 +142,43 @@ services:
       retries: 24
       start_period: 25s
 
+  # 机器人 mTLS 隧道：设备证书走进站 mTLS，自身用 client 证书连 config-api
+  # 拉配置与设备 CA 密钥。演练时宿主机模拟设备直连 127.0.0.1:9443。
+  # 设备 CA 走文件来源（ROBOT_TUNNEL_CLIENT_CA_FILE）：演练环境没有把设备 CA
+  # 录进密钥子域，而文件来源同样要求显式提供 CA，不是跳过校验。
+  robot-tunnel:
+    depends_on:
+      config-api:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    environment:
+      <<: *prod-env
+      CONFIG_SERVICE_IDENTITY: robot-tunnel
+      ADMIN_FRAME_ID_NODE_ID: "6"
+      CONFIG_API_CLIENT_CERT: /certs/client-robot-tunnel.crt
+      CONFIG_API_CLIENT_KEY: /certs/client-robot-tunnel.key
+      VAULT_TOKEN: ${VAULT_TOKEN:-}
+      # 设备侧服务端证书：复用演练 CA 签发的 server.crt（SAN 覆盖
+      # localhost/127.0.0.1）。生产应给设备侧单独签发。
+      ROBOT_TUNNEL_TLS_CERT: /certs/server.crt
+      ROBOT_TUNNEL_TLS_KEY: /certs/server.key
+      # 设备 CA：与平台 CA 同一张（演练里「设备」用同一 CA 签发的证书）。
+      ROBOT_TUNNEL_CLIENT_CA_FILE: /certs/ca.crt
+      # 内部接口（/internal/v1/robots/...）的服务身份允许清单（ADR-0021）。
+      ROBOT_TUNNEL_INTERNAL_ALLOWLIST: ${ROBOT_TUNNEL_INTERNAL_ALLOWLIST:-admin-api:*}
+    volumes: *mtls-certs
+    ports:
+      - "127.0.0.1:9443:9443"
+      - "127.0.0.1:8091:8091"
+    healthcheck:
+      # 探针端口无 mTLS：只暴露 healthz/readyz/metrics 与内部 API。
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8091/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 20s
+
   admin-api:
     depends_on:
       config-api:

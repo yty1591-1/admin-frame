@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"time"
 )
@@ -82,10 +83,25 @@ func (c Config) ValidateTunnel(env string) error {
 	if err := validateListenAddr(c.Tunnel.ListenAddr); err != nil {
 		return err
 	}
-	if strings.TrimSpace(c.Tunnel.ClientCARef) == "" && !isLocalEnv(env) {
-		return fmt.Errorf("robotgateway: tunnel client_ca_ref is required in env=%s", env)
+	// 设备 CA 有两个显式来源：密钥子域引用，或已挂载的 CA 证书文件。
+	// 二者都没有时，监听 0.0.0.0 会让任意持证客户端都能建连，必须拦在启动期。
+	// 本地环境豁免只为「无密钥依赖的单测 / 纯协议调试」，prod 侧两者必居其一。
+	if strings.TrimSpace(c.Tunnel.ClientCARef) == "" && !tunnelClientCAFromFile() && !isLocalEnv(env) {
+		return fmt.Errorf("robotgateway: tunnel client_ca_ref or %s is required in env=%s",
+			RobotTunnelClientCAFileEnv, env)
 	}
 	return nil
+}
+
+// RobotTunnelClientCAFileEnv 是设备 CA 证书文件路径的环境变量名。
+//
+// 与 secretruntime 的同名常量保持一致（config 包不依赖传输层，因此这里
+// 单独定义而不是 import）；改名前请同步 cmd/internal/secretruntime。
+const RobotTunnelClientCAFileEnv = "ROBOT_TUNNEL_CLIENT_CA_FILE"
+
+// tunnelClientCAFromFile 判断是否配置了文件形式的设备 CA。
+func tunnelClientCAFromFile() bool {
+	return strings.TrimSpace(os.Getenv(RobotTunnelClientCAFileEnv)) != ""
 }
 
 // TunnelEnabled 表示是否应启动隧道监听：必须显式开启且监听地址可用。

@@ -11,6 +11,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -225,6 +227,26 @@ func applyProcessOverrides(values map[string]string) {
 	values["iam.mode"] = "off"
 	// 端别隔离：与 channel 一致，防止共享快照残留 A/B 端取值。
 	values["auth.expected_channel"] = processChannel
+	// 隧道没有 HTTP 业务入口（只有探针与走服务身份的内部 API），既不签发
+	// 也不校验 JWT。但共用配置模型在 auth.mode=jwt 时要求 auth.jwt.secret 非空，
+	// 而该密钥按设计只能来自密钥子域、不进配置快照——隧道不消费它，也就没有
+	// 合理的获取路径。
+	//
+	// 这里注入一次性随机值来满足非空约束，而不是固定占位串：随机值没有第二份
+	// 副本，不可能被当成真实签名密钥使用；若哪天隧道真的需要签发令牌，必须先
+	// 换成从密钥子域读取真值，届时这段随机注入必须删除。
+	values["auth.jwt.secret"] = ephemeralJWTSecret()
+}
+
+// ephemeralJWTSecret 生成一次性 JWT 占位密钥（32 字节 base64url）。
+func ephemeralJWTSecret() string {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		// 随机源失败时返回空串，让配置校验以「密钥过短」显式失败，
+		// 而不是悄悄退化成一个固定值。
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
 // requireTunnelEnabled 断言隧道开关已开；未开返回带修复指引的启动错误。
