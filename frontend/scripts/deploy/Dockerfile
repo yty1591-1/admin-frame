@@ -58,7 +58,9 @@ RUN test -f apps/web-admin/dist/index.html && test -f apps/web-biz/dist/index.ht
 # 命中即失败）才是真正的回归防线 —— 不能为了「稳定」而放过已知高危。
 FROM nginx:stable-alpine AS nginx-base
 
-RUN apk upgrade --no-cache \
+ARG APK_CACHE_BUSTER=unknown
+RUN echo "Refreshing Alpine packages for build ${APK_CACHE_BUSTER}" \
+    && apk upgrade --no-cache \
     && rm -rf /etc/nginx/conf.d/default.conf
 
 FROM nginx-base AS web-admin

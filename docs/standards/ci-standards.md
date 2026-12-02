@@ -665,7 +665,9 @@ image (web-admin) in_progress  s=03:24:04
 **易混淆点**：`--platform=$BUILDPLATFORM` 是 **Dockerfile 内置的自动 ARG**，
 不需要也不应该在文件里写 `ARG BUILDPLATFORM`；写成普通 `ARG` 反而会拿到空值。
 `check-frontend-dockerfile.sh` 的 build arg 白名单只放行 `NODE_VERSION` /
-`PNPM_VERSION` / `GIT_SHA`，所以不能靠新增 ARG 绕过——直接用内置变量即可。
+`PNPM_VERSION` / `GIT_SHA` / `APK_CACHE_BUSTER`。`APK_CACHE_BUSTER` 由 image workflow
+传入唯一 `GITHUB_RUN_ID`，让每次构建都重新执行运行基座的 `apk upgrade`；它只影响
+构建缓存键，不进入最终 nginx 镜像。
 
 #### 3.5.2 运行镜像必须 `apk upgrade`（CI-23）
 

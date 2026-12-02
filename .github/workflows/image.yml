@@ -202,7 +202,7 @@ jobs:
           echo "commit=${commit}" >> "$GITHUB_OUTPUT"
           echo "build_time=${build_time}" >> "$GITHUB_OUTPUT"
           if [[ "${MATRIX_CMD}" == web-* ]]; then
-            extra_args="GIT_SHA=${GITHUB_SHA}"
+            extra_args="$(printf 'GIT_SHA=%s\nAPK_CACHE_BUSTER=%s' "${GITHUB_SHA}" "${GITHUB_RUN_ID}")"
           else
             extra_args="$(printf 'CMD=%s\nVERSION=%s\nCOMMIT=%s\nBUILD_TIME=%s' "${MATRIX_CMD}" "${version}" "${commit}" "${build_time}")"
           fi
