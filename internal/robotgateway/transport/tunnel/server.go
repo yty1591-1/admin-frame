@@ -6,12 +6,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,14 +16,6 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/protocol"
 )
-
-const maxTunnelFrameBytes = 1 << 20
-
-// errFrameTooLarge 表示单帧超过 1 MiB 上限。
-//
-// 超限直接断链而不是回 status 后继续：bufio 无法在超限后可靠丢弃
-// 剩余字节，继续读会把残余数据当新帧解析（规划 DD-5 已登记偏差）。
-var errFrameTooLarge = errors.New("robotgateway tunnel: frame too large")
 
 // Metrics 是隧道协议层的可选计数器；传 nil 时全部静默。
 //
@@ -258,6 +247,13 @@ func (s *Server) ListenAndServe(ctx context.Context, address string) error {
 	return s.Serve(ctx, listener)
 }
 
+// certPoolNonEmpty 探测自定义 CA 池是否非空。
+//
+//nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
+func certPoolNonEmpty(pool *x509.CertPool) bool {
+	return pool != nil && len(pool.Subjects()) > 0
+}
+
 // RevokeKeys 由平台主动下发 auth.revoke_keys，清空设备信任密钥。
 //
 // 与入站同名帧的区别：设备发来的 auth.revoke_keys 不再触发任何吊销
@@ -412,130 +408,6 @@ func (s *Server) serveSession(ctx context.Context, sc *sessionConn, reader *bufi
 	}
 }
 
-// handleManifest 装载能力清单并静默回 capability_ack（契约 §5.4 不等待回执）。
-func (s *Server) handleManifest(ctx context.Context, sc *sessionConn, payload []byte) {
-	manifest, err := protocol.ParseManifest(payload)
-	if err != nil {
-		s.observeManifest("rejected")
-		msg := "capability manifest rejected"
-		if errors.Is(err, protocol.ErrUnsupportedSchema) {
-			msg = "capability schema unsupported"
-		}
-		s.logger.WarnContext(ctx, "tunnel capability manifest rejected", "robot_id", sc.robotID, "error", err)
-		s.replyStatus(sc, protocol.StatusReply{Level: protocol.StatusError, Code: "unsupported_op", Msg: msg})
-		return
-	}
-	grant, err := s.negotiator.Negotiate(ctx, sc.session, manifest)
-	if err != nil {
-		s.observeManifest("rejected")
-		s.logger.ErrorContext(ctx, "tunnel capability negotiation failed", "robot_id", sc.robotID, "error", err)
-		s.replyStatus(sc, protocol.StatusReply{Level: protocol.StatusError, Code: "internal", Msg: "capability negotiation failed"})
-		return
-	}
-	frame, err := protocol.EncodeCapabilityAck(grant.Revision, grant.Names())
-	if err != nil {
-		s.logger.ErrorContext(ctx, "tunnel capability ack encode failed", "robot_id", sc.robotID, "error", err)
-		return
-	}
-	if err := s.writeFrame(sc, frame); err != nil {
-		return
-	}
-	result := "granted"
-	if len(grant.Granted) == 0 {
-		result = "empty"
-	}
-	s.observeManifest(result)
-	if len(grant.Issues) > 0 {
-		s.logger.WarnContext(ctx, "tunnel capability manifest issues", "robot_id", sc.robotID, "issues", strings.Join(grant.Issues, "; "))
-	}
-	s.logger.InfoContext(ctx, "tunnel capability granted", "robot_id", sc.robotID, "revision", grant.Revision, "scopes", len(grant.Granted))
-}
-
-// handlePing 回 pong；ts_ms 原样回填设备上报值（设备不校验该值）。
-//
-// 顺带续期会话位置登记：心跳是唯一稳定的周期性信号，断线检测本身由
-// 读超时负责，续期只影响「平台能否找到这台设备」。
-func (s *Server) handlePing(ctx context.Context, sc *sessionConn, payload []byte) {
-	ping := protocol.ParsePing(payload)
-	ts := time.Now().UnixMilli()
-	if ping.TsMs != nil {
-		ts = *ping.TsMs
-	}
-	frame, err := protocol.EncodePong(ts)
-	if err != nil {
-		return
-	}
-	if err := s.writeFrame(sc, frame); err != nil {
-		return
-	}
-	s.observePing()
-	s.renewAffinity(ctx, sc.robotID, sc.generation)
-}
-
-// handleKeysAck 处理 0.1.0 之前的 auth.keys.ack 回执（兼容窗口）。
-func (s *Server) handleKeysAck(ctx context.Context, sc *sessionConn, keyVersion string, payload []byte) {
-	var frame struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(payload, &frame); err != nil || strings.TrimSpace(frame.Version) != keyVersion {
-		s.logger.WarnContext(ctx, "tunnel auth.keys.ack version mismatch", "robot_id", sc.robotID, "expected", keyVersion, "got", strings.TrimSpace(frame.Version))
-		return
-	}
-	s.activateKeys(ctx, sc, keyVersion)
-}
-
-// handleStatus 处理设备业务应答。
-//
-// 0.1.0 的 auth.keys 成功回执是 `status{level:"info",data:{}}`（无 id），
-// 因此把它当作激活信号；带 id 的 status 属于业务应答，控制面暂不消费。
-func (s *Server) handleStatus(ctx context.Context, sc *sessionConn, keyVersion string, payload []byte) {
-	status, err := protocol.ParseStatus(payload)
-	if err != nil {
-		s.rejectFrame(sc, protocol.ErrMalformedFrame)
-		return
-	}
-	if status.ID != "" {
-		// 带 id 的 status 是业务应答：交给等待方，迟到应答只记日志。
-		if !s.resolvePending(status) {
-			s.logger.DebugContext(ctx, "tunnel dropped late status", "robot_id", sc.robotID, "id", status.ID)
-		}
-		return
-	}
-	if status.Succeeded() && !sc.keysActivated.Load() {
-		s.activateKeys(ctx, sc, keyVersion)
-	}
-}
-
-func (s *Server) activateKeys(ctx context.Context, sc *sessionConn, keyVersion string) {
-	if !sc.keysActivated.CompareAndSwap(false, true) {
-		return
-	}
-	if err := s.provisioner.MarkProvisioned(ctx, sc.robotID, keyVersion); err != nil {
-		sc.keysActivated.Store(false)
-		s.logger.ErrorContext(ctx, "tunnel key activation failed", "robot_id", sc.robotID, "version", keyVersion, "error", err)
-		return
-	}
-	s.logger.InfoContext(ctx, "tunnel keys activated", "robot_id", sc.robotID, "version", keyVersion)
-}
-
-// rejectFrame 按契约 §7.7 回格式错误，且不中断会话。
-func (s *Server) rejectFrame(sc *sessionConn, err error) {
-	msg := "malformed frame"
-	if errors.Is(err, protocol.ErrMissingOp) {
-		msg = "missing op"
-	}
-	s.observeOp("malformed", "rejected")
-	s.replyStatus(sc, protocol.StatusReply{Level: protocol.StatusError, Code: "unsupported_op", Msg: msg})
-}
-
-func (s *Server) replyStatus(sc *sessionConn, reply protocol.StatusReply) {
-	frame, err := protocol.EncodeStatusReply(reply)
-	if err != nil {
-		return
-	}
-	_ = s.writeFrame(sc, frame)
-}
-
 // recordHello 写版本台账：内存必成，持久化失败只记日志。
 //
 // 设备登录不能因为台账库抖动而失败——台账是观测数据，不是鉴权前置。
@@ -582,206 +454,4 @@ func loginAck(ok bool, robotID string) loginAckFrame {
 		frame.Uplink = "online"
 	}
 	return frame
-}
-
-func (s *Server) track(ctx context.Context, sc *sessionConn) error {
-	s.mu.Lock()
-	old := s.conns[sc.robotID]
-	s.conns[sc.robotID] = sc
-	s.clearSubscriptions(sc.robotID)
-	s.sessions.Connected(sc.robotID)
-	generation, err := s.registerAffinity(ctx, sc.robotID)
-	sc.generation = generation
-	s.mu.Unlock()
-	if old != nil && old != sc {
-		_ = old.conn.Close()
-	}
-	return err
-}
-
-func (s *Server) untrack(sc *sessionConn) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if current, ok := s.conns[sc.robotID]; ok && current == sc {
-		delete(s.conns, sc.robotID)
-		s.clearSubscriptions(sc.robotID)
-		s.sessions.Disconnected(sc.robotID)
-	}
-}
-
-func (s *Server) lookup(robotID string) (*sessionConn, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	sc, ok := s.conns[robotID]
-	return sc, ok
-}
-
-func (s *Server) metricsSnapshot() Metrics {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.metrics
-}
-
-func (s *Server) observeHello(hello protocol.Hello) {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		profile := hello.ROSProfile
-		if !hello.ProfileKnown {
-			profile = "unknown"
-		}
-		metrics.ObserveHello(hello.FirmwareKnown, profile)
-	}
-}
-
-func (s *Server) observeManifest(result string) {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObserveManifest(result)
-	}
-}
-
-func (s *Server) observeTelemetry(topic string) {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObserveTelemetry(topic)
-	}
-}
-
-func (s *Server) observeTelemetryDropped(reason string) {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObserveTelemetryDropped(reason)
-	}
-}
-
-// affinityRegisterTimeout 是登录时登记会话位置的上限。
-//
-// 注册只是让平台能主动调过来，不该让设备为平台的路由表付延迟；
-// 超时后照常完成登录，由心跳续期重试落库。
-const affinityRegisterTimeout = 500 * time.Millisecond
-
-// Route 返回设备所在副本（集群视图），供内部 API 的两跳路由使用。
-func (s *Server) Route(ctx context.Context, robotID string) (app.Routing, error) {
-	if s.affinity == nil {
-		return app.Routing{}, app.ErrAffinityUnavailable
-	}
-	return s.affinity.Lookup(ctx, robotID)
-}
-
-// PodName 返回本副本 pod 名；未装配亲和时为空。
-func (s *Server) PodName() string {
-	return s.affinity.PodName()
-}
-
-// registerAffinity 登记设备当前连接，返回本次连接的令牌。
-func (s *Server) registerAffinity(ctx context.Context, robotID string) (int64, error) {
-	if s.affinity == nil {
-		return 0, nil
-	}
-	regCtx, cancel := context.WithTimeout(ctx, affinityRegisterTimeout)
-	defer cancel()
-	return s.affinity.Register(regCtx, robotID)
-}
-
-// dropAffinity 删除会话位置登记。
-//
-// 用脱离取消的上下文：连接关闭时传入的 ctx 往往已被取消，直接复用会让
-// 删除请求立刻失败，留下一条要等 60s TTL 才失效的记录。
-func (s *Server) dropAffinity(ctx context.Context, robotID string, generation int64) {
-	if s.affinity == nil || generation == 0 {
-		return
-	}
-	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-	defer cancel()
-	if err := s.affinity.Unregister(dropCtx, robotID, generation); err != nil {
-		s.logger.WarnContext(dropCtx, "tunnel session affinity unregister failed",
-			"robot_id", robotID, "error", err)
-	}
-}
-
-// renewAffinity 心跳续期；失败只记 debug，过期会由路由侧体现为不可达。
-func (s *Server) renewAffinity(ctx context.Context, robotID string, generation int64) {
-	if s.affinity == nil || generation == 0 {
-		return
-	}
-	renewCtx, cancel := context.WithTimeout(ctx, affinityRegisterTimeout)
-	defer cancel()
-	if err := s.affinity.RenewGeneration(renewCtx, robotID, generation); err != nil {
-		s.observeAffinityWriteFailure()
-		s.logger.WarnContext(ctx, "tunnel session affinity renew failed",
-			"robot_id", robotID, "error", err)
-	}
-}
-
-func (s *Server) observeAffinityWriteFailure() {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObserveAffinityWriteFailure()
-	}
-}
-
-func (s *Server) observePing() {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObservePing()
-	}
-}
-
-func (s *Server) observeOp(op, result string) {
-	if metrics := s.metricsSnapshot(); metrics != nil {
-		metrics.ObserveInboundOp(op, result)
-	}
-}
-
-// readFrame 按行读取一帧，长度上限 maxTunnelFrameBytes。
-//
-// 用 ReadSlice 循环拼接而不是 ReadBytes：后者会把超长帧整段读进内存，
-// 单个恶意客户端就能让进程吃掉数 GB。这里每读一段就校验上限。
-func readFrame(reader *bufio.Reader) ([]byte, error) {
-	var buf []byte
-	for {
-		chunk, err := reader.ReadSlice('\n')
-		buf = append(buf, chunk...)
-		if len(buf) > maxTunnelFrameBytes {
-			return nil, errFrameTooLarge
-		}
-		if err == nil {
-			return buf, nil
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return nil, err
-		}
-	}
-}
-
-func (s *Server) writeJSON(conn net.Conn, value any) error {
-	_ = conn.SetWriteDeadline(time.Now().Add(s.writeTimeout))
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	if len(data) > maxTunnelFrameBytes {
-		return errFrameTooLarge
-	}
-	_, err = conn.Write(append(data, '\n'))
-	return err
-}
-
-func (s *Server) writeFrame(sc *sessionConn, frame []byte) error {
-	if len(frame) > maxTunnelFrameBytes {
-		return errFrameTooLarge
-	}
-	sc.writeMu.Lock()
-	defer sc.writeMu.Unlock()
-	_ = sc.conn.SetWriteDeadline(time.Now().Add(s.writeTimeout))
-	_, err := sc.conn.Write(append(frame, '\n'))
-	return err
-}
-
-func (s *Server) writeRaw(sc *sessionConn, value string) error {
-	if !json.Valid([]byte(value)) {
-		return fmt.Errorf("invalid tunnel JSON frame")
-	}
-	return s.writeFrame(sc, []byte(value))
-}
-
-// certPoolNonEmpty 探测自定义 CA 池是否非空。
-//
-//nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
-func certPoolNonEmpty(pool *x509.CertPool) bool {
-	return pool != nil && len(pool.Subjects()) > 0
 }
