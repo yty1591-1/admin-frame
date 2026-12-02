@@ -40,6 +40,16 @@ services:
         <<: *build-args
         CMD: worker
 
+  robot-tunnel:
+    image: admin-frame/robot-tunnel:local
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/Dockerfile
+      target: robot-tunnel
+      args:
+        <<: *build-args
+        CMD: robot-tunnel
+
   admin-api:
     image: admin-frame/admin-api:local
     build:

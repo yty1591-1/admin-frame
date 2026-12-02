@@ -18,7 +18,8 @@ import (
 const testFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 type stubDevices struct {
-	devices map[string]domain.Device
+	devices   map[string]domain.Device
+	lastQuery app.DeviceListQuery
 }
 
 func (s *stubDevices) Register(_ context.Context, in app.DeviceRegistration) (domain.Device, error) {
@@ -41,7 +42,8 @@ func (s *stubDevices) Get(_ context.Context, robotID string) (domain.Device, err
 	return device, nil
 }
 
-func (s *stubDevices) List(context.Context, app.DeviceListQuery) ([]domain.Device, int, error) {
+func (s *stubDevices) List(_ context.Context, query app.DeviceListQuery) ([]domain.Device, int, error) {
+	s.lastQuery = query
 	out := make([]domain.Device, 0, len(s.devices))
 	for _, d := range s.devices {
 		out = append(out, d)
@@ -293,13 +295,85 @@ func TestRevokeKeysEmitsAudit(t *testing.T) {
 	}
 }
 
-func TestListRejectsInvalidLimit(t *testing.T) {
+func TestListRejectsInvalidPage(t *testing.T) {
 	handler, _, _, _ := newTestHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices?limit=abc", http.NoBody)
+	for _, target := range []string{
+		"/admin/v1/robots/devices?page=abc",
+		"/admin/v1/robots/devices?page=0",
+		"/admin/v1/robots/devices?page_size=0",
+		"/admin/v1/robots/devices?page_size=xyz",
+	} {
+		req := httptest.NewRequest(http.MethodGet, target, http.NoBody)
+		rec := httptest.NewRecorder()
+		handler.List(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status=%d body=%s", target, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestListRejectsOversizePageSize 守 API-05：page_size 上限 100，超限返回 40000 而不是夹紧。
+//
+// 夹紧会让调用方「以为这一页就是全部」，与它自己算的偏移不一致，表现成静默漏数据。
+func TestListRejectsOversizePageSize(t *testing.T) {
+	handler, _, _, _ := newTestHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices?page_size=101", http.NoBody)
 	rec := httptest.NewRecorder()
 	handler.List(rec, req)
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Code int `json:"code"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Code != 40000 {
+		t.Fatalf("code=%d, want 40000", body.Code)
+	}
+}
+
+// TestListMapsPageToOffset 验证 1-based 页码换成 0-based 偏移，并原样回显分页字段。
+func TestListMapsPageToOffset(t *testing.T) {
+	handler, devices, _, _ := newTestHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices?page=3&page_size=5", http.NoBody)
+	rec := httptest.NewRecorder()
+	handler.List(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if devices.lastQuery.Limit != 5 || devices.lastQuery.Offset != 10 {
+		t.Fatalf("query=%+v, want limit=5 offset=10", devices.lastQuery)
+	}
+	var body struct {
+		Data struct {
+			Page     int `json:"page"`
+			PageSize int `json:"page_size"`
+			Total    int `json:"total"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Data.Page != 3 || body.Data.PageSize != 5 {
+		t.Fatalf("echo page=%d size=%d, want 3/5", body.Data.Page, body.Data.PageSize)
+	}
+}
+
+// TestListDefaultsToFirstPage 验证省略参数时按 page=1 / page_size=20 处理。
+func TestListDefaultsToFirstPage(t *testing.T) {
+	handler, devices, _, _ := newTestHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/devices", http.NoBody)
+	rec := httptest.NewRecorder()
+	handler.List(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if devices.lastQuery.Limit != 20 || devices.lastQuery.Offset != 0 {
+		t.Fatalf("query=%+v, want limit=20 offset=0", devices.lastQuery)
 	}
 }

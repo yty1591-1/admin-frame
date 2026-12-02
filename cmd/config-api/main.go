@@ -94,6 +94,8 @@ func run() error {
 					http.HandlerFunc(rt.Install.Begin))
 				mux.Handle("POST /internal/v1/install/apply",
 					http.HandlerFunc(rt.Install.Apply))
+				mux.Handle("POST /internal/v1/install/import",
+					http.HandlerFunc(rt.Install.Import))
 				mux.Handle("POST /internal/v1/install/complete",
 					http.HandlerFunc(rt.Install.Complete))
 			}

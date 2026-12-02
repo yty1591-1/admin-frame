@@ -65,6 +65,7 @@ const (
 	ActionConfigBootstrapCompleted = "config.bootstrap.completed"
 	ActionConfigInstallBegin       = "config.install.begin"
 	ActionConfigInstallApply       = "config.install.apply"
+	ActionConfigInstallImport      = "config.install.import"
 	ActionConfigInstallComplete    = "config.install.complete"
 	ActionConfigInstallFail        = "config.install.fail"
 	ActionConfigReleasePublish     = "config.release.publish"
@@ -185,6 +186,7 @@ func KnownActions() []string {
 		ActionConfigBootstrapCompleted,
 		ActionConfigInstallBegin,
 		ActionConfigInstallApply,
+		ActionConfigInstallImport,
 		ActionConfigInstallComplete,
 		ActionConfigInstallFail,
 		ActionConfigReleasePublish,

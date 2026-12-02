@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 9.7.0
+  version: 9.8.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    9.8.0：新增 `POST /admin/v1/install/import`（纯增量）——首装期导入 YAML/JSON
+    配置文件并按当前环境校验取值；透传 config-api，需 `X-Config-Install-Token`。
     9.7.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/admin/v1/files*` 列表 /
     元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复，以及
     `/admin/v1/files/storage/usage` 租户用量报表；权限点 `storage:object:read|write|delete`、
@@ -136,6 +138,8 @@ paths:
     $ref: './paths/admin/install.yaml#/admin-v1-install-begin'
   /admin/v1/install/apply:
     $ref: './paths/admin/install.yaml#/admin-v1-install-apply'
+  /admin/v1/install/import:
+    $ref: './paths/admin/install.yaml#/admin-v1-install-import'
   /admin/v1/install/complete:
     $ref: './paths/admin/install.yaml#/admin-v1-install-complete'
   /admin/v1/auth/login:
@@ -428,6 +432,12 @@ paths:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
   /admin/v1/robots/devices/{robot_id}/keys:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
+  /admin/v1/robots/devices/{robot_id}/version:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-version'
+  /admin/v1/robots/versions:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions'
+  /admin/v1/robots/versions/summary:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions-summary'
   /admin/v1/files:
     $ref: './paths/admin/files.yaml#/admin-v1-files'
   /admin/v1/files/tickets:

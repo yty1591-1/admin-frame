@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 
 	appconfig "github.com/admin-frame/admin-frame/cmd/internal/appconfig"
 	"github.com/admin-frame/admin-frame/cmd/internal/auditruntime"
@@ -14,6 +15,7 @@ import (
 	identityruntime "github.com/admin-frame/admin-frame/cmd/internal/identityruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
+	"github.com/admin-frame/admin-frame/cmd/internal/robottunnelclient"
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	tenantruntime "github.com/admin-frame/admin-frame/cmd/internal/tenantruntime"
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
@@ -27,6 +29,7 @@ import (
 	notificationrest "github.com/admin-frame/admin-frame/internal/notification/transport/rest"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformaudit "github.com/admin-frame/admin-frame/internal/platform/audit"
+	robotgatewayobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
 	robotgatewayadmin "github.com/admin-frame/admin-frame/internal/robotgateway/transport/admin"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 	"github.com/admin-frame/admin-frame/internal/tenant/app"
@@ -172,12 +175,52 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 		Audit:   robotGatewayEmitter(deps),
 		IDs:     deps.IDs,
 		Service: deps.Config.Service,
+		// 隧道内部接口按需启用（ADR-0021）：未配置 ROBOT_TUNNEL_INTERNAL_URL 时
+		// 吊销只落库，响应标记 tunnel_dispatch=unconfigured。
+		Tunnel: robotTunnelDispatcher(deps),
+		// 版本台账只读（GA-10）：数据由隧道进程在设备登录时写穿。
+		Versions: gatewayRT.DeviceVersions,
 	})
 	if err != nil {
 		return err
 	}
 	robotgatewayadmin.Register(mux, handler, deps.AuthMW, deps.RequirePermission)
 	return nil
+}
+
+// robotTunnelDispatcher 构造隧道下发客户端；未配置地址时返回 nil（接口判空安全）。
+func robotTunnelDispatcher(deps *platform.Deps) robotgatewayadmin.TunnelKeyDispatcher {
+	client := robottunnelclient.NewFromEnv(deps.Config.Service)
+	if !client.Enabled() {
+		deps.Logger.Warn("robot tunnel internal endpoint is not configured; key revocation will not be dispatched",
+			"env_var", robottunnelclient.URLEnv)
+		return nil
+	}
+	if err := client.Validate(); err != nil {
+		// 保留客户端使下发显式失败；不能把配置错误当成未启用或静默单跳。
+		deps.Logger.Error("robot tunnel dispatcher unavailable: invalid client configuration", "error", err)
+	}
+	return client.WithMetrics(affinityClientMetrics(deps))
+}
+
+var (
+	affinityMetricsOnce sync.Once
+	affinityMetrics     *robotgatewayobs.AffinityClientMetrics
+)
+
+// affinityClientMetrics 注册调用方侧的亲和指标（pod 不可达只在调用方可见）。
+//
+// 用 Once：注册表重复注册同一个 collector 会返回错误，而 Register 可能被多次调用。
+func affinityClientMetrics(deps *platform.Deps) *robotgatewayobs.AffinityClientMetrics {
+	affinityMetricsOnce.Do(func() {
+		registered, err := robotgatewayobs.RegisterAffinityClient(deps.Metrics)
+		if err != nil {
+			deps.Logger.Warn("robot tunnel affinity client metrics disabled", "error", err)
+			return
+		}
+		affinityMetrics = registered
+	})
+	return affinityMetrics
 }
 
 // robotGatewayEmitter 选择机器人网关的审计出口。

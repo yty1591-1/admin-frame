@@ -120,7 +120,7 @@ var prodLikeDefaults = map[string]string{
 	// 限流：默认仍关闭，但驱动预先对齐 redis，避免日后启用不慎用 memory。
 	"rate_limit.driver": "redis",
 
-	// A 端 MFA 门禁；biz/c/worker 由 ApplyProdLikeProcessDefaults 覆盖为 false。
+	// A 端 MFA 门禁；biz/c/worker 由 ApplyChannelProcessDefaults 覆盖为 false。
 	"identity.mfa.admin_required": "true",
 
 	// 通知渠道：生产默认关闭，避免 memory 驱动误发；真开渠道由运维改驱动并填凭据。
@@ -168,7 +168,7 @@ var nonProdDefaults = map[string]string{
 // emptyRecommendReasons 是故意不给推荐默认值的非敏感键（覆盖率白名单）。
 //
 // 分类：
-//   - 部署/端别互斥：由进程 WithProcessIdentity / ApplyProdLikeProcessDefaults 补齐；
+//   - 部署/端别互斥：由进程 WithProcessIdentity / ApplyChannelProcessDefaults 补齐；
 //   - 运维填写的连接参数：安装向导人工录入，叠加强制值易误种；
 //   - 条件必填附属字段：仅在驱动切换后由 Missing*Refs 判定。
 var emptyRecommendReasons = map[string]string{
@@ -203,9 +203,15 @@ var emptyRecommendReasons = map[string]string{
 	"notification.channels.push.platform":        "可空时按驱动推导",
 }
 
+// OverlayForbiddenReason 返回键禁止写入共享安装快照的原因；未禁止则 ok=false。
+func OverlayForbiddenReason(key string) (reason string, forbidden bool) {
+	reason, forbidden = overlayForbiddenKeys[key]
+	return reason, forbidden
+}
+
 // overlayForbiddenKeys 禁止进入环境叠加层的键（共享快照安全）。
 //
-// 与 CONFIG_STANDARDS §4.4 / ApplyProdLikeProcessDefaults 对齐：这些键若写入
+// 与 CONFIG_STANDARDS §4.4 / ApplyChannelProcessDefaults 对齐：这些键若写入
 // 共享 namespace，会与 c/worker 或其它端别 Validate 冲突。
 var overlayForbiddenKeys = map[string]string{
 	"iam.mode":                  "端别互斥（admin/biz=enforce）",

@@ -1,0 +1,55 @@
+# 安装导入模板：CONFIGCENTER_ENV=local
+# 目标：无外部依赖即可跑通；勿用于 staging/prod。
+#
+# 禁止写入：env/service/channel、db.dsn、auth.expected_channel、iam.mode
+
+db:
+  driver: memory
+
+storage:
+  driver: memory
+
+redis:
+  addr: ""
+
+auth:
+  mode: demo
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: false
+  driver: db
+
+idempotency:
+  enabled: false
+  required: false
+  driver: memory
+
+rate_limit:
+  enabled: false
+  driver: memory
+
+log:
+  level: debug
+  format: json
+
+identity:
+  mfa:
+    admin_required: false
+
+notification:
+  channels:
+    email:
+      driver: memory
+    sms:
+      driver: memory
+    push:
+      driver: memory

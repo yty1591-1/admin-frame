@@ -82,6 +82,7 @@ curl -s http://127.0.0.1:8083/readyz
 - **架构总纲**：[docs/architecture/overview.md](docs/architecture/overview.md)
 - **工程硬约束**：[docs/standards/README.md](docs/standards/README.md)（CI / 安全 / API / 配置 / 发布等）
 - **本地与迁移**：[docs/guides/local-development.md](docs/guides/local-development.md)、[docs/guides/migration-guide.md](docs/guides/migration-guide.md)
+- **机器人隧道部署演练**：[扩缩容与滚动runbook](docs/runbooks/robot-tunnel-scaling.md)，默认 `bash scripts/ops/robot-tunnel-drill.sh --offline`；真实变更须显式指定目标，未采集的重连与延迟不得写为通过。
 - **CI 入口**：GitHub `.github/workflows/ci.yml`；Gitee 见 [.workflow/README.md](.workflow/README.md)
 - **pkg 路线图**：[docs/plans/platform/pkg-roadmap.md](docs/plans/platform/pkg-roadmap.md)
 

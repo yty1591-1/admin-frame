@@ -200,6 +200,19 @@ else
   echo "    OK: pkg has no internal import"
 fi
 
+echo "==> LAYER-11: robotgateway source file size (ARCHITECTURE §5.6)"
+while IFS= read -r f; do
+  [[ -f "${f}" ]] || continue
+  [[ "${f}" == *_test.go ]] && continue
+  lines=$(awk 'END { print NR }' "${f}")
+  if [[ "${lines}" -gt 500 ]]; then
+    fail_with "${f} has ${lines} lines > 500 (split responsibilities; ARCHITECTURE §5.6)"
+  fi
+done < <(find internal/robotgateway cmd/internal/robotgatewayruntime cmd/internal/robottunnelclient -name '*.go' -type f | sort)
+if [[ "${FAIL}" -eq 0 ]]; then
+  echo "    OK: robotgateway production Go files are within 500 lines"
+fi
+
 if [[ "${FAIL}" -ne 0 ]]; then
   echo "layering check failed (PLAT-12 / PLAT-15 / ARCHITECTURE §6.1)" >&2
   exit 1

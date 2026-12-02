@@ -71,7 +71,9 @@ func ProbeResultsToGaps(results []ProbeResult) []RequiredGap {
 			continue
 		}
 		// DB DSN 不进向导白名单：仍透出 gap 供 status 展示。
-		out = append(out, RequiredGap{Namespace: namespace, Key: key, Reason: r.Reason})
+		out = append(out, RequiredGap{
+			Namespace: namespace, Key: key, Reason: r.Reason, Detail: r.Detail,
+		})
 	}
 	return out
 }

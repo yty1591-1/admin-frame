@@ -61,6 +61,7 @@
 | `config.bootstrap.completed` | A | 首次启动初始化完成：基线 Release、生成密钥数量、缺失项；不记录配置值 | 配置 | 180d | planned |
 | `config.install.begin` | A/setup | 安装态进入 installing（含 owner / lease）；不记录 setup token | 配置 | 180d | active |
 | `config.install.apply` | A/setup | 安装期播种 apply（namespaces / key 数量）；不记录配置值与 token | 配置 | 180d | active |
+| `config.install.import` | A/setup | 安装期导入配置文件校验（accepted / rejected 计数）；不记录配置值与 token | 配置 | 180d | active |
 | `config.install.complete` | A/setup | 安装态进入 ready；不记录 token | 配置 | 180d | active |
 | `config.install.fail` | A/setup | 安装失败进入 failed（含错误摘要）；不记录 token / 配置值 | 配置 | 180d | active |
 | `config.release.publish` | A | 配置 Release 发布（含灰度范围、release_id、变更键数量） | 配置 | 180d | planned |

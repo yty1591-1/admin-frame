@@ -1,1 +1,45 @@
+{{- $t := .Values.workloads.tunnel -}}
+{{- $mode := .Values.robotTunnelAffinity.mode -}}
+{{- if not (has $mode (list "on" "off")) -}}
+{{- fail "robotTunnelAffinity.mode must be quoted on or off" -}}
+{{- end -}}
+{{- if $t.enabled -}}
+{{- range .Values.env -}}
+{{- if has .name (list "ROBOT_TUNNEL_AFFINITY" "ROBOT_TUNNEL_HEADLESS_HOST" "ROBOT_TUNNEL_INTERNAL_PORT" "POD_NAME" "POD_IP") -}}
+{{- fail (printf "env.%s is managed by the chart; use robotTunnelAffinity and workload ports" .name) -}}
+{{- end -}}
+{{- end -}}
+{{- if $t.autoscaling.enabled -}}
+{{- fail "robot-tunnel does not support HPA; use explicit scaling" -}}
+{{- end -}}
+{{- if lt (int $t.replicas) 1 -}}
+{{- fail "robot-tunnel replicas must be >= 1" -}}
+{{- end -}}
+{{- if and (gt (int $t.replicas) 1) (ne $mode "on") -}}
+{{- fail "robot-tunnel replicas > 1 requires robotTunnelAffinity.mode=on" -}}
+{{- end -}}
+{{- if eq $mode "on" -}}
+{{- if not $t.tunnel.enabled -}}
+{{- fail "robot tunnel affinity requires workloads.tunnel.tunnel.enabled=true" -}}
+{{- end -}}
+{{- if or (lt (int $t.port) 1) (gt (int $t.port) 65535) -}}
+{{- fail "robot tunnel affinity requires a valid internal container port" -}}
+{{- end -}}
+{{- if not $t.statefulset.enabled -}}
+{{- fail "robot tunnel affinity requires StatefulSet and its headless Service" -}}
+{{- end -}}
+{{- if not $t.service.enabled -}}
+{{- fail "robot tunnel affinity requires the internal HTTP Service" -}}
+{{- end -}}
+{{- $cfg := mergeOverwrite (deepCopy .Values.config) ($t.configOverrides | default dict) -}}
+{{- if ne $cfg.db.driver "mysql" -}}
+{{- fail "robot tunnel affinity requires shared MySQL (config.db.driver=mysql)" -}}
+{{- end -}}
+{{- if and .Values.workloads.admin.enabled (not .Values.workloads.admin.robotTunnelClient) -}}
+{{- fail "robot tunnel affinity requires admin.robotTunnelClient=true" -}}
+{{- end -}}
+{{- end -}}
+{{- else if eq $mode "on" -}}
+{{- fail "robot tunnel affinity requires workloads.tunnel.enabled=true" -}}
+{{- end -}}
 {{ include "admin-frame.workload" (dict "root" $ "key" "tunnel") }}

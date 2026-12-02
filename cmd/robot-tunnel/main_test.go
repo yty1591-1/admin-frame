@@ -280,7 +280,7 @@ func TestRefreshTunnelSessionMetricsTicks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		refreshTunnelSessionMetrics(ctx, tunnelMet)
+		refreshTunnelSessionMetrics(ctx, tunnelMet, nil)
 		close(done)
 	}()
 	time.Sleep(20 * time.Millisecond)
@@ -314,7 +314,7 @@ func TestStartProbeHTTPNilDatabase(t *testing.T) {
 	}
 	readyFlag := &tunnelReady{}
 	readyFlag.Set(true)
-	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil, readyFlag)
+	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil, readyFlag, nil, nil)
 	defer stop()
 
 	deadline := time.Now().Add(2 * time.Second)

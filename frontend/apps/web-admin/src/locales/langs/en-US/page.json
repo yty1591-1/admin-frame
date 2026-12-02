@@ -68,5 +68,138 @@
     "check": "Authorization Check",
     "sod": "Segregation of Duties",
     "certification": "Access Review"
+  },
+  "robot": {
+    "title": "Robot Gateway",
+    "menu": {
+      "device": "Devices",
+      "deviceDetail": "Device detail",
+      "versions": "Firmware ledger"
+    },
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "common": {
+      "total": "{total} in total",
+      "actions": "Actions",
+      "detail": "Detail",
+      "confirm": "OK",
+      "cancel": "Cancel",
+      "back": "Back",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy failed; select the text and copy manually"
+    },
+    "device": {
+      "register": "Register device",
+      "registerSuccess": "Device registered",
+      "listHint": "Disabling only blocks tunnel login and token issuing; the record and keys stay and can be restored. Devices cannot be deleted.",
+      "disable": "Disable",
+      "enable": "Enable",
+      "disableTitle": "Disable device {id}?",
+      "disableHint": "After disabling, tunnel login and token issuing are both rejected. Provisioned keys are kept; no re-provisioning is needed on recovery.",
+      "enableTitle": "Enable device {id}?",
+      "enableHint": "The device can log in immediately; existing keys stay valid.",
+      "disableSuccess": "Device {id} disabled",
+      "enableSuccess": "Device {id} enabled",
+      "filter": {
+        "keyword": "Device ID",
+        "tenant": "Tenant ID",
+        "status": "Status"
+      },
+      "col": {
+        "id": "Device ID",
+        "tenant": "Tenant",
+        "status": "Status",
+        "fingerprint": "Certificate fingerprint (SHA-256)",
+        "updatedAt": "Updated"
+      },
+      "form": {
+        "robotId": "Device ID",
+        "robotIdHint": "The robot_id reported by the device; must match the device side",
+        "tenant": "Tenant",
+        "tenantHint": "Select the tenant owning this device",
+        "tenantManual": "Enter tenant ID (manual entry when tenant read permission is missing)",
+        "fingerprint": "Certificate fingerprint",
+        "fingerprintHint": "SHA-256 of the device certificate DER, 64 hex chars; uppercase is lowercased",
+        "profile": "Device profile",
+        "profileHint": "e.g. spike / rk3588"
+      },
+      "fingerprintIssue": {
+        "empty": "Certificate fingerprint is required",
+        "format": "Certificate fingerprint must be 64 hex characters"
+      }
+    },
+    "detail": {
+      "missingId": "Missing device ID",
+      "createdAt": "Registered",
+      "updatedAt": "Updated",
+      "tabKeys": "Verification keys",
+      "tabLedger": "Firmware ledger"
+    },
+    "keys": {
+      "stage": "Provision key set",
+      "revoke": "Revoke all keys",
+      "revokeTitle": "Revoke all keys of device {id}?",
+      "revokeHint": "After revocation every subsequent WebSocket authentication of this device fails (fail-closed). Recovery requires staging keys again and waiting for the device to receive and acknowledge them. This cannot be rolled back per version.",
+      "revokeDone": "Revoked. Dispatch result: {dispatch}",
+      "stagedActive": "Key set {version} is active (the first set activates immediately; the device can use it now)",
+      "stagedPending": "Key set {version} staged; it becomes active after the device receives and acknowledges it",
+      "noJwksHint": "Only version and status are shown; the key material is never echoed back, otherwise \"view versions\" would become \"export public keys\". Keep your own copy of the JWKS before provisioning.",
+      "status": {
+        "active": "Active",
+        "provisioning": "Awaiting device ack",
+        "retired": "Superseded",
+        "revoked": "Revoked"
+      },
+      "col": {
+        "version": "Version",
+        "status": "Status",
+        "createdAt": "Staged at"
+      },
+      "form": {
+        "version": "Version",
+        "versionHint": "Increasing identifier, e.g. v2, v3; must not duplicate an existing version",
+        "jwks": "JWKS (public keys only)",
+        "jwksHint": "Paste an RFC 7517 public key set, e.g. {\"keys\":[{\"kid\":\"k1\",\"kty\":\"EC\",...}]}"
+      },
+      "jwksIssue": {
+        "empty": "Paste the JWKS text",
+        "not-json": "Not valid JSON",
+        "no-keys": "Missing or empty keys array",
+        "missing-kid": "Every key must carry a non-empty kid",
+        "missing-kty": "Every key must carry a non-empty kty",
+        "private-member": "Contains private key members (d/p/q/dp/dq/qi/oth/k); only public keys are accepted",
+        "duplicate-kid": "Duplicate kid; the gateway selects keys by kid, so duplicates make old and new keys indistinguishable"
+      }
+    },
+    "dispatch": {
+      "sent": "Pushed to the tunnel process",
+      "offline": "Device is offline; the command was not delivered",
+      "unconfigured": "Tunnel internal API not configured; database only",
+      "failed": "Push failed"
+    },
+    "ledger": {
+      "firmware": "Firmware",
+      "profile": "ROS profile",
+      "distro": "ROS distro",
+      "observedAt": "Last reported",
+      "issues": "Contract deviations",
+      "noIssues": "None",
+      "issueCount": "{count} deviation(s)",
+      "unknown": "Not reported",
+      "unparsable": "Unparsable",
+      "notReported": "This device has never reported its version (the ledger is written by the tunnel on first login)",
+      "loadFailed": "Failed to load the ledger; try again later",
+      "observedHint": "\"Last reported\" only means the device connected at some point; it does not mean it is online now.",
+      "summaryTitle": "Firmware distribution",
+      "deviceCount": "Devices",
+      "share": "Share",
+      "filter": {
+        "profile": "ROS profile",
+        "firmware": "Firmware"
+      }
+    }
   }
 }

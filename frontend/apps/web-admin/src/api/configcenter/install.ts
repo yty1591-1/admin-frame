@@ -21,6 +21,11 @@ export type InstallStatus =
 
 /** 未满足的阻塞键（服务端与进程同源判定）。 */
 export type InstallGap = {
+  /**
+   * 探测失败的可读原因（已脱敏、截断）；缺键类 gap 不带。
+   * 例：`WRONGPASS invalid username-password pair or user is disabled`。
+   */
+  detail?: string;
   key: string;
   namespace: string;
   reason?: string;
@@ -125,6 +130,28 @@ export type ApplyResult = {
   namespaces: number;
   remaining_gaps: InstallGap[];
   state: InstallState;
+};
+
+/** 导入校验条目（通过 / 拒绝 / 警告）。 */
+export type ImportIssue = {
+  key?: string;
+  message: string;
+  namespace?: string;
+  path: string;
+  reason: string;
+};
+
+export type ImportResult = {
+  accepted: ImportIssue[];
+  accepted_count: number;
+  applied: boolean;
+  apply_result?: ApplyResult;
+  env: string;
+  rejected: ImportIssue[];
+  rejected_count: number;
+  values: Record<string, Record<string, string>>;
+  warning_count: number;
+  warnings: ImportIssue[];
 };
 
 type Envelope<T> = { code: number; message?: string; data: T };
@@ -235,6 +262,30 @@ export function applyInstall(
 export function completeInstall(token: string, owner: string) {
   return installFetch<InstallState>('/complete', {
     body: JSON.stringify({ owner }),
+    method: 'POST',
+    token,
+  });
+}
+
+/**
+ * 导入 YAML/JSON 配置文件并按当前环境校验。
+ *
+ * 默认 dry-run：返回 accepted/rejected 与可预填的 `values`，不写库。
+ */
+export function importInstallConfig(
+  token: string,
+  opts: {
+    apply?: boolean;
+    content: string;
+    owner?: string;
+  },
+) {
+  return installFetch<ImportResult>('/import', {
+    body: JSON.stringify({
+      apply: opts.apply === true,
+      content: opts.content,
+      owner: opts.owner || '',
+    }),
     method: 'POST',
     token,
   });

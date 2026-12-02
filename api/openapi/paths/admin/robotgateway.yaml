@@ -218,10 +218,19 @@ admin-v1-robots-keys:
     tags: [robot]
     summary: 预置机器人验签公钥
     description: |
-      需要 `robot:keys:write`。只预置为 provisioning，不激活：
-      激活必须等网关 `auth.keys.ack`，否则平台会误判密钥已生效。
-      JWKS 必须只含公钥且每项带唯一 `kid`，出现 `d` / `p` / `q` 等私钥成员直接拒绝。
+      需要 `robot:keys:write`。JWKS 必须只含公钥且每项带唯一 `kid`，
+      出现 `d` / `p` / `q` 等私钥成员直接拒绝。
       写 `robot.keys.stage` 审计事件（只记版本与 kid 数，不记 JWKS 本体）。
+
+      **返回状态取决于是否首版**：
+      - 该设备没有任何 `active` 版本时（首次接入，或全量吊销后重建信任根），
+        预置即激活，返回 `status=active`。不存在「旧密钥仍可用」这个需要
+        等待确认的保护对象，若仍等回执会形成死锁：下发只取 active 版本，
+        而转正又要等设备收到密钥后的回执。
+      - 已有 `active` 版本时（轮换），新版本保持 `provisioning`，等设备
+        `auth.keys` 回执后才转 `active`——提前转正会让还没拿到新公钥的设备验签失败。
+
+      前端必须按返回的 `status` 分支提示，不得假设总是「等待回执」。
     operationId: adminStageRobotKeys
     security:
       - bearerAuth: []
@@ -287,15 +296,129 @@ admin-v1-robots-keys:
                   properties:
                     data:
                       type: object
-                      required: [robot_id, status]
+                      required: [robot_id, status, tunnel_dispatch]
                       properties:
                         robot_id: {type: string}
                         status: {type: string, enum: [revoked]}
+                        tunnel_dispatch:
+                          type: string
+                          enum: [sent, offline, unconfigured, failed]
+                          description: |
+                            吊销指令向隧道进程的下发结果。`sent` 已推送；`offline` 设备当前
+                            未连接、指令未送达（该设备下次登录时公钥已全量吊销，仍会失败）；
+                            `unconfigured` 未配置隧道内部接口，只落了库；`failed` 推送失败。
+                            前端必须展示该值——只提示「已吊销」会让运维以为设备侧已经收到。
       "401":
         $ref: "../../components.yaml#/components/responses/Unauthorized"
       "403":
         $ref: "../../components.yaml#/components/responses/Forbidden"
       "404":
         $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-device-version:
+  get:
+    tags: [robot]
+    summary: 查询单台设备的版本台账
+    description: |
+      需要 `robot:device:read`。返回该设备最近一次 tunnel_hello 上报的固件版本、
+      ROS profile / distro 与契约偏差清单。台账由隧道进程在登录时写入，管理面只读。
+    operationId: adminGetRobotDeviceVersion
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 版本台账
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersion"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-versions:
+  get:
+    tags: [robot]
+    summary: 分页查询设备版本台账
+    description: |
+      需要 `robot:device:read`。可按 `ros_profile` / `firmware_version` 过滤，
+      用于灰度期间定位「还有哪些设备在旧版本」。
+    operationId: adminListRobotDeviceVersions
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: ros_profile
+        schema: {type: string}
+      - in: query
+        name: firmware_version
+        schema: {type: string}
+      - $ref: "../../components.yaml#/components/parameters/Page"
+      - $ref: "../../components.yaml#/components/parameters/PageSize"
+    responses:
+      "200":
+        description: 台账分页
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersionListData"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-versions-summary:
+  get:
+    tags: [robot]
+    summary: 查询固件版本分布
+    description: |
+      需要 `robot:device:read`。按 `ros_profile` × `firmware_version` 返回设备数；
+      未知版本单独成档（`firmware_known=false`），避免旧固件被混进新版本计数。
+    operationId: adminSummarizeRobotDeviceVersions
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: 版本分布
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceVersionSummaryData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
       "500":
         $ref: "../../components.yaml#/components/responses/InternalError"

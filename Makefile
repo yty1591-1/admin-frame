@@ -84,13 +84,21 @@ local-start: local-env
 	$(COMPOSE_LOCAL) up -d --build --wait
 
 local-stop:
-	$(COMPOSE_LOCAL) stop config-api worker admin-api biz-api c-api
+	$(COMPOSE_LOCAL) stop config-api worker admin-api biz-api c-api robot-tunnel
 
 local-restart: local-env
 	$(COMPOSE_LOCAL) up -d --build --force-recreate --wait config-api install-runner worker admin-api biz-api c-api
 
 local-status:
 	$(COMPOSE_LOCAL) ps
+
+# 设备接入面（mTLS 隧道）：默认不在 local-start 里，因为要证书、且多数开发
+# 只调 HTTP 面。证书幂等生成在 var/local-tunnel（gitignore），重复执行只跳过。
+local-certs:
+	bash deploy/compose/scripts/gen-dev-tunnel-certs.sh
+
+local-tunnel: local-certs
+	$(COMPOSE_LOCAL) --profile tunnel up -d --build --wait robot-tunnel
 
 # 重跑安装向导（config-api 需已就绪；ready 时为空操作）
 local-install: local-env

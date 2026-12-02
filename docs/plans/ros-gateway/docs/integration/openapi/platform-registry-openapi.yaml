@@ -1,0 +1,1529 @@
+openapi: 3.1.0
+
+info:
+  title: 机器人设备注册与发号平台 API（草稿）
+  version: 0.1.0-draft
+  summary: Device Registry / Provisioning / Device CA / Token Issuance
+  license:
+    name: Proprietary
+    url: https://www.xs-robot.example.cn/legal/api-license
+  description: |
+    本规范定义机器人云平台侧需要提供的**设备身份生命周期**接口，是
+    `docs/operations/sn-provisioning.md` 与 `docs/integration/backend-integration-requirements.md` 的机器可读版本。
+
+    ## 三条硬边界
+
+    1. **SN 只能由本服务发号**（`Device Registry` 是唯一发号权威）。产线 MES 只申请号段、
+       只烧录，不得本地拼号——多工厂并发必撞号。
+    2. **SN 一旦烧录即终身不变**。它同时是 JWT 的 `aud`、隧道 `tunnel_hello.robot_id`、
+       设备证书的身份载体，三者必须逐字符相等（无大小写/前后缀容错）。
+    3. **私钥永不进入本服务**。设备侧生成密钥对，只提交 CSR；CA 只返回证书链。
+
+    ## 与网关的时序契约
+
+    ```
+    MES            Registry        Device CA        Device        Gateway        平台
+     │  申请号段 ─────▶│                │              │              │            │
+     │◀── 号段+token ──│                │              │              │            │
+     │  上报烧录+指纹 ─▶│                │              │              │            │
+     │  提交 CSR ─────────────────────▶│              │              │            │
+     │◀──────────────── device.crt ────│              │              │            │
+     │  写入 SN/证书/平台地址 ──────────────────────▶│              │            │
+     │                │                │   首启自检：证书身份==本地SN │            │
+     │                │                │              │  mTLS 建连 ──▶│            │
+     │                │                │              │              │ tunnel_hello│
+     │                │◀─────────────── 校验 SN 状态 ─────────────────────────────│
+     │                │                │              │◀── login_ack ─────────────│
+     │                │                │              │◀── auth.keys ─────────────│
+    ```
+
+    ## 通用约定
+
+    - 所有 `/api/v1/**` 接口要求 **平台内部鉴权**（`Authorization: Bearer <平台内部 token>`）。
+      设备侧不直接调用本服务；设备只与网关和隧道打交道。
+    - 请求必须携带 `X-Request-Id`（幂等键），同一 `X-Request-Id` 在 24h 内重复提交返回首次结果。
+    - 时间统一 RFC 3339 UTC（`2026-11-27T12:00:00Z`）。
+    - 删除/吊销类操作为**软删 + 审计**，不物理删除记录。
+    - 号段与 SN 的分配是**单调**的：作废的 SN 永不复用，已发出的流水号永不回收。
+
+servers:
+  - url: https://registry.xs-robot.cn
+    description: 生产
+  - url: https://registry.staging.xs-robot.cn
+    description: 预发（产线联调用）
+
+tags:
+  - name: Models
+    description: 型号目录：型号段 ↔ 市场型号名 ↔ 载荷/代次规格
+  - name: SN Batches
+    description: 号段申请与作废（产线开工前一次性预分配）
+  - name: Devices
+    description: 设备台账与烧录上报
+  - name: Certificates
+    description: 设备证书签发（CSR → CRT）与吊销
+  - name: Tunnel
+    description: 隧道激活与在线状态回调
+  - name: Tokens
+    description: 面向业务客户端的 scoped JWT 签发
+  - name: Keys
+    description: JWKS 分发与签名密钥轮换
+
+security:
+  - platformBearer: []
+
+paths:
+  # ---------------------------------------------------------------- Models
+  /api/v1/models:
+    get:
+      tags: [Models]
+      operationId: listModels
+      summary: 列出型号目录
+      description: |
+        返回 `型号段 ↔ 市场型号名` 的映射。型号段是 SN 的第 `[2..5]` 位，
+        结构为 `<形态族><载荷级><代次>`，规则见 `docs/operations/sn-provisioning.md` §2.4。
+
+        该映射必须 **1:1**：一个型号段只能对应一个市场型号名，反之亦然。
+      parameters:
+        - name: family
+          in: query
+          description: 按形态族过滤
+          schema:
+            $ref: '#/components/schemas/Family'
+        - name: active_only
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: 型号目录
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Model'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/models/{model_code}:
+    get:
+      tags: [Models]
+      operationId: getModel
+      summary: 查询单个型号段
+      parameters:
+        - $ref: '#/components/parameters/ModelCode'
+      responses:
+        '200':
+          description: 型号详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Model'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # ------------------------------------------------------------- SN Batches
+  /api/v1/sn/batches:
+    post:
+      tags: [SN Batches]
+      operationId: allocateSnBatch
+      summary: 申请号段
+      description: |
+        产线开工前按 `型号段 + 生产年周` 预分配连续流水号段。
+
+        服务端行为：
+
+        1. 校验 `model_code` 存在于型号目录且 `active=true`；
+        2. 校验 `year_week` 的 `WW ∈ 01..53`，且不早于当前周减去 4 周（允许补单，但不允许倒填历史周）；
+        3. 在 `(model_code, year_week)` 维度上**原子递增**游标，分配 `[serial_start, serial_end]`；
+        4. 计算每个 SN 的两位校验位，返回**完整可烧录 SN**（含校验位），产线不需要自己算；
+        5. 写审计：申请人、产线、工位、数量、申请时间。
+
+        **幂等**：同一 `X-Request-Id` 重复提交返回同一号段，不重复消耗流水号。
+
+        **号段用尽**：`serial_end` 超过 `99999` 时返回 `409 sn_exhausted`，
+        必须等下一周或换型号段——流水号在同一型号同一周内只有 5 位空间。
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AllocateBatchRequest'
+            examples:
+              roverProduction:
+                summary: 轮式 R31，2026 年第 47 周，500 台
+                value:
+                  model_code: R31
+                  year_week: '2647'
+                  quantity: 500
+                  production_line: SZ-A1
+                  workstation: WS-07
+                  operator_id: op-10293
+      responses:
+        '201':
+          description: 号段已分配
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnBatch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: |
+            - `sn_exhausted`：该型号该周 5 位流水号已用尽
+            - `model_inactive`：型号已停产，禁止新发号
+            - `week_out_of_range`：年周超出允许补单窗口
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+    get:
+      tags: [SN Batches]
+      operationId: listSnBatches
+      summary: 查询号段使用情况
+      description: 产线看板用：剩余比例低于 20% 应触发补号预警。
+      parameters:
+        - name: model_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[RQAHM][1-7][1-9]$'
+        - name: year_week
+          in: query
+          schema:
+            type: string
+            pattern: '^[0-9]{4}$'
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 号段列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SnBatch'
+                  next_cursor:
+                    type: [string, 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/sn/batches/{batch_id}/void:
+    post:
+      tags: [SN Batches]
+      operationId: voidSnBatch
+      summary: 作废未烧录号段
+      description: |
+        只允许作废 `remaining > 0` 的号段，用于产线停工/换型。已发出的流水号
+        不会被回收或重新分配——**作废的号段是该型号该周永久的空洞**。
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 4
+                  maxLength: 200
+      responses:
+        '200':
+          description: 已作废
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnBatch'
+        '409':
+          description: 号段已全部使用，无法作废
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # --------------------------------------------------------------- Devices
+  /api/v1/devices:
+    get:
+      tags: [Devices]
+      operationId: listDevices
+      summary: 分页查询设备台账
+      parameters:
+        - name: model_code
+          in: query
+          schema:
+            type: string
+            pattern: '^[RQAHM][1-7][1-9]$'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/DeviceStatus'
+        - name: tenant_id
+          in: query
+          schema:
+            type: string
+        - name: batch_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Device'
+                  next_cursor:
+                    type: [string, 'null']
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/devices/{sn}:
+    get:
+      tags: [Devices]
+      operationId: getDevice
+      summary: 按 SN 查询设备
+      description: |
+        `sn` 会先按网关同一套规则归一化（大写、`I/L→1`、`O→0`、去分隔符），
+        因此 `xs-r31-2647-00001-68` 与 `XSR3126470000168` 等价。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+      responses:
+        '200':
+          description: 设备详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/devices/{sn}/provision:
+    post:
+      tags: [Devices]
+      operationId: provisionDevice
+      summary: 上报烧录结果（SN → provisioned）
+      description: |
+        产线烧录完成后调用，把 SN 从 `created` 推进到 `provisioned`，并绑定硬件指纹。
+
+        `hardware_fingerprint` 是设备可信根（TPM EK / 安全元件公钥摘要 / SoC UID）的
+        稳定摘要，用于：
+
+        - **防贴错铭牌**：同一指纹不得绑定两个不同 SN；重复绑定返回 `409 fingerprint_conflict`；
+        - **售后换主板**：只换主板时**整机 SN 不变**，用 `POST /api/v1/devices/{sn}/components`
+          追加新的主板指纹与 BOM 关系，而不是新建设备。
+
+        该接口**不签发证书**，证书走 `POST /api/v1/certificates/issue`。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProvisionRequest'
+            examples:
+              rk3588:
+                value:
+                  batch_id: 6f1c0a52-3b8e-4d31-9a44-1c0b5d9e77aa
+                  hardware_fingerprint: sha256:9f2c8d1e4a7b6c5d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d
+                  board_revision: 'RK3588-V1.2'
+                  firmware_version: 0.9.3
+                  tested_at: '2026-11-27T09:12:00Z'
+      responses:
+        '200':
+          description: 已登记烧录结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '404':
+          description: SN 不在本平台发号范围内（伪造或串号）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            - `fingerprint_conflict`：该指纹已绑定其它 SN
+            - `invalid_transition`：例如已 `retired`/`blacklisted` 的设备再次上报
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/devices/{sn}/tenant-binding:
+    put:
+      tags: [Devices]
+      operationId: bindTenant
+      summary: 绑定/变更租户归属
+      description: |
+        归属可变，SN 不可变——这是两者分离的全部意义。
+
+        变更租户**不影响**已签发证书与 SN，但会使该设备此前签发的业务 token
+        在 `tenant_id` 声明上失效（由签发侧在 `Token` 的 `tenant_id` 校验中体现）。
+        每次变更必须留审计：原租户、新租户、工单号、操作员。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenant_id, ticket_id]
+              properties:
+                tenant_id:
+                  type: string
+                ticket_id:
+                  type: string
+                  description: 变更工单号，缺工单拒绝变更
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: 已变更
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '409':
+          description: 该 SN 存在未关闭的维修工单，禁止转租
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/devices/{sn}/components:
+    post:
+      tags: [Devices]
+      operationId: addComponent
+      summary: 追加组件 BOM 关系（换主板不换 SN）
+      description: |
+        售后换主板时调用。整机 SN 不变，只为该 SN 追加一条主板记录并把旧主板置为 `replaced`。
+
+        网关侧不受影响：`robot_id` 仍是原 SN，设备证书也仍是原 SN 身份。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [component_type, serial, hardware_fingerprint]
+              properties:
+                component_type:
+                  type: string
+                  enum: [mainboard, battery, lidar, camera, chassis]
+                serial:
+                  type: string
+                  description: 组件厂商序列号
+                hardware_fingerprint:
+                  type: string
+                replaces_component_id:
+                  type: string
+                  format: uuid
+                ticket_id:
+                  type: string
+      responses:
+        '201':
+          description: 已追加
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/devices/{sn}/status:
+    post:
+      tags: [Devices]
+      operationId: transitionDeviceStatus
+      summary: 状态迁移（激活/退役/拉黑）
+      description: |
+        合法迁移：
+
+        ```
+        created ──provision──▶ provisioned ──first_login──▶ active
+                                                  ├──▶ retired      （正常退役）
+                                                  └──▶ blacklisted  （丢失/被盗，需同时吊销证书）
+        ```
+
+        `active → retired/blacklisted` 必须同时吊销设备证书，否则旧证书仍能建 mTLS 连接。
+        本接口在 `status=blacklisted` 时会**自动**调用证书吊销；`retired` 由调用方显式决定。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status:
+                  $ref: '#/components/schemas/DeviceStatus'
+                reason:
+                  type: string
+                  minLength: 4
+                revoke_certificates:
+                  type: boolean
+                  default: true
+                  description: '`blacklisted` 时强制为 true'
+      responses:
+        '200':
+          description: 已迁移
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '409':
+          description: 非法状态迁移
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # ---------------------------------------------------------- Certificates
+  /api/v1/certificates/issue:
+    post:
+      tags: [Certificates]
+      operationId: issueDeviceCertificate
+      summary: 签发设备证书（CSR → CRT）
+      description: |
+        **私钥不出设备**：设备/工装生成密钥对，只把 CSR 交给本服务，本服务返回证书链。
+
+        签发前强制校验：
+
+        1. SN 存在且状态 ∈ {`provisioned`, `active`}；
+        2. CSR 的 `subjectPublicKeyInfo` 未被平台黑名单命中；
+        3. 若 CSR 中带有 `CN`/`SAN`，必须与本接口 `sn` 参数推导出的身份**完全一致**，
+           否则返回 `400 csr_identity_mismatch`（防止给 A 设备签发带 B 身份的证书）。
+
+        签发结果固定写入：
+
+        | 字段 | 值 |
+        | --- | --- |
+        | `CN` | `sn:<SN>` |
+        | `SAN URI` | `sn:<SN>`（首选，网关优先读 URI） |
+        | `SAN DNS` | `<SN>`（兼容旧 CA 解析路径） |
+        | `EKU` | `clientAuth` |
+        | 有效期 | ≤ 825 天 |
+
+        网关 `crates/gw-net/src/identity.rs` 会从 `CN` 与 `SAN` 提取 SN 并与本地
+        `robot_id` 比对，任何一处不一致即拒绝启动。
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueCertificateRequest'
+      responses:
+        '201':
+          description: 签发成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedCertificate'
+        '400':
+          description: |
+            - `csr_identity_mismatch`：CSR 内的 CN/SAN 与 `sn` 不一致
+            - `csr_malformed`：CSR 无法解析
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: SN 状态不允许签发（未烧录 / 已退役 / 已拉黑）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/certificates/{serial_number}/revoke:
+    post:
+      tags: [Certificates]
+      operationId: revokeDeviceCertificate
+      summary: 吊销设备证书
+      description: |
+        写 CRL + OCSP。隧道侧在 mTLS 握手阶段即失败，无需等应用层 `tunnel_hello`。
+
+        吊销是**不可逆**的：重新上线的设备必须走新的 CSR 签发流程（SN 不变）。
+      parameters:
+        - name: serial_number
+          in: path
+          required: true
+          description: 证书序列号（十六进制，冒号可选）
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [key_compromise, device_lost, device_retired, superseded, cessation]
+      responses:
+        '200':
+          description: 已吊销
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked_at, crl_next_update]
+                properties:
+                  revoked_at:
+                    type: string
+                    format: date-time
+                  crl_next_update:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # --------------------------------------------------------------- Tunnel
+  /api/v1/devices/{sn}/tunnel/activate:
+    post:
+      tags: [Tunnel]
+      operationId: activateTunnelDevice
+      summary: 隧道登录前置校验（网关侧 `tunnel_hello` 的服务端实现指引）
+      description: |
+        **这不是给设备调用的接口。** 它是平台内部在收到 `tunnel_hello` 时应当执行的最小校验集合，
+        以接口形式固定语义，避免各实现各写一套判断。
+
+        平台收到 `{"op":"tunnel_hello","robot_id":"<SN>"}` 后必须依次校验：
+
+        1. mTLS 客户端证书身份（`CN`/`SAN URI`）== `robot_id`；
+        2. `robot_id` 在本平台已注册；
+        3. 设备状态为 `provisioned`（首次登录，自动转 `active`）或 `active`；
+        4. 证书未被吊销、未过期；
+        5. 通过后才返回 `{"op":"tunnel_login_ack","ok":true,...}` 并下发 `auth.keys`。
+
+        任一项失败返回 `ok:false` 并给出 `reason`，且**不得下发 JWKS**。
+
+        `first_login=true` 时本接口会把设备从 `provisioned` 推进到 `active`（一次性，幂等）。
+
+        **版本字段（OTA 前提）**：网关还会在同一首包里上报
+        `firmware_version`（对应 `POST /provision` 的同名入参）、`ros_profile`
+        与 `ros_distro`（仅启用真实 ROS 后端时出现）。平台应：
+
+        - 用 `firmware_version` 维护设备版本台账，作为灰度/回滚的决策依据；
+        - 把字段缺失视为**未知版本**，而不是"最新版本"，避免老固件被误判为已升级；
+        - 仅记录、不因未知字段拒绝握手（向后兼容：老固件不带这些字段）。
+      parameters:
+        - $ref: '#/components/parameters/Sn'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_cert_fingerprint]
+              properties:
+                client_cert_fingerprint:
+                  type: string
+                  description: mTLS 客户端证书 SHA-256，形如 `sha256:3f9a…c21b`
+                client_cert_serial:
+                  type: string
+                peer_addr:
+                  type: string
+                  description: 隧道对端地址，用于风控与审计
+      responses:
+        '200':
+          description: 允许登录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TunnelActivation'
+        '403':
+          description: |
+            - `cert_identity_mismatch`：证书身份与 SN 不一致
+            - `device_not_registered`
+            - `device_blacklisted` / `device_retired`
+            - `certificate_revoked` / `certificate_expired`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # --------------------------------------------------------------- Tokens
+  /api/v1/tokens:
+    post:
+      tags: [Tokens]
+      operationId: issueScopedToken
+      summary: 签发 scoped JWT
+      description: |
+        为业务客户端签发 JWT。**设备自身不需要 token**——它靠 mTLS 证书身份登录隧道；
+        token 是给 App/Web/第三方调用方用的，受众是某台机器人。
+
+        强制约束：
+
+        1. `aud` **必须精确等于**目标设备的 SN，不得带前缀、不得写租户 ID、不得写 `"*"`；
+        2. `scope` 必须是 `docs/integration/backend-integration-requirements.md` 定义的已知 scope 数组，
+           未知 scope 会导致网关**拒绝整个 token**（不是忽略）；
+        3. `scope` 会被网关按角色上限裁剪：`Role::BOnline` 不含 `SERVER_ONLY`
+           （`control.mode`/`network.*`/`auth.revoke` 等）；
+        4. `jti` 全局唯一，平台保存签发记录以支持单 token 撤销与审计；
+        5. 必须绑定 PoP（`cnf.jkt`，RFC 7800），网关校验持有证明，防止 token 被搬走重放；
+        6. 算法仅 `ES256` 或 `EdDSA`，`kid` 必须指向当前有效签名密钥，禁止 `alg=none`。
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueTokenRequest'
+            examples:
+              operatorConsole:
+                summary: 运维台：读状态 + 订阅
+                value:
+                  aud: XSR3126470000168
+                  tenant_id: tenant-8842
+                  scopes: [state.read, state.subscribe]
+                  ttl_seconds: 900
+                  pop_jkt: 9b2f1c0e8d7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0
+              fieldEngineer:
+                summary: 现场工程师：可站立/卧倒
+                value:
+                  aud: XSR3126470000168
+                  tenant_id: tenant-8842
+                  scopes: [state.read, body.stand, body.lie]
+                  ttl_seconds: 600
+                  pop_jkt: 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809
+      responses:
+        '201':
+          description: 已签发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedToken'
+        '400':
+          description: |
+            - `unknown_scope`：scope 不在已知目录
+            - `scope_not_allowed_for_aud`：该设备不支持请求的能力
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: |
+            - `device_not_active`
+            - `tenant_mismatch`：调用方无权为该租户签发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/tokens/{jti}/revoke:
+    post:
+      tags: [Tokens]
+      operationId: revokeToken
+      summary: 撤销单个 token
+      description: |
+        按 `jti` 撤销，用于人员离场、设备转租等**细粒度**场景。
+
+        注意：网关侧的 `auth.revoke_keys` 是**全局**停用当前 JWKS，影响所有设备与所有
+        token，只应用于紧急安全事件；日常撤销走本接口。
+      parameters:
+        - name: jti
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [user_offboarded, tenant_changed, device_retired, suspected_leak]
+      responses:
+        '200':
+          description: 已撤销
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jti, revoked_at]
+                properties:
+                  jti:
+                    type: string
+                  revoked_at:
+                    type: string
+                    format: date-time
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # ----------------------------------------------------------------- Keys
+  /api/v1/keys/jwks:
+    get:
+      tags: [Keys]
+      operationId: getJwks
+      summary: 获取当前 JWKS
+      description: |
+        返回用于网关验签的公钥集合（**只含公钥**，绝不含 `d`/`p`/`q` 等私钥成员）。
+
+        网关在 `tunnel_login_ack` 后通过 `auth.keys` 收下它；JWKS 未就绪前，
+        网关对所有 WS 鉴权 fail-closed。因此本接口的可用性直接影响业务可用性，
+        必须多副本部署并缓存。
+
+        `Cache-Control: public, max-age=300` 允许网关与 CDN 缓存，轮换时通过 `kid` 平滑过渡。
+      security: []
+      responses:
+        '200':
+          description: JWKS
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Jwks'
+              examples:
+                es256:
+                  value:
+                    keys:
+                      - kty: EC
+                        crv: P-256
+                        kid: sig-2026-11
+                        use: sig
+                        alg: ES256
+                        x: f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU
+                        y: x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+  /api/v1/keys/rotate:
+    post:
+      tags: [Keys]
+      operationId: rotateSigningKey
+      summary: 轮换签名密钥（双密钥过渡）
+      description: |
+        轮换必须**先加后减**，顺序错误会造成线上验签风暴：
+
+        1. 生成新密钥，把新 `kid` 加入 JWKS（旧 `kid` 保留）→ 本接口 `stage=publish`；
+        2. 观察期 ≥ 2 个 token 最大有效期（建议 ≥ 24h），确认无 `unknown_kid` 错误；
+        3. 新 `kid` 开始签发 → 本接口 `stage=activate`；
+        4. 旧 `kid` 下所有 token 过期后 → 本接口 `stage=retire`。
+
+        任何阶段都不得让 JWKS 为空。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stage, kid]
+              properties:
+                stage:
+                  type: string
+                  enum: [publish, activate, retire]
+                kid:
+                  type: string
+                  description: 目标密钥标识，例如 `sig-2026-12`
+                alg:
+                  type: string
+                  enum: [ES256, EdDSA]
+                  default: ES256
+      responses:
+        '200':
+          description: 轮换阶段已执行，返回当前有效 `kid` 列表
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [active_kid, kids]
+                properties:
+                  active_kid:
+                    type: string
+                  kids:
+                    type: array
+                    items:
+                      type: string
+        '409':
+          description: 非法阶段顺序（例如旧 kid 未过期就 retire）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/Error'
+
+  # --------------------------------------------------------------- Events
+  /api/v1/events/tunnel:
+    post:
+      tags: [Tunnel]
+      operationId: reportTunnelEvent
+      summary: 隧道生命周期事件回调（网关 → 平台）
+      description: |
+        平台内部回调端点，用于把网关侧的登录/断开事件落到设备台账与审计系统。
+
+        网关侧事件来源见 `crates/gw-net/src/tunnel.rs`。平台据此维护 `last_seen_at`
+        与在线状态；离线超过阈值应触发告警，但**不得**因此自动拉黑设备
+        （网络抖动与设备丢失必须区分，拉黑只能由人工工单触发）。
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sn, event, occurred_at]
+              properties:
+                sn:
+                  type: string
+                  pattern: '^[0-9A-Z]{2}[RQAHM][1-7][1-9][0-9]{9}[0-9]{2}$'
+                event:
+                  type: string
+                  enum: [login_ok, login_rejected, disconnected, heartbeat]
+                reason:
+                  type: string
+                  description: '`login_rejected` 时的拒绝码'
+                occurred_at:
+                  type: string
+                  format: date-time
+                peer_addr:
+                  type: string
+      responses:
+        '202':
+          description: 已接收
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        default:
+          $ref: '#/components/responses/Error'
+
+components:
+  securitySchemes:
+    platformBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 平台内部服务间鉴权，由平台 IdP 签发，受众为本服务
+
+  parameters:
+    Sn:
+      name: sn
+      in: path
+      required: true
+      description: 设备 SN（机器形式或展示形式均可，服务端归一化）
+      schema:
+        type: string
+        examples: [XSR3126470000168, XS-R31-2647-00001-68]
+
+    ModelCode:
+      name: model_code
+      in: path
+      required: true
+      description: 型号段 `<形态族><载荷级><代次>`
+      schema:
+        type: string
+        pattern: '^[RQAHM][1-7][1-9]$'
+        examples: [R31, Q51, A21]
+
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: true
+      description: 幂等键，24h 内重复提交返回首次结果
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 64
+
+  responses:
+    Unauthorized:
+      description: 缺少或无效的平台内部鉴权凭证
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadRequest:
+      description: 请求参数不合法
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: 资源不存在
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Error:
+      description: 统一错误响应
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    # --------------------------------------------------------------- 枚举
+    Family:
+      type: string
+      description: |
+        形态族。`R` 轮式、`Q` 四足、`A` AGV、`H` 人形、`M` 机械臂。
+        `X`/`D`/`E`/`V` 为保留字，不得作为真实型号。
+      enum: [R, Q, A, H, M]
+
+    DeviceStatus:
+      type: string
+      description: |
+        - `created`：号段已分配，尚未烧录
+        - `provisioned`：已烧录并登记硬件指纹，尚未首次登录
+        - `active`：已至少成功登录过一次隧道
+        - `retired`：正常退役（保修结束/客户下线）
+        - `blacklisted`：丢失/被盗/严重违规，证书已吊销
+      enum: [created, provisioned, active, retired, blacklisted]
+
+    Sn:
+      type: string
+      description: |
+        16 位规范 SN：`[品牌 2][型号 3][YYWW 4][流水号 5][校验 2]`。
+        字符集为 Crockford Base32（无 `I`/`L`/`O`/`U`），末两位为 ISO 7064 MOD 97-10 校验数字。
+      pattern: '^[0-9A-Z]{2}[RQAHM][1-7][1-9][0-9]{9}[0-9]{2}$'
+      examples: [XSR3126470000168, XSQ5126010000112]
+
+    # --------------------------------------------------------------- 型号
+    Model:
+      type: object
+      required: [model_code, family, payload_class, generation, market_name, sn_prefix]
+      properties:
+        model_code:
+          type: string
+          pattern: '^[RQAHM][1-7][1-9]$'
+        family:
+          $ref: '#/components/schemas/Family'
+        family_label:
+          type: string
+          description: 形态族中文名，例如「轮式」
+        payload_class:
+          type: integer
+          minimum: 1
+          maximum: 7
+          description: 载荷级，对应额定载荷上限档位
+        payload_max_kg:
+          type: integer
+          description: 该载荷级的额定载荷上限（kg）；最高档以 0 表示「不设上限，按项目定制」
+        generation:
+          type: integer
+          minimum: 1
+          maximum: 9
+          description: 代次，同一形态族+载荷级的重大平台换代
+        market_name:
+          type: string
+          description: 市场型号名，必须与 `model_code` 1:1
+          examples: [XS-Rover-50]
+        sn_prefix:
+          type: string
+          description: 该型号在 SN 中的固定前缀（品牌 + 型号）
+          examples: [XSR31]
+        active:
+          type: boolean
+          description: 停产后置 false，禁止新发号；历史 SN 不受影响
+        bom_revision:
+          type: string
+          description: 当前 BOM 修订号，仅 PCBA/线束/外壳变更时递增，不影响代次
+
+    # --------------------------------------------------------------- 号段
+    AllocateBatchRequest:
+      type: object
+      required: [model_code, year_week, quantity, production_line]
+      properties:
+        model_code:
+          type: string
+          pattern: '^[RQAHM][1-7][1-9]$'
+        year_week:
+          type: string
+          pattern: '^[0-9]{4}$'
+          description: '`YYWW`，`WW ∈ 01..53`'
+          examples: ['2647']
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99999
+        production_line:
+          type: string
+          maxLength: 64
+        workstation:
+          type: string
+          maxLength: 64
+        operator_id:
+          type: string
+          maxLength: 64
+        note:
+          type: string
+          maxLength: 200
+
+    SnBatch:
+      type: object
+      required:
+        - batch_id
+        - model_code
+        - year_week
+        - serial_start
+        - serial_end
+        - allocated
+        - remaining
+        - status
+        - created_at
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        model_code:
+          type: string
+        year_week:
+          type: string
+        serial_start:
+          type: integer
+          minimum: 1
+          maximum: 99999
+        serial_end:
+          type: integer
+          minimum: 1
+          maximum: 99999
+        allocated:
+          type: integer
+          description: 本批次分配到的数量
+        remaining:
+          type: integer
+          description: 尚未烧录的数量；低于 20% 应预警
+        status:
+          type: string
+          enum: [open, exhausted, voided]
+        created_at:
+          type: string
+          format: date-time
+        sns:
+          type: array
+          description: |
+            完整可烧录 SN 列表（含校验位）。仅当 `quantity ≤ 500` 时返回；
+            更大批量请用 `GET /api/v1/sn/batches/{batch_id}/sns` 分页拉取。
+          items:
+            $ref: '#/components/schemas/Sn'
+        provision_token:
+          type: string
+          description: |
+            短时效一次性凭证，供产线工装在烧录接口中证明「这个 SN 是我刚领的」。
+            窄化权限：只能把本批次内的 SN 从 `created` 推进到 `provisioned`。
+          writeOnly: true
+
+    # --------------------------------------------------------------- 设备
+    ProvisionRequest:
+      type: object
+      required: [batch_id, hardware_fingerprint]
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        hardware_fingerprint:
+          type: string
+          description: 可信根摘要，形如 `sha256:<hex>`；同一指纹不得绑定两个 SN
+        board_revision:
+          type: string
+        firmware_version:
+          type: string
+        tested_at:
+          type: string
+          format: date-time
+        test_result:
+          type: string
+          enum: [pass, fail]
+          default: pass
+
+    Device:
+      type: object
+      required: [sn, display_sn, model_code, status, created_at]
+      properties:
+        sn:
+          $ref: '#/components/schemas/Sn'
+        display_sn:
+          type: string
+          description: 人工展示形式，用于铭牌与客服界面
+          examples: [XS-R31-2647-00001-68]
+        device_id:
+          type: string
+          format: uuid
+          description: 平台内部 ID；与 SN 分离，返修可重建，仅作业务库外键
+        model_code:
+          type: string
+        model:
+          $ref: '#/components/schemas/Model'
+        status:
+          $ref: '#/components/schemas/DeviceStatus'
+        tenant_id:
+          type: [string, 'null']
+        batch_id:
+          type: string
+          format: uuid
+        hardware_fingerprint:
+          type: string
+        board_revision:
+          type: string
+        firmware_version:
+          type: string
+        certificate:
+          $ref: '#/components/schemas/CertificateSummary'
+        last_seen_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        provisioned_at:
+          type: [string, 'null']
+          format: date-time
+        activated_at:
+          type: [string, 'null']
+          format: date-time
+        retired_at:
+          type: [string, 'null']
+          format: date-time
+
+    # --------------------------------------------------------------- 证书
+    IssueCertificateRequest:
+      type: object
+      required: [sn, csr_pem]
+      properties:
+        sn:
+          $ref: '#/components/schemas/Sn'
+        csr_pem:
+          type: string
+          description: |
+            PEM 编码的 CSR。若 CSR 内已携带 `CN`/`SAN`，必须与 `sn` 推导出的身份一致。
+          writeOnly: true
+        validity_days:
+          type: integer
+          minimum: 1
+          maximum: 825
+          default: 825
+        requested_by:
+          type: string
+          description: 产线工位或运维账号，写入签发审计
+
+    IssuedCertificate:
+      type: object
+      required: [sn, serial_number, certificate_pem, chain_pem, not_before, not_after]
+      properties:
+        sn:
+          $ref: '#/components/schemas/Sn'
+        serial_number:
+          type: string
+        certificate_pem:
+          type: string
+        chain_pem:
+          type: string
+          description: 中间 CA + 根 CA 链
+        not_before:
+          type: string
+          format: date-time
+        not_after:
+          type: string
+          format: date-time
+        subject_dn:
+          type: string
+          examples: [CN=sn:XSR3126470000168]
+        san_uri:
+          type: string
+          examples: [sn:XSR3126470000168]
+        sha256_fingerprint:
+          type: string
+          description: 证书指纹，用于与网关日志 `cert_fp=` 对齐
+
+    CertificateSummary:
+      type: object
+      properties:
+        serial_number:
+          type: string
+        not_after:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        sha256_fingerprint:
+          type: string
+
+    # --------------------------------------------------------------- 隧道
+    TunnelActivation:
+      type: object
+      required: [ok, sn, status, jwks]
+      properties:
+        ok:
+          type: boolean
+        sn:
+          $ref: '#/components/schemas/Sn'
+        status:
+          $ref: '#/components/schemas/DeviceStatus'
+        first_login:
+          type: boolean
+          description: 本次是否触发 `provisioned → active`
+        jwks:
+          $ref: '#/components/schemas/Jwks'
+        ack:
+          type: object
+          description: 平台应回给网关的 `tunnel_login_ack` 载荷
+          properties:
+            op:
+              type: string
+              const: tunnel_login_ack
+            ok:
+              type: boolean
+            robot_id:
+              type: string
+            uplink:
+              type: string
+              enum: [online]
+
+    # --------------------------------------------------------------- Token
+    Scope:
+      type: string
+      description: |
+        已知能力 scope 全集，与 `crates/gw-domain/src/lib.rs` 的 `Scope` 枚举一一对应。
+        网关对未知 scope **拒绝整个 token**，不做忽略式前向兼容。
+
+        `SERVER_ONLY`（`control.mode`、`network.*`、`auth.revoke`）不会被授予
+        `Role::BOnline` 客户端，即使平台签发也会被网关按角色上限裁剪。
+      enum:
+        - state.read
+        - state.subscribe
+        - motion.acquire
+        - motion.command
+        - motion.speed
+        - control.mode
+        - network.cellular
+        - network.wifi
+        - auth.revoke
+        - body.connect
+        - body.stand
+        - body.lie
+        - body.skill
+        - nav.mission
+        - nav.charge
+        - voice.control
+        - hmi.alarm
+
+    IssueTokenRequest:
+      type: object
+      required: [aud, scopes, ttl_seconds, pop_jkt]
+      properties:
+        aud:
+          $ref: '#/components/schemas/Sn'
+        tenant_id:
+          type: string
+        subject:
+          type: string
+          description: 调用方主体（用户 ID / 系统名），写入 `sub` 与审计
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Scope'
+        ttl_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          description: 建议 600–1800；超过 24h 需安全评审
+        pop_jkt:
+          type: string
+          description: |
+            PoP 公钥的 JWK SHA-256 指纹（RFC 7638 计算），写入 token `cnf.jkt`。
+            网关会要求客户端在 WS 鉴权时提供对应私钥的持有证明。
+        role_hint:
+          type: string
+          enum: [server, b_online, b_offline]
+          description: 仅作网关角色裁剪的提示；实际授权仍以网关判定为准
+
+    IssuedToken:
+      type: object
+      required: [access_token, token_type, expires_in, jti, kid, aud, scopes]
+      properties:
+        access_token:
+          type: string
+          description: 三段式 JWT
+        token_type:
+          type: string
+          const: Bearer
+        expires_in:
+          type: integer
+        jti:
+          type: string
+          format: uuid
+        kid:
+          type: string
+          description: 签名密钥版本，网关据此选 JWKS 公钥
+        alg:
+          type: string
+          enum: [ES256, EdDSA]
+        aud:
+          $ref: '#/components/schemas/Sn'
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+          description: |
+            实际授予的 scope。可能小于请求值——若平台做了额外的租户/套餐裁剪，
+            客户端应以本字段为准更新能力展示（与网关 `authenticated` 返回的
+            `scopes` 语义一致）。
+
+    # --------------------------------------------------------------- Keys
+    Jwks:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Jwk'
+
+    Jwk:
+      type: object
+      required: [kty, kid, alg, use]
+      description: 只允许公钥成员；出现 `d`/`p`/`q`/`dp`/`dq`/`qi` 视为严重安全事故。
+      properties:
+        kty:
+          type: string
+          enum: [EC, OKP]
+        kid:
+          type: string
+        use:
+          type: string
+          const: sig
+        alg:
+          type: string
+          enum: [ES256, EdDSA]
+        crv:
+          type: string
+          enum: [P-256, Ed25519]
+        x:
+          type: string
+        y:
+          type: string
+          description: 仅 EC 密钥需要
+
+    # --------------------------------------------------------------- 错误
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: |
+            机器可读错误码。业务侧应按 `code` 分支，不要匹配 `message` 文本。
+          examples:
+            - sn_exhausted
+            - fingerprint_conflict
+            - csr_identity_mismatch
+            - cert_identity_mismatch
+            - unknown_scope
+            - device_not_active
+            - invalid_transition
+        message:
+          type: string
+        request_id:
+          type: string
+          description: 与请求 `X-Request-Id` 一致，便于工单追溯
+        details:
+          type: object
+          additionalProperties: true
+          description: 结构化补充信息，例如冲突的 `sn`/`fingerprint`

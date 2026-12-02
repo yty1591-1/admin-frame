@@ -217,12 +217,20 @@ frontend:
       pathType: Prefix
       tls: []
 
+# 两端共用读路径开关；on 时必须具有 StatefulSet/headless 及共享 MySQL。
+robotTunnelAffinity:
+  mode: "off"
+
 workloads:
   admin:
     enabled: true
     serviceName: admin-api
     channel: admin
     nodeID: 1
+    # 管理面需要调用 robot-tunnel 内部接口（密钥吊销下发、版本台账排障）。
+    # 仅在 workloads.tunnel.enabled=true 时注入 ROBOT_TUNNEL_INTERNAL_URL，
+    # 未启用时不写该变量，进程会降级为「只落库」并打警告。
+    robotTunnelClient: true
     image:
       repository: admin-api
     port: 8080
@@ -391,8 +399,9 @@ workloads:
 
   # 机器人 mTLS 设备隧道（独立进程 cmd/robot-tunnel）。
   #
-  # 单副本 StatefulSet：会话注册表在内存，多副本会分区；启用前确认
-  # ROBOT_TUNNEL_TLS_* 证书 Secret 已挂载，且密钥子域有 client_ca。
+  # 默认单副本。多副本须开启 robotTunnelAffinity.mode=on；
+  # 注册表只路由现有会话，扩容不会迁移已有连接（ADR-0023）。
+  # 启用前确认 ROBOT_TUNNEL_TLS_* 证书 Secret 已挂载，且密钥子域有 client_ca。
   # 与 workloads.biz.tunnel 互斥：全局最多一个 workload 的 tunnel.enabled=true。
   tunnel:
     enabled: false
@@ -416,14 +425,15 @@ workloads:
       limits:
         cpu: 500m
         memory: 256Mi
-    # 会话态进程禁止水平扩缩；副本数固定为 1。
+    # 会话态进程禁止 HPA；通过显式人工扩缩容并观察设备重连。
     autoscaling:
       enabled: false
       minReplicas: 1
       maxReplicas: 1
       targetCPUUtilizationPercentage: 70
+    # 单副本默认关闭，避免 minAvailable=1 永久阻止自愿驱逐。
     pdb:
-      enabled: true
+      enabled: false
       minAvailable: 1
     service:
       enabled: true
@@ -434,6 +444,10 @@ workloads:
       enabled: true
       port: 9443
       allowedCIDRs: []
+      # 内部接口（/internal/v1/robots/...）的服务身份允许清单（ADR-0021）。
+      # 非本地环境未配置即拒绝全部内部调用，因此启用隧道时必须同时给出。
+      internal:
+        allowlist: "admin-api:*"
       service:
         enabled: true
         type: ClusterIP
@@ -516,6 +530,31 @@ certificationSweep:
   activeDeadlineSeconds: 900
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
+  image:
+    repository: worker
+    tag: ""
+    digest: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# 过期隧道会话清理：每次最多5000行/1分钟，不启动Relay。
+robotSessionSweep:
+  enabled: false
+  schedule: "*/5 * * * *"
+  suspend: false
+  startingDeadlineSeconds: 300
+  backoffLimit: 1
+  activeDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  batchSize: 500
+  maxBatches: 10
+  timeout: 1m
   image:
     repository: worker
     tag: ""

@@ -63,7 +63,7 @@ helm upgrade --install admin-frame deploy/helm/admin-frame \
 | 镜像 | `<registry>/<namespace>/<admin-api|biz-api|c-api|worker|migrate>:<tag>`；`tag` 空则回退 `Chart.AppVersion`；禁止 `latest`；`digest` 优先 |
 | 配置 | 每个 workload 一份 ConfigMap（`config.yaml`），挂载到 `/etc/admin-frame`；`service`/`channel`/`addr`/`id` 由 Chart 注入 |
 | 密钥 | 全部通过 `env` 的 `secretKeyRef`（见 `values-prod.yaml`）；Chart 不渲染任何明文密钥 |
-| 探针 | API：`startup/live=/healthz`、`readiness=/readyz`；worker 不监听 HTTP，`probes.enabled=false`，用进程存活 + 积压告警兜底 |
+| 探针 | API：`startup/live=/healthz`、`readiness=/readyz`；worker 提供健康/指标端点，默认 `probes.enabled=false`，生产覆盖值开启 |
 | 多副本 ID | `statefulset.enabled=true` 时 `id.node_id_source=statefulset`（HOSTNAME ordinal）；Deployment 模式使用 `nodeID` 固定值，仅适合单副本 |
 | 迁移 | `migrate.enabled=true` 时由 Hook Job 执行 `migrate -action up`，镜像内含 `/app/migrations` |
 | 监控 | `serviceMonitor.enabled=true` 需要 Prometheus Operator CRD；规则见 `deploy/observability/prometheus` |
@@ -93,6 +93,27 @@ bash scripts/ci/check-deploy.sh   # 结构 + helm template（可用时）+ 明�
 
 CI 使用 `azure/setup-helm` 安装 Helm 后执行 `helm template` 与 `kubeconform`；
 生产发布必须使用 `--atomic --wait`。
+
+## 机器人隧道多副本（GA-12 / GA-13）
+
+默认 tunnel 关闭；启用后默认1副本且不启用PDB。多副本须设置
+`robotTunnelAffinity.mode="on"`、共享MySQL与StatefulSet；headless Service随StatefulSet创建，
+admin自动注入headless域名和HTTP容器端口，两端注入同一个亲和开关及downward API Pod身份。
+禁止tunnel HPA；非法组合会令渲染失败。`helm template`只展示期望副本数，不产生真实Pod或DNS。
+
+```bash
+bash scripts/ops/robot-tunnel-drill.sh --offline
+helm template drill deploy/helm/admin-frame \
+  --set workloads.tunnel.enabled=true --set workloads.tunnel.replicas=2 \
+  --set config.db.driver=mysql --set-string robotTunnelAffinity.mode=on \
+  --set robotSessionSweep.enabled=true
+```
+
+`robotSessionSweep`默认关闭。开启后CronJob复用worker镜像/配置/密钥，采用Forbid并发策略与Job截止时间，
+每次执行 `-robot-session-sweep`，默认500行×10批、1分钟超时后退出，不运行Relay；该模式实际删除过期记录，没有dry-run。
+PDB不保证StatefulSet滚动或scale安全；扩容不会自动均衡存量连接。
+真实演练要求显式目标和执行开关，设备与延迟数据须实际采集，详见
+[机器人隧道扩缩容runbook](../../../docs/runbooks/robot-tunnel-scaling.md)。
 
 ## 6. 回滚
 

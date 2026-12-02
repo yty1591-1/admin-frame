@@ -32,6 +32,7 @@ make prod-vault-init    # transit/keys/configcenter
 make prod-start         # 构建并拉起 migrate + 五进程（导出 VAULT_TOKEN）
 make prod-status
 # 浏览器打开 Admin /setup/install，填入 CONFIG_INSTALL_SETUP_TOKEN 完成播种
+# 可上传 deploy/compose/install/prod-rehearsal.yaml 预填（RustFS + Redis）
 ```
 
 > **禁止**：在 WSL 里用 `nohup` 拉 Windows `.exe`。应用与依赖一律走 Docker Compose。
@@ -55,7 +56,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8081/readyz
 - 基础设施：`ADMIN_FRAME_DB_*`（DSN 使用容器主机名 `mysql`，须加引号）
 - 配置中心：`CONFIGCENTER_ENV=prod`、`CONFIGCENTER_KEK_DRIVER=vault`、`VAULT_ADDR=http://vault:8200`（`VAULT_TOKEN` 由 `make prod-start` 从 `var/prod-vault/root.token` 导出，**仅注入 config-api / admin-api**）
 - 首次安装令牌：`CONFIG_INSTALL_SETUP_TOKEN`（ADR-0017；**仅**供 Admin `/setup/install`，compose 不自动安装）
-- mTLS：证书挂载到 `/certs`，`CONFIG_API_MTLS=require`、`CONFIG_API_NAMESPACE_ALLOWLIST`
+- mTLS：证书挂载到 `/certs`，`CONFIG_API_MTLS=require`、`CONFIG_API_NAMESPACE_ALLOWLIST`（须覆盖注册表全部 namespace：`platform,identity,iam,audit,tenant,notification,filestore,robotgateway`；漏项会让业务进程拉全量快照时 403 退出）
 - 密钥播种授权：`CONFIG_BOOTSTRAP_GRANT_IDENTITY`（prod 必填，CC-R-05）
 - 每进程唯一 `ADMIN_FRAME_ID_NODE_ID`（compose 按角色覆盖 1～5）
 
@@ -76,6 +77,7 @@ docker compose -f deploy/compose/prod-rehearsal.yml down
 |------|------|
 | `deploy/compose/prod.env.example` | 可跟踪样例 |
 | `deploy/compose/prod.env` | 本机 dotenv（gitignore） |
+| `deploy/compose/install/prod-rehearsal.yaml` | 首装导入模板（RustFS；非运行时 configs） |
 | `deploy/compose/prod-rehearsal.yml` | MySQL/Redis/RustFS/Vault + 应用栈（端口绑 `127.0.0.1`） |
 | `deploy/compose/prod/vault.hcl` | Vault file 存储配置 |
 | `deploy/compose/prod/gen-mtls-certs.sh` | 自签 CA / server / 各进程 client 证书 |

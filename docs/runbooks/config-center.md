@@ -52,7 +52,7 @@
 ### 首次部署 / 安装向导
 
 1. 先起 `config-api`：`CONFIGCENTER_ENV` 与 `CONFIG_INSTALL_SETUP_TOKEN` 都必填。启动后只 `EnsureState(pending)`，**不再自动播种基线**——所有环境统一由安装向导播种（CFG-09 / ADR-0018）。
-2. 起 `admin-api`：安装态未 `ready` 时它以占位 JWT 起，只暴露安装向导代理；浏览器打开 `/setup/install`，用 setup token 依次 `begin → apply → complete`（本地 `make local-start` / `make local-install` 会自动驱动）。
+2. 起 `admin-api`：安装态未 `ready` 时它以占位 JWT 起，只暴露安装向导代理；浏览器打开 `/setup/install`，用 setup token 依次 `begin → apply → complete`（本地 `make local-start` / `make local-install` 会自动驱动）。首装也可在向导上传已准备好的 YAML/JSON（`POST /admin/v1/install/import`），服务端按当前环境校验后再预填。
 3. 业务进程设置：
    - `CONFIG_API_URL`
    - `CONFIG_SERVICE_IDENTITY`

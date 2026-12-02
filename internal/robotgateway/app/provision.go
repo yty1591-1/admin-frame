@@ -78,13 +78,12 @@ func (p *KeySetProvisioner) FrameForAuthenticatedSession(ctx context.Context, se
 	return set.Version, string(frame), nil
 }
 
-// RevokeKeys 吊销设备全部公钥并断开隧道会话登记。
-func (p *KeySetProvisioner) RevokeKeys(ctx context.Context, robotID string) error {
-	if err := p.keys.RevokeAll(ctx, robotID); err != nil {
-		return err
-	}
-	p.sessions.Disconnected(robotID)
-	return nil
+// RevokeTrust 清空设备的信任密钥，但保留隧道会话登记。
+//
+// 与「设备下线」不同：吊销后连接仍然在线，只是业务入口应全部拒绝，
+// 直到重新下发 auth.keys 并收到回执。契约 §6.7 规定该动作只能由平台发起。
+func (p *KeySetProvisioner) RevokeTrust(ctx context.Context, robotID string) error {
+	return p.keys.RevokeAll(ctx, robotID)
 }
 
 // MarkProvisioned 标记隧道密钥就绪并激活对应公钥版本。

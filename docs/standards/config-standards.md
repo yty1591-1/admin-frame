@@ -115,7 +115,7 @@ key / value_type / default / validation / required / owner / reloadable(startup|
 
 ### 4.2 安装 API 与 setup token
 
-- 路径（config-api）：`GET /internal/v1/install/status`；`POST .../begin|apply|complete`
+- 路径（config-api）：`GET /internal/v1/install/status|schema`；`POST .../begin|apply|import|complete`
 - 写路径请求头：`X-Config-Install-Token`，与 env `CONFIG_INSTALL_SETUP_TOKEN` 常量时间比较
 - staging/prod 启动时 setup token **必填**；local/dev/test 可空
 - `status=ready` 后写接口拒绝；Token **不入库**；审计 `config.install.*`（不记 token）
@@ -142,14 +142,16 @@ key / value_type / default / validation / required / owner / reloadable(startup|
   `async.enabled=true`、`auth.mode=jwt` + issuer/audience、`idempotency.*=redis`、
   `notification.channels.*.driver=disabled`、`identity.mfa.admin_required=true`。
 - **不**在共享快照播种 `iam.mode=enforce` / `identity.enabled`（会与 c/worker 互斥）；
-  由 admin/biz/c 进程 `ApplyProdLikeProcessDefaults` / 强制写入补齐。
+  由 admin/biz/c 进程 `ApplyChannelProcessDefaults` / 强制写入补齐。
 - 静态 KeySpec.Default 保持本地友好；overlay 仅在 `env∈{prod,staging}` 生效。
 - config-api **自身**仍须 `ADMIN_FRAME_DB_*`（及 prod mTLS / Vault KEK）；不消费业务快照。
 
 ### 4.5 约束
 
 - 初始化幂等：重复启动 / 重复 apply 不新增 Release、不覆盖已有值、不重新生成密钥。
-- 初始化不得调用外部业务系统；不做「配置导入清单」文件，但 prod-like 允许 Admin 安装向导。
+- 初始化不得调用外部业务系统；仓库**不得**产出引导配置清单或静态导入清单入库（CFG-02）。
+  首装允许运维经 `POST /install/import` 上传自备 YAML/JSON：服务端按当前 `env`
+  校验 KeySpec 与环境硬约束后预填/播种，文件本身不进入运行时配置来源。
 - local/dev 播种失败 fail-fast；prod-like 未安装时 config-api 仍可听端口，业务进程可启动但 `/readyz` 失败。
 - 默认值 / 占位密钥不得冒充真实第三方凭据；运维须轮换后方可真投递。
 - 初始化日志只打印 key、来源与数量，不打印值。

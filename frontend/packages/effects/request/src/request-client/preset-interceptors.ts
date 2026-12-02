@@ -59,9 +59,19 @@ export const authenticateResponseInterceptor = ({
   client: RequestClient;
   doReAuthenticate: () => Promise<void>;
   doRefreshToken: () => Promise<string>;
-  enableRefreshToken: boolean;
+  /**
+   * 是否启用自动刷新。
+   *
+   * 允许传函数：应用启动时偏好尚未初始化（默认 `enableRefreshToken=false`），
+   * 若在模块加载期就取成布尔值会永久关闭刷新。传 getter 可让开关在 401
+   * 发生时才求值，避免请求客户端先于 `initPreferences()` 构建导致刷新失效。
+   */
+  enableRefreshToken: (() => boolean) | boolean;
   formatToken: (token: string) => null | string;
 }): ResponseInterceptorConfig => {
+  const isRefreshEnabled = () =>
+    isFunction(enableRefreshToken) ? enableRefreshToken() : enableRefreshToken;
+
   return {
     rejected: async (error) => {
       const { config, response } = error;
@@ -71,7 +81,7 @@ export const authenticateResponseInterceptor = ({
       }
       // 判断是否启用了 refreshToken 功能
       // 如果没有启用或者已经是重试请求了，直接跳转到重新登录
-      if (!enableRefreshToken || config.__isRetryRequest) {
+      if (!isRefreshEnabled() || config.__isRetryRequest) {
         await doReAuthenticate();
         throw error;
       }

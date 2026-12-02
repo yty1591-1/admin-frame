@@ -117,6 +117,39 @@ func IntersectScopes(requested, authorized []string) ([]Scope, error) {
 	return result, nil
 }
 
+// FilterKnownScopes 保留 values 中已登记的能力位，未知值单独返回。
+//
+// 与 ParseScopes 的区别：后者用于外部令牌入参，未知值必须整组拒绝
+// （fail-closed）；这里用于设备上报的能力清单，契约 §5.4 要求
+// 「未知 scope 忽略该条并记日志，其余生效」，因此不能整组拒绝。
+// 返回的已知能力位按目录声明顺序排列，未知值按首次出现顺序排列。
+func FilterKnownScopes(values []string) (known []Scope, unknown []string) {
+	present := make(map[Scope]struct{}, len(values))
+	seenUnknown := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		scope := Scope(strings.TrimSpace(value))
+		if scope == "" {
+			continue
+		}
+		if _, ok := scopeCatalog[scope]; ok {
+			present[scope] = struct{}{}
+			continue
+		}
+		if _, ok := seenUnknown[string(scope)]; ok {
+			continue
+		}
+		seenUnknown[string(scope)] = struct{}{}
+		unknown = append(unknown, string(scope))
+	}
+	known = make([]Scope, 0, len(present))
+	for _, scope := range scopeOrder {
+		if _, ok := present[scope]; ok {
+			known = append(known, scope)
+		}
+	}
+	return known, unknown
+}
+
 // EntryPoint 表示客户端请求网关时的接入路径类型。
 type EntryPoint string
 
@@ -161,6 +194,15 @@ var resourceCatalog = map[string]ResourceBinding{
 	"/push_up":                     {Scope: ScopeBodySkill, TunnelOnly: true},
 	"/voice/wake":                  {Scope: ScopeVoiceControl},
 	"/voice/end_session":           {Scope: ScopeVoiceControl},
+}
+
+// ResourceBindingOf 返回资源名对应的能力位与入口限制。
+//
+// 供平台侧在发帧前做「资源 → 能力位」推导（契约 §7.1 判定链第 ② 步）；
+// 名字未登记时返回 false，调用方必须按 deny_scope 处理而不是猜能力位。
+func ResourceBindingOf(resource string) (ResourceBinding, bool) {
+	binding, ok := resourceCatalog[resource]
+	return binding, ok
 }
 
 // AuthorizeResource checks exact resource mapping, entry restriction, and token

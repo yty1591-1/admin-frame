@@ -163,6 +163,45 @@ func (h *InstallHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	}, traceID)
 }
 
+// Import 处理 POST /internal/v1/install/import。
+//
+// 解析 YAML/JSON 配置文件，按当前部署环境校验取值；默认 dry-run。
+// apply=true 时要求持有 installing 租约，并把通过项写入快照。
+func (h *InstallHandler) Import(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	if err := h.install.RequireSetupToken(r.Header.Get(app.SetupTokenHeader())); err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	var body struct {
+		Owner   string `json:"owner"`
+		Content string `json:"content"`
+		Apply   bool   `json:"apply"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid import body"), traceID)
+		return
+	}
+	if strings.TrimSpace(body.Content) == "" {
+		apiresp.FromError(w, apperr.BadRequest("content is required"), traceID)
+		return
+	}
+	var result app.ImportResult
+	err := h.withinTx(r.Context(), func(ctx context.Context) error {
+		var importErr error
+		result, importErr = h.install.Import(ctx, app.ImportInput{
+			Env: h.deployEnv, Owner: body.Owner, Content: []byte(body.Content),
+			Apply: body.Apply, Actor: setupActor(traceID),
+		})
+		return importErr
+	})
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	apiresp.OK(w, result, traceID)
+}
+
 // Complete 处理 POST /internal/v1/install/complete。
 func (h *InstallHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())

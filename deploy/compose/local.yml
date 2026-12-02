@@ -80,8 +80,54 @@ services:
       CONFIG_INSTALL_OWNER: local-dev
     volumes:
       - ./scripts/install-wizard.sh:/install-wizard.sh:ro
+      # 隧道证书目录（含机器人签名私钥）。目录不存在时 docker 会建空目录，
+      # 向导检测不到文件就跳过该项——不因为没跑 gen-dev-tunnel-certs.sh
+      # 就阻塞整条安装链。
+      - ../../var/local-tunnel:/certs:ro
     entrypoint: ["/bin/sh", "/install-wizard.sh"]
     restart: "no"
+
+  # 设备接入面：mTLS 隧道 + 内部路由接口。本地默认不起（要证书，且多数
+  # 开发场景只调 HTTP 面），用 --profile tunnel 拉起：
+  #   bash deploy/compose/scripts/gen-dev-tunnel-certs.sh
+  #   docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env \
+  #     --profile tunnel up -d --build robot-tunnel
+  #
+  # 不开 profile 时隧道进程不启动，但 install-wizard 仍会播种
+  # robotgateway.tunnel.enabled=true——该键对其它四进程无副作用，
+  # 且省掉「起隧道前还要先改配置」的一步。
+  robot-tunnel:
+    profiles: ["tunnel"]
+    depends_on:
+      install-runner:
+        condition: service_completed_successfully
+      config-api:
+        condition: service_healthy
+    environment:
+      <<: *local-env
+      CONFIG_SERVICE_IDENTITY: robot-tunnel
+      ADMIN_FRAME_ID_NODE_ID: "6"
+      # 本地 config-api 走明文 HTTP，不需要客户端证书；生产/演练栈才用 mTLS。
+      ROBOT_TUNNEL_TLS_CERT: /certs/server.crt
+      ROBOT_TUNNEL_TLS_KEY: /certs/server.key
+      # 设备 CA：本地自签，由 gen-dev-tunnel-certs.sh 生成。
+      ROBOT_TUNNEL_CLIENT_CA_FILE: /certs/ca.crt
+      # 内部接口服务身份允许清单（ADR-0021）；本地只放行 admin-api。
+      ROBOT_TUNNEL_INTERNAL_ALLOWLIST: ${ROBOT_TUNNEL_INTERNAL_ALLOWLIST:-admin-api:*}
+    volumes:
+      # 证书目录由脚本生成在宿主机 var/local-tunnel（已 gitignore）。
+      # 只读挂载：隧道不该有写信任根的能力。
+      - ../../var/local-tunnel:/certs:ro
+    ports:
+      - "${ROBOT_TUNNEL_PORT:-9443}:9443"
+      - "${ROBOT_TUNNEL_INTERNAL_PORT:-8091}:8091"
+    healthcheck:
+      # 探针端口无 mTLS：只暴露 healthz/readyz/metrics 与内部 API。
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8091/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 20s
 
   worker:
     depends_on:

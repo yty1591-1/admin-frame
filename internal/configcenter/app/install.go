@@ -632,6 +632,67 @@ func (s *InstallService) MarkDegraded(ctx context.Context, env, detail string) (
 	return updated, nil
 }
 
+// RestoreReady 把「探测恢复后」的降级态拉回 ready（failed → ready 自愈）。
+//
+// 降级必须是可逆的：Vault 未解封、编排并发启动这类**瞬时**故障会让启动期探测
+// 失败，若只降不升，一次竞态就把整栈永久钉在「未安装」——admin-api 进 setup-only、
+// 其余进程按代码默认值报缺键（ADR-0018 决策 2 的副作用）。
+//
+// 只在 failed 且阻塞键已清空时生效：apply/complete 真正失败留下的 failed
+// 仍有 gap，不会被这里误拉回。
+func (s *InstallService) RestoreReady(ctx context.Context, env string) (domain.InstallState, error) {
+	if !domain.ValidEnv(env) {
+		return domain.InstallState{}, apperr.BadRequest("invalid env")
+	}
+	cur, err := s.install.Get(ctx, env)
+	if err != nil {
+		return domain.InstallState{}, translate(err)
+	}
+	if cur.Status != domain.InstallFailed {
+		return cur, nil
+	}
+	// 探测缓存可能还留着降级那一刻的结果，先失效再判定。
+	s.InvalidateProbeCache()
+	gaps, err := s.Gaps(ctx, env)
+	if err != nil {
+		return domain.InstallState{}, err
+	}
+	declared, err := s.bootstrap.MissingRefs(ctx, env, s.nonSensitiveRefs(cur.RepairKeys))
+	if err != nil {
+		return domain.InstallState{}, err
+	}
+	if len(mergeGaps(gaps, declared)) > 0 {
+		return cur, nil
+	}
+	now := s.now().UTC()
+	next := cur
+	next.Status = domain.InstallReady
+	next.Owner = ""
+	next.LeaseUntil = nil
+	next.RepairKeys = nil
+	next.LastError = ""
+	next.UpdatedAt = now
+	if next.CompletedAt == nil {
+		completed := now
+		next.CompletedAt = &completed
+	}
+	updated, err := s.install.CompareAndSwap(ctx, next, cur.Version)
+	if err != nil {
+		if errors.Is(err, domain.ErrVersionConflict) {
+			// 并发（另一次恢复 / 安装向导）已推进状态：以库里的为准。
+			return s.install.Get(ctx, env)
+		}
+		return domain.InstallState{}, translate(err)
+	}
+	_ = s.audit.emit(ctx, Actor{
+		SubjectID: "system:config-infra-probe", ActorType: "system", Channel: "internal",
+	}, audit.ActionConfigInstallComplete, ResourceTypeInstall, env,
+		audit.OutcomeSuccess, "infra probe recovered", map[string]string{
+			"status": "ready", "reason": "infra_probe_recovered",
+		})
+	return updated, nil
+}
+
 func (s *InstallService) missingInfraSecretGaps(ctx context.Context, env string) ([]RequiredGap, error) {
 	values, err := s.bootstrap.MergedActiveValues(ctx, env)
 	if err != nil {

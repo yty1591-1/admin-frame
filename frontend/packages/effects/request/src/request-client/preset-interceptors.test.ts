@@ -91,7 +91,7 @@ describe('authenticateResponseInterceptor', () => {
     overrides: Partial<{
       doRefreshToken: () => Promise<string>;
       doReAuthenticate: () => Promise<void>;
-      enableRefreshToken: boolean;
+      enableRefreshToken: (() => boolean) | boolean;
     }> = {},
   ) {
     const client = createClient();
@@ -127,6 +127,25 @@ describe('authenticateResponseInterceptor', () => {
 
     await expect(interceptor.rejected?.(error)).rejects.toBe(error);
     expect(doReAuthenticate).toHaveBeenCalledTimes(1);
+  });
+
+  it('刷新开关在 401 发生时求值，不在构建期固化', async () => {
+    let enabled = false;
+    const { interceptor, client } = createInterceptor({
+      enableRefreshToken: () => enabled,
+    });
+
+    const first = { config: {}, response: { status: 401 } };
+    await expect(interceptor.rejected?.(first)).rejects.toBe(first);
+
+    // 启动期偏好未初始化 → 首轮 401 不刷新；初始化后同一拦截器必须能刷新。
+    enabled = true;
+    client.request.mockResolvedValueOnce('retried');
+    const config: any = { headers: {}, url: '/api/me' };
+    const second = { config, response: { status: 401 } };
+
+    await expect(interceptor.rejected?.(second)).resolves.toBe('retried');
+    expect(config.headers.Authorization).toBe('Bearer new-token');
   });
 
   it('401 刷新成功后带新令牌重试请求', async () => {

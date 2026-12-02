@@ -1,0 +1,59 @@
+# 安装导入模板：CONFIGCENTER_ENV=staging
+# prod-like 硬约束：禁止 memory DB/存储、禁止 auth.mode=demo、日志 json。
+# 使用前请替换 storage.s3.* 为预发真实桶；AK/SK 建议安装后在密钥步填写或轮换。
+
+db:
+  driver: mysql
+
+storage:
+  driver: s3
+  s3:
+    bucket: admin-frame-staging
+    region: cn-north-1
+    endpoint: ""
+    force_path_style: false
+
+redis:
+  addr: redis:6379
+
+auth:
+  mode: jwt
+  jwt:
+    alg: HS256
+    issuer: admin-frame
+    audience:
+      - admin
+      - biz
+      - c
+      - worker
+      - internal
+
+async:
+  enabled: true
+  driver: db
+
+idempotency:
+  enabled: true
+  required: true
+  driver: redis
+
+rate_limit:
+  enabled: false
+  driver: redis
+
+log:
+  level: info
+  format: json
+
+identity:
+  mfa:
+    admin_required: true
+
+notification:
+  channels:
+    email:
+      driver: disabled
+    sms:
+      driver: disabled
+    push:
+      driver: disabled

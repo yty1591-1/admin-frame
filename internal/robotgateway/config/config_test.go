@@ -61,6 +61,9 @@ func TestValidateTunnelRejectsEmptyAddr(t *testing.T) {
 // 生产环境缺设备 CA 必须启动失败：空 CA 池会让 RequireAndVerifyClientCert
 // 拒绝一切客户端，属于「看起来启动了但完全不可用」，比启动失败更难排查。
 func TestValidateTunnelRequiresClientCAOutsideLocal(t *testing.T) {
+	// 该判定会读 ROBOT_TUNNEL_CLIENT_CA_FILE，必须显式清空，否则在配了
+	// 文件来源的机器上这条用例会静默失效（测不到缺 CA 的拒绝路径）。
+	t.Setenv(RobotTunnelClientCAFileEnv, "")
 	cfg := validConfig()
 	cfg.Tunnel.ClientCARef = ""
 	for _, env := range []string{"staging", "prod", ""} {
@@ -72,6 +75,24 @@ func TestValidateTunnelRequiresClientCAOutsideLocal(t *testing.T) {
 		if err := cfg.ValidateTunnel(env); err != nil {
 			t.Fatalf("env=%q 允许缺省 client_ca_ref，实际报错: %v", env, err)
 		}
+	}
+}
+
+// 设备 CA 也可以来自挂载文件：此时 client_ca_ref 可以为空，prod 照样能启动。
+// 两个来源都没有才拒绝——这才是 fail-closed 的正确边界。
+func TestValidateTunnelAcceptsClientCAFile(t *testing.T) {
+	t.Setenv(RobotTunnelClientCAFileEnv, "/certs/device-ca.crt")
+	cfg := validConfig()
+	cfg.Tunnel.ClientCARef = ""
+	for _, env := range []string{"prod", "staging", "local"} {
+		if err := cfg.ValidateTunnel(env); err != nil {
+			t.Fatalf("env=%q 配了 CA 文件应通过，实际报错: %v", env, err)
+		}
+	}
+	// 空白值不算配置：只有空白字符时仍按「未提供」处理。
+	t.Setenv(RobotTunnelClientCAFileEnv, "   ")
+	if err := cfg.ValidateTunnel("prod"); err == nil {
+		t.Fatal("CA 文件变量为空白时应视为未配置")
 	}
 }
 

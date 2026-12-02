@@ -89,7 +89,23 @@ func (r *KeySetRepository) ActivateAfterProvision(ctx context.Context, robotID, 
 		return err
 	}
 	if rows == 0 {
-		return ErrKeySetNotFound
+		// MySQL 默认返回「实际改变的行数」而不是「匹配的行数」：版本已是 active 时
+		// 这条 UPDATE 不产生变更，RowsAffected 为 0。这不等于版本不存在——
+		// 设备对已生效版本回执是正常情况（首版预置即 active；回执重传）。
+		// 只有查不到该版本、或版本处于其它状态时才按 not found 处理。
+		var status string
+		scanErr := tx.QueryRowContext(ctx,
+			`SELECT status FROM robot_gateway_keyset WHERE robot_id = ? AND version = ?`,
+			robotID, version).Scan(&status)
+		if errors.Is(scanErr, sql.ErrNoRows) {
+			return ErrKeySetNotFound
+		}
+		if scanErr != nil {
+			return scanErr
+		}
+		if status != string(domain.KeySetActive) {
+			return ErrKeySetNotFound
+		}
 	}
 	return tx.Commit()
 }

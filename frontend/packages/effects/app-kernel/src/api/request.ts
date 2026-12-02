@@ -116,7 +116,10 @@ export function createAppRequestClient({
       client,
       doReAuthenticate,
       doRefreshToken,
-      enableRefreshToken: preferences.app.enableRefreshToken,
+      // 传 getter：本客户端在 app/main.ts 的 initPreferences() 之前就由模块加载期构建，
+      // 此刻 preferences 仍是默认值（enableRefreshToken=false）。若直接取布尔值，
+      // 刷新会被永久关闭，访问令牌过期即登出（表现为「刷新令牌没起作用」）。
+      enableRefreshToken: () => preferences.app.enableRefreshToken,
       formatToken,
     }),
   );

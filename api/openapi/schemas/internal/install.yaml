@@ -42,6 +42,71 @@ InstallApplyResponse:
             state:
               $ref: ../../components.yaml#/components/schemas/InstallState
 
+InstallImportResponse:
+  allOf:
+    - $ref: ../../components.yaml#/components/schemas/Envelope
+    - type: object
+      properties:
+        data:
+          type: object
+          required:
+            [
+              env,
+              accepted_count,
+              rejected_count,
+              warning_count,
+              accepted,
+              rejected,
+              warnings,
+              values,
+              applied,
+            ]
+          properties:
+            env:
+              type: string
+            accepted_count:
+              type: integer
+            rejected_count:
+              type: integer
+            warning_count:
+              type: integer
+            accepted:
+              type: array
+              items:
+                $ref: "../../components.yaml#/components/schemas/InstallImportIssue"
+            rejected:
+              type: array
+              items:
+                $ref: "../../components.yaml#/components/schemas/InstallImportIssue"
+            warnings:
+              type: array
+              items:
+                $ref: "../../components.yaml#/components/schemas/InstallImportIssue"
+            values:
+              type: object
+              description: 通过校验的键，按 namespace 分组，可供向导预填
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: string
+            applied:
+              type: boolean
+              description: 是否已写入快照（仅 apply=true 且全部通过时为真）
+            apply_result:
+              type: object
+              description: apply=true 成功时附带的播种结果
+              properties:
+                namespaces:
+                  type: integer
+                item_count:
+                  type: integer
+                remaining_gaps:
+                  type: array
+                  items:
+                    $ref: ../../components.yaml#/components/schemas/InstallGap
+                state:
+                  $ref: ../../components.yaml#/components/schemas/InstallState
+
 # ADR-0018：阻塞键形状（`InstallGap`）定义在 components.yaml，与 `InstallState`
 # 一样被 admin / internal 两侧复用，避免 bundle 内出现跨文件 `#/` 悬空指针。
 

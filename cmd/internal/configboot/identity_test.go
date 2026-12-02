@@ -38,9 +38,9 @@ func TestSetIfEmpty(t *testing.T) {
 	}
 }
 
-func TestApplyProdLikeProcessDefaults(t *testing.T) {
+func TestApplyChannelProcessDefaults(t *testing.T) {
 	admin := map[string]string{}
-	ApplyProdLikeProcessDefaults(admin, "prod", "admin")
+	ApplyChannelProcessDefaults(admin, "prod", "admin")
 	if admin["iam.mode"] != "enforce" || admin["iam.approval.enabled"] != "true" {
 		t.Fatalf("admin iam: %+v", admin)
 	}
@@ -53,7 +53,7 @@ func TestApplyProdLikeProcessDefaults(t *testing.T) {
 		"identity.sms.driver":       "memory",
 		"identity.sms.daily_budget": "0",
 	}
-	ApplyProdLikeProcessDefaults(c, "staging", "c")
+	ApplyChannelProcessDefaults(c, "staging", "c")
 	if c["identity.sms.enabled"] != "true" || c["identity.sms.driver"] != "aliyun" {
 		t.Fatalf("c sms: %+v", c)
 	}
@@ -68,15 +68,37 @@ func TestApplyProdLikeProcessDefaults(t *testing.T) {
 	}
 
 	biz := map[string]string{"identity.mfa.admin_required": "true"}
-	ApplyProdLikeProcessDefaults(biz, "prod", "biz")
+	ApplyChannelProcessDefaults(biz, "prod", "biz")
 	if biz["identity.mfa.admin_required"] != "false" {
 		t.Fatalf("biz must clear admin_required: %+v", biz)
 	}
 
+	// 非 prod-like 也要给 A/B 端补 iam.mode：JWT 不带 roles，模式 off 时
+	// 静态守卫按空角色判定，所有需要权限点的接口都会 403。
 	local := map[string]string{}
-	ApplyProdLikeProcessDefaults(local, "dev", "admin")
-	if len(local) != 0 {
-		t.Fatalf("dev must be no-op: %+v", local)
+	ApplyChannelProcessDefaults(local, "dev", "admin")
+	if local["iam.mode"] != "enforce" {
+		t.Fatalf("dev admin must enable IAM enforcement: %+v", local)
+	}
+	// 但只补 iam.mode，prod 才需要的强制项（审批 / redis 缓存 / jwt）不跟着开。
+	for _, k := range []string{"iam.approval.enabled", "iam.cache.driver", "auth.mode"} {
+		if _, ok := local[k]; ok {
+			t.Fatalf("dev admin must not force %s: %+v", k, local)
+		}
+	}
+
+	// 快照显式给了值就尊重它：本地想测降级路径仍可写成 shadow。
+	shadowed := map[string]string{"iam.mode": "shadow"}
+	ApplyChannelProcessDefaults(shadowed, "dev", "admin")
+	if shadowed["iam.mode"] != "shadow" {
+		t.Fatalf("explicit iam.mode must win in dev: %+v", shadowed)
+	}
+
+	// c / worker 不承载 A/B 端权限面，保持 off（不写入）。
+	cDev := map[string]string{}
+	ApplyChannelProcessDefaults(cDev, "dev", "c")
+	if _, ok := cDev["iam.mode"]; ok {
+		t.Fatalf("c must stay off in dev: %+v", cDev)
 	}
 
 	existing := map[string]string{
@@ -84,7 +106,7 @@ func TestApplyProdLikeProcessDefaults(t *testing.T) {
 		"iam.approval.enabled": "false",
 		"iam.cache.driver":     "memory",
 	}
-	ApplyProdLikeProcessDefaults(existing, "prod", "admin")
+	ApplyChannelProcessDefaults(existing, "prod", "admin")
 	if existing["iam.mode"] != "enforce" || existing["iam.approval.enabled"] != "true" || existing["iam.cache.driver"] != "redis" {
 		t.Fatalf("admin/biz must force IAM prod gates over snapshot defaults: %+v", existing)
 	}

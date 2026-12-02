@@ -11,6 +11,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +31,8 @@ import (
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	platformobservability "github.com/admin-frame/admin-frame/internal/platform/observability"
 	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/internalapi"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
 	"github.com/admin-frame/admin-frame/pkg/db"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
 )
@@ -149,9 +153,12 @@ func runWithApp(
 	}
 	tunnelMet.SetListening(true)
 	tunnelMet.RefreshSessions()
-	go refreshTunnelSessionMetrics(ctx, tunnelMet)
+	// 协议层计数（hello / manifest / ping / 入站 op）在 Server 构造后才注册，
+	// 因此用 Setter 注入，而不是让 transport 反向依赖 observability。
+	handle.Server.SetMetrics(tunnelMet)
+	go refreshTunnelSessionMetrics(ctx, tunnelMet, handle.Server)
 
-	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready)
+	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server, tunnelMet)
 	defer stopHTTP()
 
 	serveErrCh := make(chan error, 1)
@@ -201,7 +208,7 @@ func buildValues(boot *configboot.Result) (map[string]string, error) {
 		Service: serviceName, Channel: processChannel, Env: boot.Env, Addr: probeAddr,
 	})
 	applyProcessOverrides(values)
-	configboot.ApplyProdLikeProcessDefaults(values, boot.Env, processChannel)
+	configboot.ApplyChannelProcessDefaults(values, boot.Env, processChannel)
 	configboot.ApplyDeployOverlays(values)
 	if err := configboot.RequireComplete(serviceName, values); err != nil {
 		return nil, err
@@ -220,6 +227,26 @@ func applyProcessOverrides(values map[string]string) {
 	values["iam.mode"] = "off"
 	// 端别隔离：与 channel 一致，防止共享快照残留 A/B 端取值。
 	values["auth.expected_channel"] = processChannel
+	// 隧道没有 HTTP 业务入口（只有探针与走服务身份的内部 API），既不签发
+	// 也不校验 JWT。但共用配置模型在 auth.mode=jwt 时要求 auth.jwt.secret 非空，
+	// 而该密钥按设计只能来自密钥子域、不进配置快照——隧道不消费它，也就没有
+	// 合理的获取路径。
+	//
+	// 这里注入一次性随机值来满足非空约束，而不是固定占位串：随机值没有第二份
+	// 副本，不可能被当成真实签名密钥使用；若哪天隧道真的需要签发令牌，必须先
+	// 换成从密钥子域读取真值，届时这段随机注入必须删除。
+	values["auth.jwt.secret"] = ephemeralJWTSecret()
+}
+
+// ephemeralJWTSecret 生成一次性 JWT 占位密钥（32 字节 base64url）。
+func ephemeralJWTSecret() string {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		// 随机源失败时返回空串，让配置校验以「密钥过短」显式失败，
+		// 而不是悄悄退化成一个固定值。
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
 // requireTunnelEnabled 断言隧道开关已开；未开返回带修复指引的启动错误。
@@ -232,7 +259,7 @@ func requireTunnelEnabled(cfg *appconfig.Config) error {
 }
 
 // refreshTunnelSessionMetrics 周期刷新在线会话数，直到 ctx 取消。
-func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMetrics) {
+func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMetrics, server *tunnel.Server) {
 	if tunnelMet == nil {
 		return
 	}
@@ -244,22 +271,28 @@ func refreshTunnelSessionMetrics(ctx context.Context, tunnelMet *rgobs.TunnelMet
 			return
 		case <-ticker.C:
 			tunnelMet.RefreshSessions()
+			if server != nil {
+				tunnelMet.RefreshLedger(server.Ledger().List())
+			}
 		}
 	}
 }
 
 // startProbeHTTP 启动探针与指标端点，返回幂等的优雅关闭函数。
 //
-// 只暴露 /metrics、/healthz 与 /readyz；不挂载任何业务路由。
+// 暴露 /metrics、/healthz、/readyz 与（控制面开启时）内部 API。
 // tunnel 非 nil 时 /readyz 额外要求隧道 listener 仍在运行（检查名
-// robotgateway_tunnel，与计划 RT-02 对齐）。
+// robotgateway_tunnel，与计划 RT-02 对齐）；ctl 非 nil 时挂载
+// /internal/v1/robots/... 内部接口，供管理面下发密钥吊销（ADR-0021）。
 func startProbeHTTP(
 	cfg *platformconfig.Config,
 	database *db.DB,
 	met *pkgmetrics.Metrics,
 	logger *slog.Logger,
 	boot *configboot.Result,
-	tunnel *tunnelReady,
+	ready *tunnelReady,
+	ctl *tunnel.Server,
+	tunnelMet *rgobs.TunnelMetrics,
 ) func() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /metrics", met.Handler())
@@ -282,12 +315,29 @@ func startProbeHTTP(
 				return
 			}
 		}
-		if tunnel != nil && !tunnel.Ready() {
+		if ready != nil && !ready.Ready() {
 			http.Error(w, "robotgateway_tunnel not ready", http.StatusServiceUnavailable)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+
+	if ctl != nil {
+		internalRouter, err := internalapi.NewRouter(internalapi.Options{
+			Tunnel:    ctl,
+			Env:       cfg.Env,
+			Allowlist: os.Getenv(internalapi.AllowlistEnv),
+			Logger:    logger,
+			Metrics:   tunnelMet,
+		})
+		if err != nil {
+			// 内部接口装配失败不阻断设备入口：设备隧道必须继续工作，
+			// 只是管理面下发能力不可用，错误日志已足够定位。
+			logger.Error("robot tunnel internal api disabled", "error", err)
+		} else {
+			mux.Handle("/internal/v1/", internalRouter)
+		}
+	}
 
 	addr := strings.TrimSpace(cfg.Addr)
 	if addr == "" {

@@ -58,10 +58,45 @@ func (s *KeySetAdminService) Stage(ctx context.Context, robotID, version, jwks s
 		return domain.KeySet{}, err
 	}
 	set.ID = id
+	// 首版密钥要在预置后立即激活，否则真机首次接入会死锁：
+	// 下发链路（FrameForAuthenticatedSession）只取 active 版本，而把
+	// provisioning 转成 active 的唯一入口是收到设备 auth.keys 回执后的
+	// MarkProvisioned；设备要先收到密钥才能回执，于是永远等不到。
+	// 这与「预置不激活」并不矛盾——后半句的前提是已有可用信任根，
+	// 轮换时才需要等设备确认；首版没有「旧密钥仍可用」这一保护对象。
+	// 回执的价值也不受影响：密钥集 active 只表示平台愿意下发，设备是否
+	// 已收到仍由会话的 KeysReady 判定，未回执时业务入口全拒。
+	firstVersion := s.isFirstKeySet(ctx, robotID)
 	if err := s.keys.Put(set); err != nil {
 		return domain.KeySet{}, err
 	}
+	if firstVersion {
+		if err := s.keys.ActivateAfterProvision(ctx, robotID, version); err != nil {
+			return domain.KeySet{}, err
+		}
+	}
 	return set, nil
+}
+
+// isFirstKeySet 判断该设备是否尚无 active 公钥版本。
+//
+// 只做只读探测，失败时按「不是首版」处理：宁可多一次不激活（保持原语义），
+// 也不要在读不清状态下把轮换版本提前转正。
+func (s *KeySetAdminService) isFirstKeySet(ctx context.Context, robotID string) bool {
+	lister, ok := s.keys.(domain.KeySetVersionRepository)
+	if !ok {
+		return false
+	}
+	versions, err := lister.Versions(ctx, robotID)
+	if err != nil {
+		return false
+	}
+	for _, version := range versions {
+		if version.Status == domain.KeySetActive {
+			return false
+		}
+	}
+	return true
 }
 
 // Versions 返回该设备的全部公钥集合版本（不含 JWKS 本体）。

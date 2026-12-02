@@ -19,6 +19,24 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/memory"
 )
 
+func TestAffinityRequiresDownwardIdentityWhenEnabled(t *testing.T) {
+	t.Setenv(AffinityEnv, "on")
+	t.Setenv("POD_NAME", "")
+	t.Setenv("POD_IP", "")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err == nil {
+		t.Fatal("开启亲和必须有 downward API 身份")
+	}
+	t.Setenv("POD_NAME", "robot-tunnel-0")
+	t.Setenv("POD_IP", "10.0.0.1")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(AffinityEnv, "invalid")
+	if _, err := buildSessionAffinity(memory.NewTunnelSessionRepository()); err == nil {
+		t.Fatal("非法开关不能静默关闭亲和")
+	}
+}
+
 // testDeps 构造最小 platform.Deps：本地环境 + 无数据库（退回内存仓储）。
 func testDeps(t *testing.T) *platform.Deps {
 	t.Helper()
@@ -92,11 +110,11 @@ func testServerCertificate(t *testing.T) tls.Certificate {
 // 属于「启动成功但永远连不上」，必须在装配期就失败。
 func TestNewTunnelRequiresClientCA(t *testing.T) {
 	serverCert := testServerCertificate(t)
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(), memory.NewTunnelSessionRepository(),
 		TunnelOptions{Enable: true, ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for missing client CA")
 	}
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(), memory.NewTunnelSessionRepository(),
 		TunnelOptions{Enable: true, ClientCA: x509.NewCertPool(), ServerCertificate: serverCert}); err == nil {
 		t.Fatal("expected error for empty client CA pool")
 	}
@@ -105,7 +123,7 @@ func TestNewTunnelRequiresClientCA(t *testing.T) {
 // 缺服务端证书时 tls.Listen 会拒绝绑定；必须在装配期失败，不能拖到 Listen。
 func TestNewTunnelRequiresServerCertificate(t *testing.T) {
 	pool, _ := testCertPool(t)
-	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(),
+	if _, _, err := newTunnelServer(memory.NewDeviceRepository(), memory.NewKeySetRepository(), memory.NewDeviceLedgerRepository(), memory.NewTunnelSessionRepository(),
 		TunnelOptions{Enable: true, ClientCA: pool}); err == nil {
 		t.Fatal("expected error for missing server certificate")
 	}

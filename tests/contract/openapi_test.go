@@ -33,6 +33,7 @@ var specFiles = []string{
 	"api/openapi/biz.yaml",
 	"api/openapi/c.yaml",
 	"api/openapi/internal.yaml",
+	"api/openapi/internal-robotgateway.yaml",
 }
 
 // scanRoots 是路由注册的扫描范围（internal 传输层 + cmd 装配层）。

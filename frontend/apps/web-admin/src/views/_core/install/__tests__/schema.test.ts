@@ -1,3 +1,5 @@
+import type { InstallDraft } from '../schema';
+
 import type {
   InstallSchema,
   SchemaDefault,
@@ -15,6 +17,7 @@ import {
   filledCount,
   filledEntries,
   hasValue,
+  mergeImportValues,
   missingFields,
   secretFields,
 } from '../schema';
@@ -236,5 +239,26 @@ describe('filledEntries', () => {
         value: '10.0.0.1',
       },
     ]);
+  });
+});
+
+describe('mergeImportValues', () => {
+  it('预填空草稿且不覆盖已有非空值', () => {
+    const draft: InstallDraft = {
+      platform: { 'db.driver': 'mysql', 'log.level': '' },
+    };
+    const merged = mergeImportValues(draft, {
+      platform: {
+        'db.driver': 'memory',
+        'log.level': 'info',
+        'redis.addr': 'redis:6379',
+      },
+      identity: { 'auth.mode': 'jwt' },
+    });
+    expect(merged).toBe(3);
+    expect(draft.platform?.['db.driver']).toBe('mysql');
+    expect(draft.platform?.['log.level']).toBe('info');
+    expect(draft.platform?.['redis.addr']).toBe('redis:6379');
+    expect(draft.identity?.['auth.mode']).toBe('jwt');
   });
 });
