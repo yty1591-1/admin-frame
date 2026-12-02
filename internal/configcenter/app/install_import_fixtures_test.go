@@ -18,7 +18,7 @@ func TestComposeInstallFixturesPassEnvValidation(t *testing.T) {
 	if !ok {
 		t.Fatal("runtime.Caller failed")
 	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "../../.."))
+	root := filepath.Clean(filepath.Join(filepath.Dir(thisFile), "..", "..", ".."))
 	cases := []struct {
 		file string
 		env  string
@@ -33,7 +33,7 @@ func TestComposeInstallFixturesPassEnvValidation(t *testing.T) {
 	actor := app.Actor{SubjectID: "system:setup-token", ActorType: "system", Channel: "admin"}
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join(root, tc.file))
+			raw, err := os.ReadFile(filepath.Join(root, tc.file)) // #nosec G304 -- 读取仓库内固定 fixture 路径，非请求输入。
 			if err != nil {
 				t.Fatalf("read: %v", err)
 			}

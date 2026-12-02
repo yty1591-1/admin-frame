@@ -102,11 +102,22 @@ openssl req -x509 -new -nodes -key "$OUT/ca.key" -sha256 -days 3650 \
 
 # 服务端证书：隧道监听 9443。SAN 同时覆盖容器内服务名与宿主机回环——
 # 宿主机上的冒烟脚本连 127.0.0.1:9443，容器间互联时用 robot-tunnel。
+#
+# 真机从局域网连宿主机 IP（如 172.16.120.57:9443）时，该 IP 必须也在 SAN 里，
+# 否则设备侧 rustls 报 hostname mismatch。真机一般不配 /etc/hosts，不能靠
+# server_name=robot-tunnel 绕过，故支持用 LOCAL_TUNNEL_SERVER_SAN_IPS 追加：
+#   LOCAL_TUNNEL_SERVER_SAN_IPS="172.16.120.57" bash .../gen-dev-tunnel-certs.sh
+SAN_EXTRA_IPS="${LOCAL_TUNNEL_SERVER_SAN_IPS:-}"
+SAN_EXTRA=""
+for ip in $SAN_EXTRA_IPS; do
+  SAN_EXTRA="${SAN_EXTRA},IP:${ip}"
+done
+
 openssl genrsa -out "$OUT/server.key" 2048
 write_req_cnf "$OUT/server.cnf" "robot-tunnel"
 openssl req -new -key "$OUT/server.key" -config "$OUT/server.cnf" -out "$OUT/server.csr"
-cat >"$OUT/server.ext" <<'EOF'
-subjectAltName=DNS:localhost,DNS:robot-tunnel,IP:127.0.0.1
+cat >"$OUT/server.ext" <<EOF
+subjectAltName=DNS:localhost,DNS:robot-tunnel,IP:127.0.0.1${SAN_EXTRA}
 extendedKeyUsage=serverAuth
 EOF
 openssl x509 -req -in "$OUT/server.csr" -CA "$OUT/ca.crt" -CAkey "$OUT/ca.key" -CAcreateserial \

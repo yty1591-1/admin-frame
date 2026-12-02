@@ -159,10 +159,7 @@ func ValidateImportValue(env string, keySpec domain.KeySpec, value string) error
 		if keySpec.SecretRule == nil {
 			return fmt.Errorf("sensitive key has no secret_rule")
 		}
-		if err := keySpec.SecretRule.MatchPlaintext(value); err != nil {
-			return err
-		}
-		return nil
+		return keySpec.SecretRule.MatchPlaintext(value)
 	}
 	if err := keySpec.ValidateValue(value); err != nil {
 		return err
@@ -186,7 +183,7 @@ var importExcludedExact = map[string]string{
 }
 
 // importExcludedPrefixes 与 §3.1.1 永久排除前缀对齐。
-var importExcludedPrefixes = map[string]string{
+var importExcludedPrefixes = map[string]string{ // #nosec G101 -- 键名前缀不是凭据值，仅用于排除播种。
 	"cors.":              "随网关部署，不进配置中心",
 	"storage.local.":     "随节点部署，不进配置中心",
 	"storage.oss.":       "云厂商连接参数，不进配置中心",

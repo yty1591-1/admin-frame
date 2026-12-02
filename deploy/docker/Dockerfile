@@ -27,7 +27,10 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
   -o /out/app ./cmd/${CMD}
 
 FROM alpine:3.24 AS runtime
-RUN adduser -D -u 10001 appuser \
+# CI-23：基础镜像 tag 的重发布节奏落后于 alpine 仓库补丁节奏；运行镜像必须先
+# 升级系统包，否则 Trivy（CRITICAL,HIGH 命中即失败）会被已修复的旧包拦下。
+RUN apk upgrade --no-cache \
+  && adduser -D -u 10001 appuser \
   && apk add --no-cache ca-certificates tzdata wget curl \
   && mkdir -p /app/configs
 WORKDIR /app

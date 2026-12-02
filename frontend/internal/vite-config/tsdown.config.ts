@@ -1,4 +1,4 @@
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,10 +28,20 @@ export default defineConfig({
       await mkdir(outDir, { recursive: true });
 
       for (const file of loadingAssets) {
-        await cp(
-          join(rootDir, 'src/plugins/inject-app-loading', file),
-          join(outDir, file),
-        );
+        const source = join(rootDir, 'src/plugins/inject-app-loading', file);
+        const target = join(outDir, file);
+
+        try {
+          const sourceContents = await readFile(source);
+          const targetContents = await readFile(target);
+          if (sourceContents.equals(targetContents)) {
+            continue;
+          }
+        } catch {
+          // Copy when the target does not exist yet.
+        }
+
+        await cp(source, target);
       }
     },
   },

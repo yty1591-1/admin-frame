@@ -801,8 +801,10 @@ onMounted(refreshStatus);
                 v-for="gap in remainingGaps"
                 :key="`${gap.namespace}/${gap.key}`"
               >
-                <code class="text-foreground">{{ gap.namespace }}/{{ gap.key }}</code>
-                <span v-if="gap.reason">（{{ gapReasonLabel(gap.reason) }}）</span>
+                <code>{{ gap.namespace }}/{{ gap.key }}</code>
+                <span v-if="gap.reason">
+                  （{{ gapReasonLabel(gap.reason) }}）
+                </span>
                 <span v-if="gap.detail">：{{ gap.detail }}</span>
                 <span
                   v-if="

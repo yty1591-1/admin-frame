@@ -966,6 +966,12 @@ func (m *recordingMetrics) droppedFor(reason string) int {
 	return count
 }
 
+func (m *recordingMetrics) telemetryCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.telemetry)
+}
+
 // dataPlaneLogin 完成登录并装载清单，返回连接与 reader。
 func dataPlaneLogin(t *testing.T, pki *testPKI, h *harness, manifest string) (*tls.Conn, *bufio.Reader) {
 	t.Helper()
@@ -1157,7 +1163,7 @@ func TestTunnelTelemetryDropReasons(t *testing.T) {
 		t.Fatalf("订阅失败: %v", err)
 	}
 	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": map[string]any{"percentage": 0.7}})
-	waitFor(t, 2*time.Second, func() bool { return len(metrics.telemetry) == 1 }, "订阅后应计入遥测")
+	waitFor(t, 2*time.Second, func() bool { return metrics.telemetryCount() == 1 }, "订阅后应计入遥测")
 
 	// 畸形遥测（msg 不是对象）单独计数，不误判成 unsubscribed。
 	writeLine(t, conn, map[string]any{"op": "publish", "topic": "/battery_state", "msg": "not-an-object"})
