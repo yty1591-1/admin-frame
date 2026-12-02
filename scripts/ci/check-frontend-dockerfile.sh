@@ -2,7 +2,7 @@
 # FE-B-02：前端镜像 Dockerfile 静态校验。
 #
 # 校验项：
-#   1. 只允许 NODE_VERSION / PNPM_VERSION / GIT_SHA 三个 build arg，禁止 VITE_* 与密钥类参数；
+#   1. 只允许 NODE_VERSION / PNPM_VERSION / GIT_SHA / APK_CACHE_BUSTER 四个 build arg，禁止 VITE_* 与密钥类参数；
 #   2. 版本钉死且与 frontend/.node-version、packageManager 一致；
 #   3. 存在 web-admin / web-biz 双 target，各自把 dist 拷进 nginx html；
 #   4. 拷贝 security-headers.conf 且不 COPY 任何 .env*（FE-B-05）；
@@ -27,8 +27,8 @@ fail() {
 mapfile -t args < <(grep -oE '^ARG [A-Z0-9_]+' "${DF}" | awk '{print $2}' | sort -u)
 for name in "${args[@]}"; do
   case "${name}" in
-    NODE_VERSION | PNPM_VERSION | GIT_SHA) ;;
-    *) fail "未登记的 Dockerfile ARG: ${name}（只允许 NODE_VERSION / PNPM_VERSION）" ;;
+    NODE_VERSION | PNPM_VERSION | GIT_SHA | APK_CACHE_BUSTER) ;;
+    *) fail "未登记的 Dockerfile ARG: ${name}（只允许 NODE_VERSION / PNPM_VERSION / GIT_SHA / APK_CACHE_BUSTER）" ;;
   esac
 done
 [[ ${#args[@]} -gt 0 ]] || fail "Dockerfile 未声明 NODE_VERSION / PNPM_VERSION"
@@ -93,7 +93,8 @@ done
 grep -qE '^            context: frontend$' "${IY}" || fail "image.yml 前端镜像 context 必须为 frontend"
 grep -qF 'dockerfile: frontend/scripts/deploy/Dockerfile' "${IY}" ||
   fail "image.yml 前端镜像未指向 frontend/scripts/deploy/Dockerfile"
-grep -qF 'GIT_SHA=${GITHUB_SHA}' "${IY}" || fail "image.yml 未把 GIT_SHA 传入前端镜像构建"
+grep -qF 'GIT_SHA=%s\nAPK_CACHE_BUSTER=%s' "${IY}" || fail "image.yml 未把前端 build args 分行传入"
+grep -qF '"${GITHUB_SHA}" "${GITHUB_RUN_ID}"' "${IY}" || fail "image.yml 未为 GIT_SHA / APK_CACHE_BUSTER 使用对应值"
 grep -qE '^            latest=false$' "${IY}" || fail "image.yml metadata 必须禁 latest（RELS-01）"
 grep -qE '^            type=sha,format=short,prefix=sha-$' "${IY}" || fail "image.yml 缺少 sha- 标签"
 grep -qE '^            type=semver,pattern=\{\{version\}\}' "${IY}" || fail "image.yml 缺少 semver 标签"
