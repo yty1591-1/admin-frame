@@ -208,11 +208,11 @@ test('登录后渲染后端菜单并可从菜单切换页面', async ({ page }) 
   await submitLogin(page);
   await expect(roleRowOnPage(page, 1)).toBeVisible();
 
-  await page.getByText('权限管理', { exact: true }).click();
+  await page.getByText('访问控制', { exact: true }).click();
   await page.getByRole('menuitem', { name: '权限目录' }).click();
   await expect(page).toHaveURL(/#\/iam\/permission$/);
   await expect(
-    page.getByRole('columnheader', { name: '权限码' }),
+    page.getByRole('columnheader', { name: '权限编码' }),
   ).toBeVisible();
 });
 
