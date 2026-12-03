@@ -3,7 +3,7 @@
 > **状态**：维护中。适用于 RK3588 部署与运维人员。
 > **环境**：ROS 2 Humble，`RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`，`ROS_DOMAIN_ID=0`。
 >
-> [RK3588 网关映射](../reference/rk3588-gateway-mapping.md) · [ROS 2 能力采集](../reference/robot-rk3588-ros2-capabilities.md) · [后端接入要求](../integration/backend-integration-requirements.md)
+> [RK3588 网关映射](../reference/rk3588-gateway-mapping.md) · [ros_web ROS 2 接口契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/reference/ros-web/ros2-interface-contract.md) · [后端接入要求](../integration/backend-integration-requirements.md)
 
 本文只描述**已经由代码实现**的行为。标 ⚠ 的是尚未实现或需要部署侧补齐的部分，不要当成既有能力。
 
