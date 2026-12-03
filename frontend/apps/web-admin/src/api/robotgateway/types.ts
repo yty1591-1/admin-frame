@@ -113,3 +113,60 @@ export interface RobotDeviceVersionSummaryData {
   items: RobotDeviceVersionBucket[];
   total: number;
 }
+
+export type RobotControlAvailability =
+  | 'disabled'
+  | 'keys_not_ready'
+  | 'offline'
+  | 'ready'
+  | 'route_unavailable';
+
+export interface RobotControlSession {
+  availability: RobotControlAvailability;
+  capability_revision?: string;
+  connected: boolean;
+  device_status: RobotDeviceStatus;
+  firmware_known: boolean;
+  firmware_version?: string;
+  granted_scopes: string[];
+  keys_ready: boolean;
+  keyset_version?: string;
+  profile: string;
+  profile_known: boolean;
+  read_topics: string[];
+  robot_id: string;
+  routable: boolean;
+  ros_distro?: string;
+  ros_profile?: string;
+  tenant_id: string;
+  updated_at?: string;
+}
+
+export interface RobotTelemetrySample {
+  msg: Record<string, unknown>;
+  received_age_ms: number;
+  received_at: string;
+  topic: string;
+}
+
+export interface RobotControlTelemetry {
+  robot_id: string;
+  samples: RobotTelemetrySample[];
+}
+
+export type RobotControlAction =
+  | 'motion.stop'
+  | 'navigation.cancel'
+  | 'navigation.pause';
+
+export interface RobotControlActionPayload {
+  action: RobotControlAction;
+  reason: string;
+}
+
+export interface RobotControlActionResult {
+  accepted: true;
+  action: RobotControlAction;
+  executed_at: string;
+  robot_id: string;
+}

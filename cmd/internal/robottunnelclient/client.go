@@ -288,6 +288,23 @@ func (c *Client) Unsubscribe(ctx context.Context, robotID, topic string) error {
 	return c.do(ctx, robotID, http.MethodDelete, path, nil, nil)
 }
 
+// AcquireSubscriptionLease subscribes a read topic for one opaque owner until
+// ttl expires. Multiple owners share a single device subscription.
+func (c *Client) AcquireSubscriptionLease(ctx context.Context, robotID, topic, ownerID string, throttleMs int, ttl time.Duration) error {
+	return c.do(ctx, robotID, http.MethodPost, "/internal/v1/robots/"+robotID+"/subscriptions:acquire", map[string]any{
+		"owner_id": ownerID, "topic": topic, "throttle_ms": throttleMs,
+		"ttl_seconds": int(ttl / time.Second),
+	}, nil)
+}
+
+// ReleaseSubscriptionLease releases one owner; the device is unsubscribed only
+// when the last lease for that topic is gone.
+func (c *Client) ReleaseSubscriptionLease(ctx context.Context, robotID, topic, ownerID string) error {
+	return c.do(ctx, robotID, http.MethodPost, "/internal/v1/robots/"+robotID+"/subscriptions:release", map[string]string{
+		"owner_id": ownerID, "topic": topic,
+	}, nil)
+}
+
 // Publish 向设备写话题发布消息。
 func (c *Client) Publish(ctx context.Context, robotID, topic string, msg json.RawMessage) error {
 	return c.do(ctx, robotID, http.MethodPost, "/internal/v1/robots/"+robotID+"/publish",
@@ -296,11 +313,17 @@ func (c *Client) Publish(ctx context.Context, robotID, topic string, msg json.Ra
 
 // CallService 调用设备白名单服务。
 func (c *Client) CallService(ctx context.Context, robotID, service string, args json.RawMessage) error {
+	return c.CallServiceWithIdempotencyKey(ctx, robotID, service, args, "")
+}
+
+// CallServiceWithIdempotencyKey calls a whitelisted service with a caller-stable
+// key so public admin retries cannot execute the same robot action twice.
+func (c *Client) CallServiceWithIdempotencyKey(ctx context.Context, robotID, service string, args json.RawMessage, idempotencyKey string) error {
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
-	return c.do(ctx, robotID, http.MethodPost, "/internal/v1/robots/"+robotID+"/services:call",
-		map[string]any{"service": service, "args": args}, nil)
+	return c.doWithIdempotencyKey(ctx, robotID, http.MethodPost, "/internal/v1/robots/"+robotID+"/services:call",
+		map[string]any{"service": service, "args": args}, nil, idempotencyKey)
 }
 
 // TelemetrySample 是遥测最新值。
@@ -310,7 +333,8 @@ type TelemetrySample struct {
 	// Msg 是载荷原文。
 	Msg json.RawMessage `json:"msg"`
 	// ReceivedAgeMs 是平台侧投递龄期，区别于设备侧样本龄期 age_ms。
-	ReceivedAgeMs int64 `json:"received_age_ms"`
+	ReceivedAgeMs int64     `json:"received_age_ms"`
+	ReceivedAt    time.Time `json:"received_at"`
 }
 
 // Telemetry 读取本副本的遥测最新值；topics 为空表示全部。
@@ -341,6 +365,7 @@ type SessionSnapshot struct {
 	ROSDistro          string    `json:"ros_distro"`
 	CapabilityRevision string    `json:"capability_revision"`
 	GrantedScopes      []string  `json:"granted_scopes"`
+	ReadTopics         []string  `json:"read_topics"`
 	Pod                string    `json:"pod"`
 	Routable           bool      `json:"routable"`
 	UpdatedAt          time.Time `json:"updated_at"`
@@ -355,6 +380,10 @@ func (c *Client) Session(ctx context.Context, robotID string) (SessionSnapshot, 
 
 // do 是统一请求入口：两跳解析、构造 JSON、注入身份与幂等键、解析错误信封。
 func (c *Client) do(ctx context.Context, robotID, method, path string, body, out any) error {
+	return c.doWithIdempotencyKey(ctx, robotID, method, path, body, out, "")
+}
+
+func (c *Client) doWithIdempotencyKey(ctx context.Context, robotID, method, path string, body, out any, requestedKey string) error {
 	if !c.Enabled() {
 		return errors.New("robot tunnel client: endpoint not configured")
 	}
@@ -378,12 +407,17 @@ func (c *Client) do(ctx context.Context, robotID, method, path string, body, out
 	}
 	idemKey := ""
 	if method != http.MethodGet {
-		// 每次逻辑请求独立；DNS/IP 建连回退沿用同一键，不吞掉连续运动指令。
-		var token [16]byte
-		if _, err := rand.Read(token[:]); err != nil {
-			return fmt.Errorf("robot tunnel client: generate idempotency key: %w", err)
+		idemKey = strings.TrimSpace(requestedKey)
+		if idemKey == "" {
+			// 每次逻辑请求独立；DNS/IP 建连回退沿用同一键，不吞掉连续运动指令。
+			var token [16]byte
+			if _, err := rand.Read(token[:]); err != nil {
+				return fmt.Errorf("robot tunnel client: generate idempotency key: %w", err)
+			}
+			idemKey = hex.EncodeToString(token[:])
+		} else if len(idemKey) > 128 || strings.ContainsAny(idemKey, "\r\n\t ") {
+			return errors.New("robot tunnel client: invalid idempotency key")
 		}
-		idemKey = hex.EncodeToString(token[:])
 	}
 
 	var lastErr error

@@ -92,6 +92,7 @@ const (
 	ActionRobotDeviceStatus   = "robot.device.status"
 	ActionRobotKeysStage      = "robot.keys.stage"
 	ActionRobotKeysRevoke     = "robot.keys.revoke"
+	ActionRobotControlAction  = "robot.control.action"
 	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
 	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
 
@@ -209,6 +210,7 @@ func KnownActions() []string {
 		ActionRobotKeysStage,
 		ActionRobotKeysRevoke,
 		ActionRobotTokenIssue,
+		ActionRobotControlAction,
 		ActionFileUpload,
 		ActionFileDownload,
 		ActionFileDelete,

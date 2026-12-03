@@ -178,6 +178,56 @@ func TestTelemetryParsesSamples(t *testing.T) {
 	}
 }
 
+func TestSubscriptionLeaseRequestsCarryOwnerAndTTL(t *testing.T) {
+	var calls []struct {
+		method string
+		path   string
+		body   string
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, struct {
+			method string
+			path   string
+			body   string
+		}{r.Method, r.URL.Path, string(body)})
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "admin-api", server.Client())
+	owner := strings.Repeat("a", 64)
+	if err := client.AcquireSubscriptionLease(context.Background(), "robot-1", "/battery_state", owner, 500, 20*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ReleaseSubscriptionLease(context.Background(), "robot-1", "/battery_state", owner); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0].path != "/internal/v1/robots/robot-1/subscriptions:acquire" || calls[1].path != "/internal/v1/robots/robot-1/subscriptions:release" {
+		t.Fatalf("lease calls=%+v", calls)
+	}
+	if !strings.Contains(calls[0].body, `"owner_id":"`+owner+`"`) || !strings.Contains(calls[0].body, `"ttl_seconds":20`) {
+		t.Fatalf("acquire body=%s", calls[0].body)
+	}
+}
+
+func TestCallServiceUsesCallerIdempotencyKey(t *testing.T) {
+	const key = "0123456789abcdef"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Idempotency-Key"); got != key {
+			t.Errorf("idempotency key=%q want %q", got, key)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, "admin-api", server.Client())
+	if err := client.CallServiceWithIdempotencyKey(context.Background(), "robot-1", "/stop", nil, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // 业务码到哨兵的映射必须一一对应，调用方靠 errors.Is 分流。
 func TestAPIErrorMapping(t *testing.T) {
 	cases := []struct {

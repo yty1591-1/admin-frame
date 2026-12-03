@@ -163,6 +163,74 @@ paths:
           $ref: '#/components/responses/Unavailable'
         "500":
           $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/subscriptions:acquire:
+    post:
+      tags: [telemetry]
+      summary: 获取或续订只读话题订阅租约
+      description: 按 owner 共享同一设备订阅；租约到期后隧道自动退订，除非另有 owner 持有。
+      operationId: acquireRobotTopicSubscriptionLease
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionLeaseRequest'
+      responses:
+        "200":
+          description: 租约已获取或续订
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionLeaseResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+  /internal/v1/robots/{robot_id}/subscriptions:release:
+    post:
+      tags: [telemetry]
+      summary: 释放只读话题订阅租约
+      description: 幂等释放 owner；仅最后一个 owner 释放时才对设备退订。
+      operationId: releaseRobotTopicSubscriptionLease
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner_id, topic]
+              properties:
+                owner_id: {type: string, minLength: 16, maxLength: 128}
+                topic: {type: string, minLength: 1}
+      responses:
+        "200":
+          description: 租约已释放或不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionLeaseResponse'
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "503":
+          $ref: '#/components/responses/Unavailable'
   /internal/v1/robots/{robot_id}/publish:
     post:
       tags: [business]
@@ -359,6 +427,32 @@ components:
           type: string
         subscribed:
           type: boolean
+    SubscriptionLeaseRequest:
+      type: object
+      required: [owner_id, topic, ttl_seconds]
+      properties:
+        owner_id:
+          type: string
+          minLength: 16
+          maxLength: 128
+          description: 调用方生成的不透明会话 owner 摘要，不得包含用户主体明文
+        topic:
+          type: string
+          description: 设备能力清单中声明的只读话题
+        throttle_ms:
+          type: integer
+          minimum: 0
+        ttl_seconds:
+          type: integer
+          minimum: 5
+          maximum: 30
+    SubscriptionLeaseResponse:
+      type: object
+      required: [robot_id, topic, active]
+      properties:
+        robot_id: {type: string}
+        topic: {type: string}
+        active: {type: boolean}
     PublishRequest:
       type: object
       required: [topic, msg]
@@ -441,7 +535,7 @@ components:
         expires_at: {type: string, format: date-time}
     SessionResponse:
       type: object
-      required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, routable, updated_at]
+      required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, read_topics, routable, updated_at]
       properties:
         pod: {type: string, description: 处理本次请求的本副本名}
         routable: {type: boolean, description: 注册表指向当前本地连接且未过期}
@@ -475,6 +569,10 @@ components:
           items:
             type: string
           description: 已下发的能力位；空数组等价零权限
+        read_topics:
+          type: array
+          items: {type: string}
+          description: 能力清单声明为 dir=read 的话题名，仍须与应用安全白名单求交
         updated_at:
           type: string
           format: date-time

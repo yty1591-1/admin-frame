@@ -74,6 +74,7 @@
     "menu": {
       "device": "设备管理",
       "deviceDetail": "设备详情",
+      "control": "机器人监控",
       "versions": "版本台账"
     },
     "status": {
@@ -138,6 +139,52 @@
       "tabKeys": "验签公钥",
       "tabLedger": "版本台账"
     },
+    "control": {
+      "title": "机器人监控",
+      "refresh": "刷新状态",
+      "availability": "隧道状态",
+      "availabilityState": {
+        "disabled": "设备已停用",
+        "offline": "设备离线",
+        "keysNotReady": "密钥尚未就绪",
+        "routeUnavailable": "隧道路由不可用",
+        "ready": "隧道已就绪"
+      },
+      "session": "会话信息",
+      "deviceStatus": "设备登记状态",
+      "tenant": "所属租户",
+      "profile": "设备型号",
+      "firmware": "固件版本",
+      "rosProfile": "ROS 型号",
+      "rosDistro": "ROS 发行版",
+      "keysetVersion": "密钥版本",
+      "capabilityRevision": "能力清单版本",
+      "updatedAt": "会话更新时间",
+      "grantedScopes": "已授予能力",
+      "emptyScopes": "当前会话没有已授予能力",
+      "telemetry": "实时遥测",
+      "topicsPlaceholder": "选择设备上报的只读话题",
+      "telemetryEmpty": "所选话题暂时没有新样本",
+      "telemetryFailed": "遥测读取失败，状态可能已过期。",
+      "actions": {
+        "title": "受控操作",
+        "motionStop": "停止运动",
+        "navigationPause": "暂停导航",
+        "navigationCancel": "取消导航",
+        "success": "设备已确认执行",
+        "confirm": "确认执行",
+        "confirmHint": "此操作将发送到机器人。请确认设备和现场状态，并填写操作原因。",
+        "reasonLabel": "操作原因（必填）",
+        "reasonPlaceholder": "操作原因",
+        "reasonRequired": "请填写至少 3 个字符的原因",
+        "outcomeUnknown": "操作“{action}”尚未收到设备确认，结果未知。",
+        "verifyFirst": "请先核实机器人状态，再决定是否继续操作。",
+        "verified": "我已核实，可以继续"
+      },
+      "firmwareUnknown": "未知",
+      "notReported": "未上报",
+      "loadFailed": "无法获取机器人会话状态，请检查权限或隧道服务状态。"
+    },
     "keys": {
       "stage": "预置公钥",
       "revoke": "全量吊销",
@@ -162,7 +209,7 @@
         "version": "版本号",
         "versionHint": "递增编号，如 v2、v3；不能与已有版本重复",
         "jwks": "JWKS（仅公钥）",
-        "jwksHint": "粘贴 RFC 7517 公钥集文本，形如 {\"keys\":[{\"kid\":\"k1\",\"kty\":\"EC\",...}]}"
+        "jwksHint": "粘贴 RFC 7517 公钥集文本，例如包含 keys 数组及 kid、kty 等公钥字段的 JSON。"
       },
       "jwksIssue": {
         "empty": "请粘贴 JWKS 文本",

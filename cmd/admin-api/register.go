@@ -169,6 +169,18 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 	if err != nil {
 		return err
 	}
+	client := robotTunnelClient(deps)
+	var tunnelDispatcher robotgatewayadmin.TunnelKeyDispatcher
+	var tunnelMonitor robotgatewayadmin.TunnelSessionReader
+	var tunnelTelemetry robotgatewayadmin.TunnelTelemetryReader
+	var tunnelActions robotgatewayadmin.TunnelActionDispatcher
+	if client != nil {
+		tunnelDispatcher = client
+		monitor := robotTunnelMonitor{client: client}
+		tunnelMonitor = monitor
+		tunnelTelemetry = monitor
+		tunnelActions = monitor
+	}
 	handler, err := robotgatewayadmin.NewHandler(robotgatewayadmin.HandlerOptions{
 		Devices: gatewayRT.DeviceAdmin,
 		Keys:    gatewayRT.KeyAdmin,
@@ -177,7 +189,10 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 		Service: deps.Config.Service,
 		// 隧道内部接口按需启用（ADR-0021）：未配置 ROBOT_TUNNEL_INTERNAL_URL 时
 		// 吊销只落库，响应标记 tunnel_dispatch=unconfigured。
-		Tunnel: robotTunnelDispatcher(deps),
+		Tunnel:    tunnelDispatcher,
+		Monitor:   tunnelMonitor,
+		Telemetry: tunnelTelemetry,
+		Actions:   tunnelActions,
 		// 版本台账只读（GA-10）：数据由隧道进程在设备登录时写穿。
 		Versions: gatewayRT.DeviceVersions,
 	})
@@ -188,11 +203,11 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 	return nil
 }
 
-// robotTunnelDispatcher 构造隧道下发客户端；未配置地址时返回 nil（接口判空安全）。
-func robotTunnelDispatcher(deps *platform.Deps) robotgatewayadmin.TunnelKeyDispatcher {
+// robotTunnelClient 构造隧道内部 API 客户端；未配置地址时返回 nil。
+func robotTunnelClient(deps *platform.Deps) *robottunnelclient.Client {
 	client := robottunnelclient.NewFromEnv(deps.Config.Service)
 	if !client.Enabled() {
-		deps.Logger.Warn("robot tunnel internal endpoint is not configured; key revocation will not be dispatched",
+		deps.Logger.Warn("robot tunnel internal endpoint is not configured; robot monitoring and tunnel dispatch are unavailable",
 			"env_var", robottunnelclient.URLEnv)
 		return nil
 	}

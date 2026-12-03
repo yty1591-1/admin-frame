@@ -187,6 +187,9 @@ const (
 	PermRobotKeysRead PermissionCode = "robot:keys:read"
 	// PermRobotKeysWrite 预置 / 轮换 / 全量吊销机器人验签公钥集合（A 端专属）。
 	PermRobotKeysWrite PermissionCode = "robot:keys:write"
+	// PermRobotControlRead 查看机器人隧道状态与已授予能力（A 端专属）。
+	PermRobotControlRead    PermissionCode = "robot:control:read"
+	PermRobotControlOperate PermissionCode = "robot:control:operate"
 
 	// ---- 文件中心（ADR-0020）----
 	//

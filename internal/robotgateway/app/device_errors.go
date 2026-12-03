@@ -11,6 +11,8 @@ var (
 	// 超时不等于未执行：帧可能已被设备处理，调用方不得据此自动重发，
 	// 只能按会话状态或业务反馈确认（ADR-0021 决策 4）。
 	ErrDeviceTimeout = errors.New("robotgateway: device response timeout")
+	// ErrActionOutcomeUnknown 表示控制帧可能已执行，但平台没有收到确认。
+	ErrActionOutcomeUnknown = errors.New("robotgateway: control action outcome unknown")
 	// ErrScopeDenied 表示平台侧前置判定：授权不含所需能力位。
 	ErrScopeDenied = errors.New("robotgateway: scope denied")
 	// ErrResourceNotFound 表示资源不在设备清单或平台资源映射内。

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,7 @@ type fakeTunnel struct {
 	sessions    map[string]app.SessionState
 	telemetry   map[string][]app.TelemetrySample
 	routing     map[string]app.Routing
+	activeSubs  map[string]bool
 	podName     string
 	routeErr    error
 	revokeErr   error
@@ -37,9 +39,10 @@ type fakeTunnel struct {
 
 func newFakeTunnel() *fakeTunnel {
 	return &fakeTunnel{
-		sessions:  map[string]app.SessionState{},
-		telemetry: map[string][]app.TelemetrySample{},
-		routing:   map[string]app.Routing{},
+		sessions:   map[string]app.SessionState{},
+		telemetry:  map[string][]app.TelemetrySample{},
+		routing:    map[string]app.Routing{},
+		activeSubs: map[string]bool{},
 	}
 }
 
@@ -50,6 +53,7 @@ func (f *fakeTunnel) Subscribe(_ context.Context, robotID, topic string, _ int) 
 		return f.frameErr
 	}
 	f.subscribed = append(f.subscribed, robotID+"|"+topic)
+	f.activeSubs[robotID+"|"+topic] = true
 	return nil
 }
 
@@ -60,7 +64,21 @@ func (f *fakeTunnel) Unsubscribe(_ context.Context, robotID, topic string) error
 		return f.frameErr
 	}
 	f.unsubbed = append(f.unsubbed, robotID+"|"+topic)
+	delete(f.activeSubs, robotID+"|"+topic)
 	return nil
+}
+
+func (f *fakeTunnel) Subscriptions(robotID string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var topics []string
+	for key, active := range f.activeSubs {
+		if !active || !strings.HasPrefix(key, robotID+"|") {
+			continue
+		}
+		topics = append(topics, strings.TrimPrefix(key, robotID+"|"))
+	}
+	return topics
 }
 
 func (f *fakeTunnel) Publish(_ context.Context, robotID, topic string, _ json.RawMessage) error {
@@ -430,10 +448,67 @@ func TestSubscribeRequiresTopic(t *testing.T) {
 	}
 }
 
+func TestSubscriptionLeaseEndpoints(t *testing.T) {
+	tunnel := newFakeTunnel()
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	owner := strings.Repeat("a", 64)
+	body := `{"owner_id":"` + owner + `","topic":"/battery_state","throttle_ms":500,"ttl_seconds":20}`
+	acquired, env := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions:acquire", body)
+	if acquired.Code != http.StatusOK || env.Code != 0 || len(tunnel.subscribed) != 1 {
+		t.Fatalf("acquire status=%d env=%+v subs=%v", acquired.Code, env, tunnel.subscribed)
+	}
+	released, env := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions:release",
+		`{"owner_id":"`+owner+`","topic":"/battery_state"}`)
+	if released.Code != http.StatusOK || env.Code != 0 || len(tunnel.unsubbed) != 1 {
+		t.Fatalf("release status=%d env=%+v unsubs=%v", released.Code, env, tunnel.unsubbed)
+	}
+}
+
+func TestLegacyUnsubscribeKeepsAdminLeaseAlive(t *testing.T) {
+	tunnel := newFakeTunnel()
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	const topic = "/battery_state"
+	owner := strings.Repeat("a", 64)
+	legacySub, _ := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions", `{"topic":"`+topic+`"}`)
+	if legacySub.Code != http.StatusOK {
+		t.Fatalf("legacy subscribe status=%d", legacySub.Code)
+	}
+	lease, _ := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions:acquire",
+		`{"owner_id":"`+owner+`","topic":"`+topic+`","ttl_seconds":20}`)
+	if lease.Code != http.StatusOK {
+		t.Fatalf("lease acquire status=%d", lease.Code)
+	}
+	legacyUnsub, _ := do(t, router, http.MethodDelete, "/internal/v1/robots/robot-1/subscriptions?topic="+url.QueryEscape(topic), "admin-api", "")
+	if legacyUnsub.Code != http.StatusOK || len(tunnel.unsubbed) != 0 {
+		t.Fatalf("legacy unsubscribe removed shared device subscription: status=%d unsubs=%v", legacyUnsub.Code, tunnel.unsubbed)
+	}
+	leaseRelease, _ := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions:release",
+		`{"owner_id":"`+owner+`","topic":"`+topic+`"}`)
+	if leaseRelease.Code != http.StatusOK || len(tunnel.unsubbed) != 1 {
+		t.Fatalf("last lease release failed: status=%d unsubs=%v", leaseRelease.Code, tunnel.unsubbed)
+	}
+}
+
+func TestSubscriptionLeaseRejectsInvalidOwnerAndTTL(t *testing.T) {
+	router := newTestRouter(t, newFakeTunnel(), "prod", "admin-api:*")
+	for _, body := range []string{
+		`{"owner_id":"short","topic":"/battery_state","ttl_seconds":20}`,
+		`{"owner_id":"` + strings.Repeat("a", 64) + `","topic":"/battery_state","ttl_seconds":90}`,
+	} {
+		rec, env := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions:acquire", body)
+		if rec.Code != http.StatusBadRequest || env.Code != apperr.CodeBadRequest {
+			t.Fatalf("invalid lease should be rejected, got status=%d code=%d", rec.Code, env.Code)
+		}
+	}
+}
+
 // 话题名含 "/"，退订走查询参数而不是路径参数。
 func TestUnsubscribeViaQuery(t *testing.T) {
 	tunnel := newFakeTunnel()
 	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	if rec, _ := doJSON(t, router, http.MethodPost, "/internal/v1/robots/robot-1/subscriptions", `{"topic":"/battery_state"}`); rec.Code != http.StatusOK {
+		t.Fatalf("subscribe status=%d: %s", rec.Code, rec.Body.String())
+	}
 	rec, _ := do(t, router, http.MethodDelete, "/internal/v1/robots/robot-1/subscriptions?topic=/battery_state", "admin-api", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("期望 200，实际 %d: %s", rec.Code, rec.Body.String())

@@ -158,6 +158,8 @@ services:
       <<: *local-env
       CONFIG_SERVICE_IDENTITY: admin-api
       ADMIN_FRAME_ID_NODE_ID: "2"
+      # 只有启用 --profile tunnel 时才配置；内部控制接口仍仅在容器网络中可达。
+      ROBOT_TUNNEL_INTERNAL_URL: ${ROBOT_TUNNEL_INTERNAL_URL:-}
     ports:
       - "${ADMIN_API_PORT:-8081}:8081"
     healthcheck:

@@ -55,7 +55,10 @@ type Handler struct {
 	// tunnel 是可选能力：配置了隧道内部接口时才下发吊销，未配置时只做库侧吊销。
 	tunnel TunnelKeyDispatcher
 	// versions 是可选能力：装配了台账仓储时暴露版本只读接口。
-	versions DeviceLedgerService
+	versions  DeviceLedgerService
+	monitor   TunnelSessionReader
+	telemetry TunnelTelemetryReader
+	actions   TunnelActionDispatcher
 }
 
 // DeviceLedgerService 是 A 端设备版本台账只读用例。
@@ -82,6 +85,47 @@ type TunnelKeyDispatcher interface {
 	ProvisionKeys(ctx context.Context, robotID string) error
 }
 
+// TunnelSessionReader 读取设备所在隧道副本的会话快照。
+type TunnelSessionReader interface {
+	Session(ctx context.Context, robotID string) (TunnelSessionSnapshot, error)
+}
+
+// TunnelTelemetryReader owns bounded read-topic subscriptions for an admin session.
+type TunnelTelemetryReader interface {
+	Telemetry(ctx context.Context, robotID, ownerID string, topics []string) ([]TelemetrySnapshot, error)
+	ReleaseTelemetry(ctx context.Context, robotID, ownerID string, topics []string) error
+}
+
+// TunnelActionDispatcher forwards only catalogued, fixed-service robot actions.
+type TunnelActionDispatcher interface {
+	CallService(ctx context.Context, robotID, service string, args []byte, idempotencyKey string) error
+}
+
+// TelemetrySnapshot is the latest tunnel sample for a whitelisted read topic.
+type TelemetrySnapshot struct {
+	Topic         string
+	Message       []byte
+	ReceivedAgeMs int64
+	ReceivedAt    time.Time
+}
+
+// TunnelSessionSnapshot 是 admin 控制台展示所需的隧道状态摘要。
+type TunnelSessionSnapshot struct {
+	Connected          bool
+	KeysReady          bool
+	KeySetVersion      string
+	FirmwareVersion    string
+	FirmwareKnown      bool
+	ROSProfile         string
+	ProfileKnown       bool
+	ROSDistro          string
+	CapabilityRevision string
+	GrantedScopes      []string
+	ReadTopics         []string
+	Routable           bool
+	UpdatedAt          time.Time
+}
+
 // HandlerOptions 构造参数。
 type HandlerOptions struct {
 	Devices DeviceService
@@ -94,6 +138,12 @@ type HandlerOptions struct {
 	Tunnel TunnelKeyDispatcher
 	// Versions 为空表示未装配台账仓储：版本只读路由不注册。
 	Versions DeviceLedgerService
+	// Monitor 为空表示 robot-tunnel 内部接口未配置：状态查询返回依赖不可用。
+	Monitor TunnelSessionReader
+	// Telemetry 为空表示遥测接口未配置。
+	Telemetry TunnelTelemetryReader
+	// Actions 为空表示命令式控制未配置。
+	Actions TunnelActionDispatcher
 }
 
 // NewHandler 构造 Handler。
@@ -106,6 +156,7 @@ func NewHandler(o HandlerOptions) (*Handler, error) {
 	}
 	return &Handler{
 		devices: o.Devices, keys: o.Keys, audit: o.Audit, ids: o.IDs,
-		service: o.Service, now: o.Now, tunnel: o.Tunnel, versions: o.Versions,
+		service: o.Service, now: o.Now, tunnel: o.Tunnel, versions: o.Versions, monitor: o.Monitor,
+		telemetry: o.Telemetry, actions: o.Actions,
 	}, nil
 }

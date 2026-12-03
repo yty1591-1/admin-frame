@@ -157,6 +157,7 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionRobotKeysStage:           true,
 		audit.ActionRobotKeysRevoke:          true,
 		audit.ActionRobotTokenIssue:          true,
+		audit.ActionRobotControlAction:       true,
 		audit.ActionFileUpload:               true,
 		audit.ActionFileDownload:             true,
 		audit.ActionFileDelete:               true,

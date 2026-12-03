@@ -50,6 +50,8 @@ type Tunnel interface {
 	Subscribe(ctx context.Context, robotID, topic string, throttleMs int) error
 	// Unsubscribe 退订并等待设备确认。
 	Unsubscribe(ctx context.Context, robotID, topic string) error
+	// Subscriptions 返回当前设备会话实际生效的只读话题订阅。
+	Subscriptions(robotID string) []string
 	// Publish 向设备写话题发布消息。
 	Publish(ctx context.Context, robotID, topic string, msg json.RawMessage) error
 	// CallService 调用设备白名单服务。
@@ -114,6 +116,7 @@ func NewRouter(opts Options) (http.Handler, error) {
 		idem:    newIdempotencyCache(ttl, maxIdempotencyEntries),
 		metrics: opts.Metrics,
 	}
+	router.subscriptionLeases = newSubscriptionLeaseRegistry(opts.Tunnel, logger)
 	if !list.configured && !router.local {
 		// 不在构造期报错：配置缺失不应让隧道进程起不来（设备入口仍要工作），
 		// 但内部接口必须全拒，且启动日志要说清原因。
@@ -127,9 +130,11 @@ func NewRouter(opts Options) (http.Handler, error) {
 	mux.Handle("GET /internal/v1/robots/{robot_id}/session", router.guard(http.HandlerFunc(router.handleSession)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/route", router.guard(http.HandlerFunc(router.handleRoute)))
 	// 话题名与服务名都以 "/" 开头，不能做路径参数（会被当成多段路径），
-	// 因此订阅/发布用请求体、退订用查询参数，服务调用用 services:call + 请求体。
+	// 因此订阅租约/发布/服务调用使用请求体，legacy 退订使用查询参数。
 	mux.Handle("POST /internal/v1/robots/{robot_id}/subscriptions", router.guard(http.HandlerFunc(router.handleSubscribe)))
 	mux.Handle("DELETE /internal/v1/robots/{robot_id}/subscriptions", router.guard(http.HandlerFunc(router.handleUnsubscribe)))
+	mux.Handle("POST /internal/v1/robots/{robot_id}/subscriptions:acquire", router.guard(http.HandlerFunc(router.handleAcquireSubscription)))
+	mux.Handle("POST /internal/v1/robots/{robot_id}/subscriptions:release", router.guard(http.HandlerFunc(router.handleReleaseSubscription)))
 	mux.Handle("POST /internal/v1/robots/{robot_id}/publish", router.guard(http.HandlerFunc(router.handlePublish)))
 	mux.Handle("POST /internal/v1/robots/{robot_id}/services:call", router.guard(http.HandlerFunc(router.handleCallService)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/telemetry", router.guard(http.HandlerFunc(router.handleTelemetry)))
@@ -137,13 +142,14 @@ func NewRouter(opts Options) (http.Handler, error) {
 }
 
 type router struct {
-	tunnel  Tunnel
-	allow   allowlist
-	local   bool
-	logger  *slog.Logger
-	now     func() time.Time
-	idem    *idempotencyCache
-	metrics AffinityMetrics
+	tunnel             Tunnel
+	allow              allowlist
+	local              bool
+	logger             *slog.Logger
+	now                func() time.Time
+	idem               *idempotencyCache
+	metrics            AffinityMetrics
+	subscriptionLeases *subscriptionLeaseRegistry
 }
 
 // guard 校验服务身份后放行。

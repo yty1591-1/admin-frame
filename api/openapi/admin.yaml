@@ -434,6 +434,12 @@ paths:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
   /admin/v1/robots/devices/{robot_id}/version:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-version'
+  /admin/v1/robots/{robot_id}/control/session:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-session'
+  /admin/v1/robots/{robot_id}/control/telemetry:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-telemetry'
+  /admin/v1/robots/{robot_id}/control/actions:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-actions'
   /admin/v1/robots/versions:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions'
   /admin/v1/robots/versions/summary:
@@ -464,4 +470,3 @@ components:
       type: http
       scheme: bearer
       description: "SCIM 目录同步令牌（Bearer scim_<32B base64url>）。只能访问 /admin/scim/v2/*，不能调用任何 /{端}/v1/* 业务端点；A 端账号 JWT 也不能调用 SCIM（docs/design/identity/identity-authn.md 21.1.2）。"
-

@@ -98,7 +98,7 @@ local-certs:
 	bash deploy/compose/scripts/gen-dev-tunnel-certs.sh
 
 local-tunnel: local-certs
-	$(COMPOSE_LOCAL) --profile tunnel up -d --build --wait robot-tunnel
+	ROBOT_TUNNEL_INTERNAL_URL=http://robot-tunnel:8091 $(COMPOSE_LOCAL) --profile tunnel up -d --build --wait robot-tunnel admin-api
 
 # 重跑安装向导（config-api 需已就绪；ready 时为空操作）
 local-install: local-env

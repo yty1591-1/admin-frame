@@ -276,6 +276,14 @@ onMounted(async () => {
           <span class="text-base font-medium">
             {{ robotId || $t('page.robot.detail.missingId') }}
           </span>
+          <Button
+            v-if="robotId"
+            v-access:code="'robot:control:read'"
+            size="small"
+            @click="router.push(`/robot/control/${encodeURIComponent(robotId)}`)"
+          >
+            {{ $t('page.robot.menu.control') }}
+          </Button>
           <Tag v-if="device" :color="statusMeta(device.status).color">
             {{ statusMeta(device.status).label }}
           </Tag>
