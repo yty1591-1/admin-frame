@@ -1,10 +1,12 @@
 # 机器人机载网关（Rust + ros2_rust）：架构设计与开发建议
 
+> **状态说明**：此文保留作为实现历史和组件设计参考。权限与接口范围已由[Gateway 开发契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/architecture/gateway-development-contract.md)取代；与新契约冲突的旧 rosbridge 子集、Server capability-ack 限权及摘要遥测要求不再作为开发依据。
+
 | 项 | 值 |
 |---|---|
 | 文档版本 | v2.2（v2.1 收窄；LAN 入口改为明文 `ws`，取消 relay 过渡） |
-| 状态 | v2.2 设计基线。当前实现见[网关能力与调用流程](../guides/capabilities-and-flows.md)，阶段验证见[P0 验证记录](../milestones/p0-foundation.md)和 [P1 探针计划](../milestones/p1-spike.md) |
-| 依据 | [远程控制与 OTA 平台设计](robot-control-platform-design.md) v1.5（下称“平台文档”）、[ros_web 环境的 ROS 2 原生接口](../reference/ros-web/ros2-direct-integration-api.md) |
+| 状态 | 历史设计参考；当前目标以 Gateway 开发契约为准。现实现状见[网关能力与调用流程](../guides/capabilities-and-flows.md)，阶段验证见[P0 验证记录](../milestones/p0-foundation.md)和 [P1 探针计划](../milestones/p1-spike.md) |
+| 依据 | [远程控制与 OTA 平台设计](robot-control-platform-design.md) v1.5（下称“平台文档”）、[ros_web ROS 2 接口契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/reference/ros-web/ros2-interface-contract.md) |
 | 目标读者 | 平台后端、机载软件、安全、运维 |
 
 > **本版是重写，不是修订。** 上一版把网关设计成“自有 REST/SSE 门面”；参考平台文档后重新定位：本项目的对外契约必须是平台已定的 **rosbridge v2.1.0 受限子集**（客户端、服务器、验收矩阵 G1–G10 全部按此写死），内部则用 `rclrs` **直连 ROS2，取消 9090 上的 `rosbridge_server` 进程**。旧版的 REST 路由、SSE 推送、自有租约语义全部作废，其中仍然有效的部分（双运行时桥、运动仲裁、零速兜底、QoS 自检）以新形式保留。

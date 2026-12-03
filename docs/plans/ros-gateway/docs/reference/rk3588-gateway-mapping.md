@@ -3,7 +3,7 @@
 > **状态**：维护中。适用于网关开发、真机联调和回归验证。
 > **配置**：`ros_profile=rk3588`（见 [Humble 示例配置](../../config/p1-rclrs-humble.json)）。
 >
-> 对照资料见 [RK3588 ROS 2 能力采集记录](robot-rk3588-ros2-capabilities.md)。
+> ros_web 上游 ROS2 接口以[唯一接口契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/reference/ros-web/ros2-interface-contract.md)为准；本页只记录网关适配与对外策略。
 
 ## 原则
 

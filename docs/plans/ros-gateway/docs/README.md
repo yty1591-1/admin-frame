@@ -11,6 +11,7 @@
 
 ## 架构设计 · `architecture/`
 
+- [Gateway 开发契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/architecture/gateway-development-contract.md)：服务端隧道全量、B 端凭证 scope 子集的目标模型及实现验收差距。
 - [远程控制与 OTA 平台设计](architecture/robot-control-platform-design.md)：上游平台整体方案，含射频容灾、凭证、策略网关、仲裁、急停、OTA 与视频。
 - [机载网关架构](architecture/ros2-rust-gateway-architecture.md)：设备侧组件边界、运行时设计与关键决策。
 
@@ -20,9 +21,8 @@
 
 ## 参考资料 · `reference/`
 
-- [RK3588 网关映射](reference/rk3588-gateway-mapping.md)：`rk3588` profile 的转发范围、冲突策略与回归项。
-- [RK3588 ROS 2 能力采集记录](reference/robot-rk3588-ros2-capabilities.md)：特定时间与环境下的 ROS 图实测。
-- [ros_web 环境的 ROS 直连接口](reference/ros-web/ros-direct-integration-api.md)与 [ROS 2 原生接口](reference/ros-web/ros2-direct-integration-api.md)：适用于对应版本的外部系统；经本网关接入时使用[后端接入要求](integration/backend-integration-requirements.md)。
+- [RK3588 网关映射](reference/rk3588-gateway-mapping.md)：历史迁移快照；当前目标见 Gateway 开发契约。
+- [ros_web ROS 2 接口契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/reference/ros-web/ros2-interface-contract.md)：ros_web ROS2 topic、service、发布和订阅的唯一事实源；本仓库其他文档不得复制该接口清单。
 
 ## 部署与运维 · `operations/`
 

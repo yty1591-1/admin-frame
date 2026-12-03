@@ -227,7 +227,7 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 - [网关能力与调用流程](../guides/capabilities-and-flows.md)
 - [隧道通道协议 · 平台端接入](tunnel-protocol.md)
 - [RK3588 网关映射](../reference/rk3588-gateway-mapping.md)
-- [机器人 RK3588 ROS 2 能力采集记录](../reference/robot-rk3588-ros2-capabilities.md)
+- [ros_web ROS 2 接口契约](https://gitea.xiaosu.org.cn/xiaosu-robot/ros_gateway/src/branch/main/docs/reference/ros-web/ros2-interface-contract.md)
 - [网关总体架构](../architecture/ros2-rust-gateway-architecture.md)
 - [能力清单与授权](capability-manifest.md)
 - [平台 Registry OpenAPI 草案](openapi/platform-registry-openapi.yaml)
