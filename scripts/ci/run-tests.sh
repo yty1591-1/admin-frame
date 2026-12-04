@@ -19,22 +19,60 @@ if [[ "$(go env CGO_ENABLED)" == "1" ]] && { command -v gcc >/dev/null 2>&1 || c
   race_ok=1
 fi
 
-# -p 1：集成包共用同一套 MySQL（CI 的 service 容器 / 本地 compose），且每个包启动时
-# 都会 reset 清表（见 tests/integration/iam 的 testDB）。并行执行包会互相清表、
-# 争抢固定 bootstrap 账号，产生与被测代码无关的假红（2026-11-07 在多核机器上稳定复现：
-# iam TestSQLUnitOfWorkRollsBackRoleWhenOutboxFails、tenant TestMemberRoleBindingSyncOnMySQL）。
-# run-integration-tests.sh 早已串行，这里对齐；CI runner 核数少不易撞，但不该靠运气。
-if [[ "${race_ok}" -eq 1 ]]; then
-  echo "==> go test -race -p 1 -count=1 -coverprofile=coverage.out ./..."
-  go test -race -p 1 -count=1 -coverprofile=coverage.out ./...
-else
-  if [[ "$(go env GOOS)" == "windows" ]]; then
-    echo "WARN: CGO toolchain missing; running without -race (GitHub/Gitee Linux CI still uses -race)" >&2
-    go test -p 1 -count=1 -coverprofile=coverage.out ./...
-  else
-    echo "error: -race required but CGO toolchain unavailable (TEST-04)" >&2
-    exit 1
+# 集成包共用同一套 MySQL（CI service / 本地 compose），包级并行会互相 reset 清表、
+# 争抢固定 bootstrap 账号（2026-11-07 假红）。run-integration-tests.sh 早已 -p 1。
+#
+# Windows + -race：包级默认并发会稳定触发 exit 0xc0000139（入口/DLL 加载失败），
+# 与被测代码无关；因此 Windows 上整树保持 -p 1，Linux/macOS 仅对非集成包放开并发。
+UNIT_PATTERNS=(./cmd/... ./internal/... ./pkg/... ./scripts/... ./tests/contract/... ./tests/e2e/...)
+INT_PATTERN=./tests/integration/...
+
+merge_coverprofiles() {
+  local out="$1"
+  shift
+  local first=1 f
+  : >"${out}.tmp"
+  for f in "$@"; do
+    [[ -s "${f}" ]] || continue
+    if [[ "${first}" -eq 1 ]]; then
+      cat "${f}" >"${out}.tmp"
+      first=0
+    else
+      tail -n +2 "${f}" >>"${out}.tmp"
+    fi
+  done
+  if [[ ! -s "${out}.tmp" ]]; then
+    rm -f "${out}.tmp"
+    return 0
   fi
+  mv "${out}.tmp" "${out}"
+}
+
+rm -f coverage.unit.out coverage.int.out coverage.out
+
+if [[ "${race_ok}" -ne 1 && "$(go env GOOS)" != "windows" ]]; then
+  echo "error: -race required but CGO toolchain unavailable (TEST-04)" >&2
+  exit 1
+fi
+if [[ "${race_ok}" -ne 1 ]]; then
+  echo "WARN: CGO toolchain missing; running without -race (GitHub/Gitee Linux CI still uses -race)" >&2
+fi
+
+race_flag=()
+if [[ "${race_ok}" -eq 1 ]]; then
+  race_flag=(-race)
+fi
+
+if [[ "$(go env GOOS)" == "windows" ]]; then
+  echo "==> go test ${race_flag[*]:-} -p 1 -count=1 -coverprofile=coverage.out ./... (windows: serial packages)"
+  go test "${race_flag[@]}" -p 1 -count=1 -coverprofile=coverage.out ./...
+else
+  echo "==> go test ${race_flag[*]:-} -count=1 -coverprofile=coverage.unit.out ${UNIT_PATTERNS[*]}"
+  go test "${race_flag[@]}" -count=1 -coverprofile=coverage.unit.out "${UNIT_PATTERNS[@]}"
+  echo "==> go test ${race_flag[*]:-} -p 1 -count=1 -coverprofile=coverage.int.out ${INT_PATTERN}"
+  go test "${race_flag[@]}" -p 1 -count=1 -coverprofile=coverage.int.out "${INT_PATTERN}"
+  merge_coverprofiles coverage.out coverage.unit.out coverage.int.out
+  rm -f coverage.unit.out coverage.int.out
 fi
 
 bash scripts/ci/check-test-gates.sh
