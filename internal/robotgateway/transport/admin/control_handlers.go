@@ -1,14 +1,10 @@
 package admin
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
@@ -17,79 +13,6 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 	"github.com/admin-frame/admin-frame/internal/shared/auth"
 )
-
-const (
-	maxControlTelemetryTopics = 8
-	controlTelemetryLeaseTTL  = 20 * time.Second
-	controlTelemetryThrottle  = 500
-	minControlActionReasonLen = 3
-	maxControlActionReasonLen = 255
-)
-
-const (
-	// ControlActionMotionStop stops robot motion.
-	ControlActionMotionStop = "motion.stop"
-	// ControlActionNavigationPause pauses the active navigation mission.
-	ControlActionNavigationPause = "navigation.pause"
-	// ControlActionNavigationCancel cancels the active navigation mission.
-	ControlActionNavigationCancel = "navigation.cancel"
-)
-
-type controlSessionResponse struct {
-	RobotID            string     `json:"robot_id"`
-	TenantID           string     `json:"tenant_id"`
-	DeviceStatus       string     `json:"device_status"`
-	Profile            string     `json:"profile"`
-	Availability       string     `json:"availability"`
-	Connected          bool       `json:"connected"`
-	KeysReady          bool       `json:"keys_ready"`
-	KeySetVersion      string     `json:"keyset_version,omitempty"`
-	FirmwareVersion    string     `json:"firmware_version,omitempty"`
-	FirmwareKnown      bool       `json:"firmware_known"`
-	ROSProfile         string     `json:"ros_profile,omitempty"`
-	ProfileKnown       bool       `json:"profile_known"`
-	ROSDistro          string     `json:"ros_distro,omitempty"`
-	CapabilityRevision string     `json:"capability_revision,omitempty"`
-	GrantedScopes      []string   `json:"granted_scopes"`
-	ReadTopics         []string   `json:"read_topics"`
-	Routable           bool       `json:"routable"`
-	UpdatedAt          *time.Time `json:"updated_at,omitempty"`
-}
-
-type controlTelemetrySample struct {
-	Topic         string          `json:"topic"`
-	Message       json.RawMessage `json:"msg"`
-	ReceivedAgeMs int64           `json:"received_age_ms"`
-	ReceivedAt    time.Time       `json:"received_at"`
-}
-
-type controlTelemetryResponse struct {
-	RobotID string                   `json:"robot_id"`
-	Samples []controlTelemetrySample `json:"samples"`
-}
-
-type controlActionRequest struct {
-	Action string          `json:"action"`
-	Reason string          `json:"reason"`
-	Params json.RawMessage `json:"params,omitempty"`
-}
-
-type controlActionCatalogItem struct {
-	Action            string `json:"action"`
-	Available         bool   `json:"available"`
-	UnavailableReason string `json:"unavailable_reason,omitempty"`
-	DangerLevel       string `json:"danger_level"`
-	MotionRestricted  bool   `json:"motion_restricted"`
-	Kind              string `json:"kind"`
-	Scope             string `json:"scope"`
-}
-
-type controlActionResponse struct {
-	RobotID    string    `json:"robot_id"`
-	Action     string    `json:"action"`
-	Accepted   bool      `json:"accepted"`
-	ExecutedAt time.Time `json:"executed_at"`
-}
 
 // ControlSession returns the registration and tunnel session state. Offline
 // devices remain a successful query so the UI can distinguish them from missing devices.
@@ -453,132 +376,4 @@ func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, controlActionResponse{
 		RobotID: robotID, Action: action, Accepted: true, ExecutedAt: h.now().UTC(),
 	}, traceID)
-}
-
-func controlActionPayload(spec domain.ControlActionSpec, params json.RawMessage) []byte {
-	if len(params) > 0 && string(params) != "null" {
-		return params
-	}
-	switch spec.Action {
-	case "motion.zero":
-		return []byte(`{"linear":{"x":0,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}`)
-	case "navigation.move_command_stop":
-		return []byte(`{"data":"STOP"}`)
-	default:
-		return []byte(`{}`)
-	}
-}
-
-func controlActionDanger(action string) string {
-	switch {
-	case strings.HasPrefix(action, "safety."), action == "motion.stop", strings.HasPrefix(action, "nav.charge_power_"):
-		return "high"
-	case strings.HasPrefix(action, "motion."), strings.HasPrefix(action, "navigation."), strings.HasPrefix(action, "body."):
-		return "medium"
-	default:
-		return "low"
-	}
-}
-
-func (h *Handler) emitControlAction(r *http.Request, principal auth.Principal, robotID, action, reason string, outcome audit.Outcome, result string) error {
-	eventID, err := h.ids.NextString()
-	if err != nil {
-		return err
-	}
-	return h.audit.Emit(r.Context(), audit.Event{
-		EventID: eventID, Action: audit.ActionRobotControlAction,
-		ActorID: principal.SubjectID, ActorType: "user", Channel: string(principal.Channel),
-		MerchantID: principal.MerchantID, ResourceType: "robot", ResourceID: robotID,
-		Outcome: outcome, OccurredAt: h.now().UTC(), TraceID: apiresp.TraceIDFromContext(r.Context()),
-		Service: h.service, Reason: reason, Attrs: map[string]string{"action": action, "result": result},
-	})
-}
-
-func controlActionError(err error) error {
-	var appErr *apperr.AppError
-	if errors.As(err, &appErr) {
-		return appErr
-	}
-	return apperr.Unavailable("robot control action failed")
-}
-
-func validControlIdempotencyKey(key string) bool {
-	if len(key) < 16 || len(key) > 128 {
-		return false
-	}
-	for _, ch := range key {
-		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') &&
-			(ch < '0' || ch > '9') && ch != '-' && ch != '_' {
-			return false
-		}
-	}
-	return true
-}
-
-func controlTelemetryError(err error) error {
-	var appErr *apperr.AppError
-	if errors.As(err, &appErr) {
-		return appErr
-	}
-	return apperr.Unavailable("robot telemetry request failed")
-}
-
-func parseControlTopics(raw string) ([]string, error) {
-	seen := make(map[string]struct{})
-	var topics []string
-	for _, item := range strings.Split(raw, ",") {
-		topic := strings.TrimSpace(item)
-		if topic == "" {
-			continue
-		}
-		if _, exists := seen[topic]; exists {
-			continue
-		}
-		seen[topic] = struct{}{}
-		topics = append(topics, topic)
-	}
-	if len(topics) == 0 || len(topics) > maxControlTelemetryTopics {
-		return nil, errors.New("topics must contain between 1 and 8 values")
-	}
-	sort.Strings(topics)
-	return topics, nil
-}
-
-func hasScope(scopes []string, target string) bool {
-	for _, scope := range scopes {
-		if scope == target {
-			return true
-		}
-	}
-	return false
-}
-
-func controlSubscriptionOwner(r *http.Request, leaseID string) (string, bool) {
-	principal, ok := auth.FromContext(r.Context())
-	if !ok || strings.TrimSpace(principal.SubjectID) == "" {
-		return "", false
-	}
-	sessionID := principal.SessionID
-	if sessionID == "" {
-		sessionID = principal.TokenID
-	}
-	if sessionID == "" {
-		sessionID = principal.SubjectID
-	}
-	material := string(principal.Channel) + "\x00" + principal.SubjectID + "\x00" + sessionID + "\x00" + leaseID
-	sum := sha256.Sum256([]byte(material))
-	return hex.EncodeToString(sum[:]), true
-}
-
-func validLeaseID(value string) bool {
-	if len(value) < 32 || len(value) > 64 {
-		return false
-	}
-	for _, ch := range value {
-		if (ch < 'a' || ch > 'z') && (ch < 'A' || ch > 'Z') &&
-			(ch < '0' || ch > '9') && ch != '-' {
-			return false
-		}
-	}
-	return true
 }
