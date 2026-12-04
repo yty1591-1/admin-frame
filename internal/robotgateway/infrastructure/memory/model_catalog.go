@@ -11,7 +11,7 @@ import (
 
 // ModelCatalog 是型号目录的内存实现（当前承载内置型号；后续可换持久化）。
 type ModelCatalog struct {
-	mu    sync.RWMutex
+	mu     sync.RWMutex
 	byCode map[string]domain.DeviceModel
 }
 

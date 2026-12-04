@@ -19,23 +19,23 @@ import (
 
 // fakeTunnel 记录动作调用并可按需注入错误。
 type fakeTunnel struct {
-	mu           sync.Mutex
-	revoked      []string
-	provisioned  []string
-	disconnected []string
-	subscribed   []string
-	unsubbed     []string
-	published    []string
-	called       []string
-	sessions     map[string]app.SessionState
-	telemetry    map[string][]app.TelemetrySample
-	routing      map[string]app.Routing
-	activeSubs   map[string]bool
-	podName      string
-	routeErr     error
-	revokeErr    error
-	recoverErr   error
-	frameErr     error
+	mu            sync.Mutex
+	revoked       []string
+	provisioned   []string
+	disconnected  []string
+	subscribed    []string
+	unsubbed      []string
+	published     []string
+	called        []string
+	sessions      map[string]app.SessionState
+	telemetry     map[string][]app.TelemetrySample
+	routing       map[string]app.Routing
+	activeSubs    map[string]bool
+	podName       string
+	routeErr      error
+	revokeErr     error
+	recoverErr    error
+	frameErr      error
 	disconnectErr error
 }
 

@@ -91,9 +91,9 @@ const (
 	ActionRobotDeviceRegister    = "robot.device.register"
 	ActionRobotDeviceStatus      = "robot.device.status"
 	ActionRobotDeviceInstallLink = "robot.device.install_link"
-	ActionRobotKeysStage      = "robot.keys.stage"
-	ActionRobotKeysRevoke     = "robot.keys.revoke"
-	ActionRobotControlAction  = "robot.control.action"
+	ActionRobotKeysStage         = "robot.keys.stage"
+	ActionRobotKeysRevoke        = "robot.keys.revoke"
+	ActionRobotControlAction     = "robot.control.action"
 	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
 	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
 	// ActionRobotTokenRevoke 按 jti 吊销机器人 scoped token；只记 jti 摘要。

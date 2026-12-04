@@ -11,9 +11,9 @@ import (
 
 // InstallLinkRepository 是安装链接的内存实现。
 type InstallLinkRepository struct {
-	mu      sync.RWMutex
-	byHash  map[string]domain.InstallLink
-	byID    map[int64]string
+	mu     sync.RWMutex
+	byHash map[string]domain.InstallLink
+	byID   map[int64]string
 }
 
 // NewInstallLinkRepository 构造内存安装链接仓储。

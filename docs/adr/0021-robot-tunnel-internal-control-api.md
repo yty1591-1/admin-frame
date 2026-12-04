@@ -3,7 +3,7 @@
 - 状态：Accepted（2026-12-01）
 - 日期：2026-12-01
 - 决策人：架构组 / 机器人网关组
-- 关联：[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-11` / `GA-06b` / `GA-09`）、[ROS 网关文档包](../plans/ros-gateway/README.md)、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)、[ADR-0002](0002-use-modular-monolith-multi-cmd.md)（多 cmd 进程拆分）、[ADR-0016](0016-config-service-pull-model.md) / [ADR-0017](0017-config-center-install-state.md)（内部 API 先例）
+- 关联：[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-11` / `GA-06b` / `GA-09`）、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)（含上游 0.1.0 契约收口）、[ADR-0002](0002-use-modular-monolith-multi-cmd.md)（多 cmd 进程拆分）、[ADR-0016](0016-config-service-pull-model.md) / [ADR-0017](0017-config-center-install-state.md)（内部 API 先例）
 
 ## 背景
 

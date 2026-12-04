@@ -4,7 +4,9 @@ package domain
 type ControlActionKind string
 
 const (
+	// ControlActionKindService 表示经 tunnel CallService 下发。
 	ControlActionKindService ControlActionKind = "service"
+	// ControlActionKindPublish 表示经 tunnel Publish 下发。
 	ControlActionKindPublish ControlActionKind = "publish"
 )
 

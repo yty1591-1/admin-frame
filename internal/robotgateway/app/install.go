@@ -101,16 +101,16 @@ func (s *InstallService) IssueLink(ctx context.Context, robotID string, ttlSecon
 
 // RedeemInput 是机端兑换请求。
 type RedeemInput struct {
-	Token            string
-	RobotID          string
-	CertFingerprint  string
+	Token           string
+	RobotID         string
+	CertFingerprint string
 }
 
 // RedeemResult 是兑换成功视图。
 type RedeemResult struct {
-	RobotID     string
-	Bound       bool
-	RedeemedAt  time.Time
+	RobotID    string
+	Bound      bool
+	RedeemedAt time.Time
 }
 
 // Redeem 校验一次性 token 并绑定证书指纹。

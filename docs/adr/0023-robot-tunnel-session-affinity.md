@@ -3,7 +3,7 @@
 - 状态：Accepted（2026-12-01）
 - 日期：2026-12-01
 - 决策人：架构组 / 机器人网关组
-- 关联：[ADR-0021](0021-robot-tunnel-internal-control-api.md)（内部通道，§后续未决 1 由本文关闭）、[ADR-0022](0022-robot-telemetry-snapshot.md)（遥测快照与 `replica_miss`）、[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-12` / `GA-13`）、[隧道协议 §5.5 / §9](../plans/ros-gateway/docs/integration/tunnel-protocol.md)
+- 关联：[ADR-0021](0021-robot-tunnel-internal-control-api.md)（内部通道，§后续未决 1 由本文关闭）、[ADR-0022](0022-robot-telemetry-snapshot.md)（遥测快照与 `replica_miss`）、[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-12` / `GA-13`）、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)（隧道协议收口）
 
 ## 背景
 

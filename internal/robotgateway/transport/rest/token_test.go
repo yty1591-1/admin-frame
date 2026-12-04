@@ -16,12 +16,12 @@ import (
 )
 
 type fakeIssuer struct {
-	req         app.TokenIssueRequest
-	result      app.IssuedToken
-	revokeReq   app.TokenRevokeRequest
-	revokeRes   app.RevokedToken
+	req          app.TokenIssueRequest
+	result       app.IssuedToken
+	revokeReq    app.TokenRevokeRequest
+	revokeRes    app.RevokedToken
 	capabilities app.RobotCapabilities
-	err         error
+	err          error
 }
 
 func (f *fakeIssuer) Issue(_ context.Context, req app.TokenIssueRequest) (app.IssuedToken, error) {
@@ -40,7 +40,7 @@ func (f *fakeIssuer) Revoke(_ context.Context, req app.TokenRevokeRequest) (app.
 	return f.revokeRes, nil
 }
 
-func (f *fakeIssuer) Capabilities(_ context.Context, subject, tenantID, robotID string) (app.RobotCapabilities, error) {
+func (f *fakeIssuer) Capabilities(_ context.Context, _, _, robotID string) (app.RobotCapabilities, error) {
 	if f.err != nil {
 		return app.RobotCapabilities{}, f.err
 	}

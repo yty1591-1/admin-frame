@@ -127,7 +127,7 @@ func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (do
 	return device, nil
 }
 
-func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profile string) (string, string, error) {
+func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profile string) (robotID, resolvedProfile string, err error) {
 	if s.allocator == nil || s.models == nil {
 		return "", "", ErrInvalidDeviceRequest
 	}
@@ -142,8 +142,9 @@ func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profil
 	if err != nil {
 		return "", "", ErrInvalidDeviceRequest
 	}
-	if profile == "" {
-		profile = entry.DefaultProfile
+	resolvedProfile = profile
+	if resolvedProfile == "" {
+		resolvedProfile = entry.DefaultProfile
 	}
 	yearWeek := domain.ISOYearWeek(s.now())
 	serial, err := s.allocator.NextSerial(ctx, code, yearWeek)
@@ -153,11 +154,11 @@ func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profil
 		}
 		return "", "", err
 	}
-	robotID, err := domain.BuildSN(code, yearWeek, serial)
+	robotID, err = domain.BuildSN(code, yearWeek, serial)
 	if err != nil {
 		return "", "", err
 	}
-	return robotID, profile, nil
+	return robotID, resolvedProfile, nil
 }
 
 // ListModels 返回当前可展示的型号目录（内置或后续 CRUD 持久化）。

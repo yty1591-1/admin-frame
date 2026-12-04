@@ -72,9 +72,9 @@ func (h *Handler) Redeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.OK(w, map[string]any{
-		"robot_id":     result.RobotID,
-		"bound":        result.Bound,
-		"redeemed_at":  result.RedeemedAt.UTC().Format(time.RFC3339Nano),
+		"robot_id":    result.RobotID,
+		"bound":       result.Bound,
+		"redeemed_at": result.RedeemedAt.UTC().Format(time.RFC3339Nano),
 	}, traceID)
 }
 

@@ -5,7 +5,7 @@
 > **效力**：本文件的任务范围、验收标准与门禁对合入具有约束力；关闭条目须回写「八、状态跟踪」并附验收命令与输出  
 > **适用范围**：`cmd/`、`internal/`、`pkg/`、`.github/`、`scripts/ci/`、`deploy/`、`frontend/`、`docs/`  
 > **不适用范围**：`ENT-25` ABAC/组织树（已定暂缓，先立 ADR）；已闭环的 configcenter M1–M3、filestore、identity 领域整改  
-> **关联**：[生产就绪实施规划](./platform/production-readiness-implementation-plan.md)、[前端整改计划](./frontend/frontend-remediation-plan.md)、[ROS 网关接入文档包](./ros-gateway/README.md)、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)、[CI 规范](../standards/ci-standards.md)、[Git 规范](../standards/git-standards.md)、[发布自检](../release/CHECKLIST.md)、[规范路线图](../standards/standards-roadmap.md)  
+> **关联**：[生产就绪实施规划](./platform/production-readiness-implementation-plan.md)、[前端整改计划](./frontend/frontend-remediation-plan.md)、[契约对齐规划](./robotgateway/contract-alignment-plan.md)、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)、[CI 规范](../standards/ci-standards.md)、[Git 规范](../standards/git-standards.md)、[发布自检](../release/CHECKLIST.md)、[规范路线图](../standards/standards-roadmap.md)  
 > **执行方式**：每个 `RW-*` 任务包独立 MR；验收标准全绿 + 对应门禁通过 + 文档回写完成，方可标记关闭；P0 关闭须附命令与输出  
 > **最后更新**：2026-12-01（新建；纳入 Trivy 暖库收口、robot-gateway 契约对齐、前端取证与触发式 P2）  
 > **变更方式**：调整范围、优先级或验收标准须同步「八、状态跟踪」与「九、风险登记」，经架构 Owner Review
@@ -108,7 +108,7 @@
 
 ## 四、P1 契约对齐（robot-gateway）
 
-> 依据：[ROS 网关文档包](./ros-gateway/README.md)（0.1.0，快照 `1975a65`，2026-12-01）与[隧道协议主契约](./ros-gateway/docs/integration/tunnel-protocol.md)。本仓库现状：`internal/robotgateway/`、`cmd/robot-tunnel`、[隧道服务](../../internal/robotgateway/transport/tunnel/server.go)。
+> 依据：上游 `ros-gateway` 0.1.0 与[后端接入要求](../design/robotgateway/backend-integration-requirements.md) / [契约对齐规划](./robotgateway/contract-alignment-plan.md)。本仓库现状：`internal/robotgateway/`、`cmd/robot-tunnel`、[隧道服务](../../internal/robotgateway/transport/tunnel/server.go)。
 
 ### RW-10 固件版本与契约判定（前置）
 
@@ -148,7 +148,7 @@
 
 ### RW-16 契约用例补齐
 
-- **落点**：把[主契约](./ros-gateway/docs/integration/tunnel-protocol.md) §13 的 18 条用例落成 e2e 表，纳入 `make test-ci` 覆盖范围。
+- **落点**：把上游隧道协议 §13 的 18 条用例（见[契约对齐规划](./robotgateway/contract-alignment-plan.md) / [后端接入要求](../design/robotgateway/backend-integration-requirements.md)）落成 e2e 表，纳入 `make test-ci` 覆盖范围。
 - **验收**：18 条全绿；其中至少 3 条能在旧实现上失败（证明用例有效）：无 ack 零权限、revision 不符、紧凑 `"ok": true` 断链。
 
 ### RW-17 文档基线同步
@@ -184,7 +184,7 @@
 | `RW-34` | `ENT-24` CDC/数仓/报表 | 运营分析需求立项 | 不做实时链路，优先批处理 |
 | `RW-35` | staging 挂账包 | staging 集群与凭据就绪 | 含 `ENT-07` 云 KMS/不停机轮换、`ENT-17` 集群凭据与 `RELEASE_ENABLED`、`ENT-18` 实战演练与 pager Webhook、`ENT-19` keyless 首跑/referrers/SLSA provenance |
 | `RW-36` | configcenter M4 | 规模化触发 | 当前无触发，保持按需 |
-| `RW-37` | Registry / SN / CA 服务 | 首批量产设备前 | 依据[Registry OpenAPI 草案](./ros-gateway/docs/integration/openapi/platform-registry-openapi.yaml) 的 18 个端点分级落地，先出 ADR |
+| `RW-37` | Registry / SN / CA 服务 | 首批量产设备前 | 依据上游 Registry OpenAPI 草案与本仓 [platform-api-surfaces](../design/robotgateway/platform-api-surfaces.md) 分级落地，先出 ADR |
 
 > `ENT-25` ABAC/组织树保持"暂缓"，只有出现跨租户细粒度授权的真实需求时才立 ADR，不进入本计划。
 
@@ -192,7 +192,7 @@
 
 ## 七、工程卫生与文档
 
-1. **计划登记**：[docs/plans/README.md](./README.md) 增加本计划与 [ROS 网关文档包](./ros-gateway/README.md) 两个入口。
+1. **计划登记**：[docs/plans/README.md](./README.md) 增加本计划与 [契约对齐规划](./robotgateway/contract-alignment-plan.md) 入口。
 2. **过期文档**：归档计划中"隧道完成但未装配"的表述已过时（`cmd/robot-tunnel` 已装配），在归档文件只读前提下，由 `RW-17` 在新基线中改正，不改归档正文。
 3. **固定检查**：新增/改名 workflow job 必须同 MR 在 `check-ci-parity.sh` 登记（[CI-16](../standards/ci-standards.md)）；新增文档必须过 `check-doclinks`。
 
@@ -257,4 +257,4 @@
 
 | 日期 | 版本 | 变更 | 依据 |
 |---|---|---|---|
-| 2026-12-01 | v1.0 | 新建；承接 v1.5.0 后的 CI 收口、网关契约对齐、前端取证与触发式 P2 | 进度扫描、Trivy 暖库工作区改动、[ROS 网关文档包](./ros-gateway/README.md) 0.1.0 |
+| 2026-12-01 | v1.0 | 新建；承接 v1.5.0 后的 CI 收口、网关契约对齐、前端取证与触发式 P2 | 进度扫描、Trivy 暖库工作区改动、上游 `ros-gateway` 0.1.0 契约对齐 |
