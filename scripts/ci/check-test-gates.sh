@@ -176,11 +176,14 @@ done
 
 run_pattern="^($(IFS='|'; echo "${REQUIRED_TESTS[*]}"))$"
 race_args=()
-if [[ "$(go env CGO_ENABLED)" == "1" ]] && { command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; }; then
+# Windows 宿主 -race 二进制会以 0xc0000139 闪退；等价竞态由 ci-full/ci-race 容器补跑。
+if [[ "$(go env GOOS)" == "windows" ]]; then
+  echo "==> TEST-03: go test -run '${run_pattern}' (WARN: host -race disabled on windows — CI Linux / ci-race still enforces)"
+elif [[ "$(go env CGO_ENABLED)" == "1" ]] && { command -v gcc >/dev/null 2>&1 || command -v clang >/dev/null 2>&1; }; then
   race_args=(-race)
   echo "==> TEST-03: go test -race -run '${run_pattern}'"
 else
-  echo "==> TEST-03: go test -run '${run_pattern}' (WARN: -race skipped; no CGO toolchain — CI Linux still enforces -race)"
+  echo "==> TEST-03: go test -run '${run_pattern}' (WARN: no CGO toolchain for -race — CI Linux still enforces)"
 fi
 if ! go test -count=1 "${race_args[@]}" "./..." -run "${run_pattern}"; then
   echo "ERROR: required tests failed (TEST-03)" >&2

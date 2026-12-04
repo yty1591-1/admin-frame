@@ -23,7 +23,7 @@ fi
 # （STATUS_ENTRYPOINT_NOT_FOUND）闪退，与被测代码无关。本地等价竞态检测走
 # scripts/ci/run-race-tests.sh（Linux 容器，ci-full 步骤 4）。
 if [[ "$(go env GOOS)" == "windows" && "${race_ok}" -eq 1 ]]; then
-  echo "WARN: skipping host -race on windows (0xc0000139 under load); ci-full/ci-race covers it in Linux" >&2
+  echo "WARN: host -race disabled on windows (0xc0000139 under load); ci-full/ci-race covers it in Linux" >&2
   race_ok=0
 fi
 
