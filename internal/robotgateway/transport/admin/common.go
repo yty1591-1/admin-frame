@@ -24,10 +24,14 @@ func mapError(err error) error {
 		return apperr.NotFound("device version ledger entry not found")
 	case errors.Is(err, domain.ErrInvalidDevice),
 		errors.Is(err, domain.ErrInvalidJWKS),
+		errors.Is(err, domain.ErrInvalidSN),
+		errors.Is(err, domain.ErrInvalidModelCode),
 		errors.Is(err, app.ErrInvalidDeviceRequest),
 		errors.Is(err, app.ErrInvalidKeySetRequest),
 		errors.Is(err, app.ErrDeviceListLimit):
 		return apperr.BadRequest(err.Error())
+	case errors.Is(err, domain.ErrSNExhausted):
+		return apperr.Conflict("robot sn serial exhausted for model week")
 	case errors.Is(err, app.ErrDeviceMissing):
 		return apperr.NotFound("robot device not found")
 	default:

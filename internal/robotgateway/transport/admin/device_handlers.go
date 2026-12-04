@@ -45,6 +45,7 @@ type keySetVersionResponse struct {
 }
 
 type registerRequest struct {
+	ModelCode              string `json:"model_code"`
 	RobotID                string `json:"robot_id"`
 	TenantID               string `json:"tenant_id"`
 	CertificateFingerprint string `json:"certificate_fingerprint"`
@@ -91,6 +92,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	device, err := h.devices.Register(r.Context(), app.DeviceRegistration{
+		ModelCode:              body.ModelCode,
 		RobotID:                body.RobotID,
 		TenantID:               body.TenantID,
 		CertificateFingerprint: body.CertificateFingerprint,
@@ -100,11 +102,15 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, mapError(err), traceID)
 		return
 	}
-	if err := h.emit(r, ActionDeviceRegister, device.RobotID, map[string]string{
+	attrs := map[string]string{
 		"tenant_id":   device.TenantID,
 		"profile":     device.Profile,
 		"cert_sha256": device.CertificateFingerprint,
-	}); err != nil {
+	}
+	if model := strings.TrimSpace(body.ModelCode); model != "" {
+		attrs["model_code"] = strings.ToUpper(model)
+	}
+	if err := h.emit(r, ActionDeviceRegister, device.RobotID, attrs); err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}

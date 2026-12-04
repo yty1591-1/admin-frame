@@ -22,9 +22,10 @@ const maxDevicePageSize = 100
 
 // DeviceRegistration 是注册一台网关设备的输入。
 //
-// CertificateFingerprint 是设备证书 DER 的 SHA-256 小写十六进制摘要：
-// 平台只保存指纹，不保存设备证书或私钥，证书本身由设备侧持有。
+// 目标态优先提交 ModelCode，由平台按 sn-provisioning 生成 RobotID；
+// 过渡期仍接受显式 RobotID。CertificateFingerprint 可空（改走 install redeem）。
 type DeviceRegistration struct {
+	ModelCode              string
 	RobotID                string
 	TenantID               string
 	CertificateFingerprint string
@@ -45,17 +46,26 @@ type DeviceListQuery struct {
 // 只负责身份登记与状态迁移；是否允许该设备登录由 TunnelAuthenticator
 // 在每次 mTLS 握手时重新判定，两者不共享缓存。
 type DeviceService struct {
-	devices domain.DeviceRepository
-	ids     IDGenerator
-	now     func() time.Time
+	devices   domain.DeviceRepository
+	allocator domain.SNAllocator
+	ids       IDGenerator
+	now       func() time.Time
 }
 
 // NewDeviceService 构造设备管理用例。
-func NewDeviceService(devices domain.DeviceRepository, ids IDGenerator) (*DeviceService, error) {
+//
+// allocator 可为空：此时仅允许显式 RobotID 注册（过渡/测试）；
+// 生产装配必须注入 allocator 以支持 model_code 发号。
+func NewDeviceService(devices domain.DeviceRepository, ids IDGenerator, allocator domain.SNAllocator) (*DeviceService, error) {
 	if devices == nil || ids == nil {
 		return nil, errors.New("robotgateway: device service requires repository and id generator")
 	}
-	return &DeviceService{devices: devices, ids: ids, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &DeviceService{
+		devices:   devices,
+		allocator: allocator,
+		ids:       ids,
+		now:       func() time.Time { return time.Now().UTC() },
+	}, nil
 }
 
 // Register 登记一台设备并返回落库后的视图。
@@ -63,6 +73,7 @@ func NewDeviceService(devices domain.DeviceRepository, ids IDGenerator) (*Device
 // robot_id 与证书指纹各带唯一约束：任一重复都视为冲突而非覆盖，
 // 避免误操作把已有设备的证书指向新设备（等于静默接管）。
 func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (domain.Device, error) {
+	in.ModelCode = strings.TrimSpace(in.ModelCode)
 	in.RobotID = strings.TrimSpace(in.RobotID)
 	in.TenantID = strings.TrimSpace(in.TenantID)
 	in.Profile = strings.TrimSpace(in.Profile)
@@ -71,10 +82,35 @@ func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (do
 		return domain.Device{}, ErrInvalidDeviceRequest
 	}
 	in.CertificateFingerprint = fp
-	// tenant_id / fingerprint 可空（目标态）；robot_id 与 profile 过渡期仍必填。
-	if in.RobotID == "" || in.Profile == "" {
+
+	hasModel := in.ModelCode != ""
+	hasRobot := in.RobotID != ""
+	switch {
+	case hasModel && hasRobot:
+		return domain.Device{}, ErrInvalidDeviceRequest
+	case hasModel:
+		robotID, profile, err := s.allocateFromModel(ctx, in.ModelCode, in.Profile)
+		if err != nil {
+			return domain.Device{}, err
+		}
+		in.RobotID = robotID
+		in.Profile = profile
+	case hasRobot:
+		if in.Profile == "" {
+			return domain.Device{}, ErrInvalidDeviceRequest
+		}
+		// 过渡期：若显式 SN 归一化后长度为 16，则必须通过校验位；短 ID 仍放行供本地联调。
+		if normalized := domain.NormalizeSN(in.RobotID); len(normalized) == domain.SNLength {
+			parsed, err := domain.ParseSN(normalized, false)
+			if err != nil {
+				return domain.Device{}, ErrInvalidDeviceRequest
+			}
+			in.RobotID = parsed
+		}
+	default:
 		return domain.Device{}, ErrInvalidDeviceRequest
 	}
+
 	id, err := nextInt64ID(s.ids)
 	if err != nil {
 		return domain.Device{}, err
@@ -87,6 +123,32 @@ func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (do
 		return domain.Device{}, err
 	}
 	return device, nil
+}
+
+func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profile string) (string, string, error) {
+	if s.allocator == nil {
+		return "", "", ErrInvalidDeviceRequest
+	}
+	model, err := domain.ParseModelCode(modelCode)
+	if err != nil {
+		return "", "", ErrInvalidDeviceRequest
+	}
+	if profile == "" {
+		profile = domain.DefaultDeviceProfile
+	}
+	yearWeek := domain.ISOYearWeek(s.now())
+	serial, err := s.allocator.NextSerial(ctx, model, yearWeek)
+	if err != nil {
+		if errors.Is(err, domain.ErrSNExhausted) || errors.Is(err, domain.ErrInvalidModelCode) {
+			return "", "", err
+		}
+		return "", "", err
+	}
+	robotID, err := domain.BuildSN(model, yearWeek, serial)
+	if err != nil {
+		return "", "", err
+	}
+	return robotID, profile, nil
 }
 
 // Get 按 robot_id 查设备。

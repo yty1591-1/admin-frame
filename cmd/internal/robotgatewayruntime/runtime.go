@@ -51,6 +51,8 @@ type Options struct {
 	IssuedTokenRepository domain.IssuedTokenRepository
 	// JTIStore 覆盖 jti 防重放存储（默认按环境装配）。
 	JTIStore domain.JTIStore
+	// SNAllocator 覆盖型号段发号器（默认按环境装配）。
+	SNAllocator domain.SNAllocator
 	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
 	InstallPublicBaseURL string
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
@@ -167,6 +169,7 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	installLinks := opts.InstallLinkRepository
 	issuedTokens := opts.IssuedTokenRepository
 	jtiStore := opts.JTIStore
+	snAllocator := opts.SNAllocator
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
@@ -221,6 +224,13 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 			}
 			jtiStore = store
 		}
+		if snAllocator == nil {
+			allocator, err := persistence.NewSNAllocator(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			snAllocator = allocator
+		}
 	case devEnv(deps.Config.Env, deps.Config.DB.Driver):
 		if devices == nil {
 			devices = memory.NewDeviceRepository()
@@ -243,6 +253,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 		if jtiStore == nil {
 			jtiStore = memory.NewJTIStore()
 		}
+		if snAllocator == nil {
+			snAllocator = memory.NewSNAllocator()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
@@ -255,10 +268,14 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	if jtiStore == nil {
 		jtiStore = memory.NewJTIStore()
 	}
+	if snAllocator == nil {
+		snAllocator = memory.NewSNAllocator()
+	}
 	opts.IssuedTokenRepository = issuedTokens
 	opts.JTIStore = jtiStore
+	opts.SNAllocator = snAllocator
 
-	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
+	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs, snAllocator)
 	if err != nil {
 		return nil, err
 	}

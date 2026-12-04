@@ -23,10 +23,18 @@ type stubDevices struct {
 }
 
 func (s *stubDevices) Register(_ context.Context, in app.DeviceRegistration) (domain.Device, error) {
-	if _, exists := s.devices[in.RobotID]; exists {
+	robotID := strings.TrimSpace(in.RobotID)
+	if robotID == "" && strings.TrimSpace(in.ModelCode) != "" {
+		robotID = "XS" + strings.ToUpper(strings.TrimSpace(in.ModelCode)) + "26470000168"
+	}
+	profile := strings.TrimSpace(in.Profile)
+	if profile == "" {
+		profile = domain.DefaultDeviceProfile
+	}
+	if _, exists := s.devices[robotID]; exists {
 		return domain.Device{}, domain.ErrDeviceConflict
 	}
-	device, err := domain.NewDevice(1, in.RobotID, in.TenantID, in.CertificateFingerprint, in.Profile, time.Unix(1, 0))
+	device, err := domain.NewDevice(1, robotID, in.TenantID, in.CertificateFingerprint, profile, time.Unix(1, 0))
 	if err != nil {
 		return domain.Device{}, err
 	}
@@ -148,6 +156,24 @@ func TestRegisterDeviceEmitsAudit(t *testing.T) {
 	}
 	// 审计里只能出现指纹摘要，绝不能出现证书或私钥。
 	if recorder.events[0].Attrs["cert_sha256"] != testFingerprint {
+		t.Fatalf("attrs=%v", recorder.events[0].Attrs)
+	}
+}
+
+func TestRegisterDeviceByModelCodeEmitsAudit(t *testing.T) {
+	handler, _, _, recorder := newTestHandler(t)
+	body := `{"model_code":"R31","tenant_id":"t-1"}`
+	req := withPrincipal(httptest.NewRequest(http.MethodPost, "/admin/v1/robots/devices", strings.NewReader(body)), auth.ChannelAdmin)
+	rec := httptest.NewRecorder()
+	handler.Register(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "XSR3126470000168") {
+		t.Fatalf("body missing allocated sn: %s", rec.Body.String())
+	}
+	if recorder.events[0].Attrs["model_code"] != "R31" {
 		t.Fatalf("attrs=%v", recorder.events[0].Attrs)
 	}
 }

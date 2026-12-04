@@ -56,10 +56,12 @@ admin-v1-robots-devices:
     tags: [robot]
     summary: 注册机器人网关设备
     description: |
-      需要 `robot:device:write`。绑定 `robot_id`、租户与设备证书指纹；
-      `robot_id` 与证书指纹各带唯一约束，重复注册返回冲突而非覆盖
-      （覆盖等于静默把已有设备的证书指向新设备）。
-      写 `robot.device.register` 审计事件。
+      需要 `robot:device:write`。目标态提交 `model_code`（型号段），平台按
+      sn-provisioning 生成 16 位 `robot_id`（品牌 + 型号 + ISO 年周 + 流水 + 校验位）；
+      `tenant_id` / `certificate_fingerprint` 可选（指纹改走 install redeem）。
+      过渡期仍接受显式 `robot_id`（与 `model_code` 二选一）+ `profile`。
+      `robot_id` 与证书指纹各带唯一约束，重复注册返回冲突而非覆盖。
+      写 `robot.device.register` 审计事件（含 `model_code` 摘要字段）。
     operationId: adminRegisterRobotDevice
     security:
       - bearerAuth: []
