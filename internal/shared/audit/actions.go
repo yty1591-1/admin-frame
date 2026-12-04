@@ -96,6 +96,8 @@ const (
 	ActionRobotControlAction  = "robot.control.action"
 	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
 	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
+	// ActionRobotTokenRevoke 按 jti 吊销机器人 scoped token；只记 jti 摘要。
+	ActionRobotTokenRevoke = "robot.token.revoke" //nolint:gosec // G101: 审计动作名，非凭据。
 
 	// ---- 文件中心（ADR-0020）----
 	//
@@ -212,6 +214,7 @@ func KnownActions() []string {
 		ActionRobotKeysStage,
 		ActionRobotKeysRevoke,
 		ActionRobotTokenIssue,
+		ActionRobotTokenRevoke,
 		ActionRobotControlAction,
 		ActionFileUpload,
 		ActionFileDownload,

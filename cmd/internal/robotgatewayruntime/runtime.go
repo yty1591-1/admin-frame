@@ -47,6 +47,10 @@ type Options struct {
 	TunnelSessionRepository domain.TunnelSessionRepository
 	// InstallLinkRepository 覆盖安装链接仓储（默认按环境装配）。
 	InstallLinkRepository domain.InstallLinkRepository
+	// IssuedTokenRepository 覆盖签发台账仓储（默认按环境装配）。
+	IssuedTokenRepository domain.IssuedTokenRepository
+	// JTIStore 覆盖 jti 防重放存储（默认按环境装配）。
+	JTIStore domain.JTIStore
 	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
 	InstallPublicBaseURL string
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
@@ -98,7 +102,7 @@ type TunnelOptions struct {
 
 // New 装配需要签发能力的运行时（biz-api）。
 func New(deps *platform.Deps, opts Options) (*Runtime, error) {
-	rt, err := newBase(deps, opts)
+	rt, err := newBase(deps, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +120,13 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := app.NewTokenService(rt.Devices, opts.PermissionProvider, signer, deps.IDs, issuer, opts.MaxTokenTTL)
+	if opts.IssuedTokenRepository == nil || opts.JTIStore == nil {
+		return nil, errors.New("robotgateway runtime requires issued token repository and jti store for token issuing")
+	}
+	tokens, err := app.NewTokenService(
+		rt.Devices, opts.PermissionProvider, signer, deps.IDs, issuer, opts.MaxTokenTTL,
+		opts.IssuedTokenRepository, opts.JTIStore,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +136,7 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 
 // NewAdmin 装配设备与公钥治理运行时（admin-api），不需要签名私钥。
 func NewAdmin(deps *platform.Deps, opts Options) (*Runtime, error) {
-	return newBase(deps, opts)
+	return newBase(deps, &opts)
 }
 
 // NewTunnel 装配隧道监听运行时（仅设备通道），不需要 token 签发能力。
@@ -138,11 +148,14 @@ func NewTunnel(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if !opts.Tunnel.Enable {
 		return nil, errors.New("robotgateway: tunnel assembly requires Tunnel.Enable")
 	}
-	return newBase(deps, opts)
+	return newBase(deps, &opts)
 }
 
 // newBase 装配共享部分：设备仓储、公钥仓储与两个管理用例。
-func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
+func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
+	if opts == nil {
+		return nil, errors.New("robotgateway runtime options required")
+	}
 	if deps == nil || deps.Config == nil || deps.IDs == nil {
 		return nil, errors.New("robotgateway runtime requires platform config and ID generator")
 	}
@@ -152,6 +165,8 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	ledger := opts.DeviceLedgerRepository
 	sessionRepo := opts.TunnelSessionRepository
 	installLinks := opts.InstallLinkRepository
+	issuedTokens := opts.IssuedTokenRepository
+	jtiStore := opts.JTIStore
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
@@ -192,6 +207,20 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 			}
 			installLinks = repository
 		}
+		if issuedTokens == nil {
+			repository, err := persistence.NewIssuedTokenRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			issuedTokens = repository
+		}
+		if jtiStore == nil {
+			store, err := persistence.NewJTIStore(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			jtiStore = store
+		}
 	case devEnv(deps.Config.Env, deps.Config.DB.Driver):
 		if devices == nil {
 			devices = memory.NewDeviceRepository()
@@ -208,12 +237,26 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 		if installLinks == nil {
 			installLinks = memory.NewInstallLinkRepository()
 		}
+		if issuedTokens == nil {
+			issuedTokens = memory.NewIssuedTokenRepository()
+		}
+		if jtiStore == nil {
+			jtiStore = memory.NewJTIStore()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
 	if installLinks == nil {
 		installLinks = memory.NewInstallLinkRepository()
 	}
+	if issuedTokens == nil {
+		issuedTokens = memory.NewIssuedTokenRepository()
+	}
+	if jtiStore == nil {
+		jtiStore = memory.NewJTIStore()
+	}
+	opts.IssuedTokenRepository = issuedTokens
+	opts.JTIStore = jtiStore
 
 	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
 	if err != nil {
