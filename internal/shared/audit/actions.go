@@ -88,12 +88,16 @@ const (
 	// ActionAuditRetentionPurge 审计到期清理（ENT-04）；清理动作本身必须留痕。
 	ActionAuditRetentionPurge = "audit.retention_purge"
 	// 机器人网关（ros-gateway 接入）：设备注册表、验签公钥治理与 token 签发。
-	ActionRobotDeviceRegister = "robot.device.register"
-	ActionRobotDeviceStatus   = "robot.device.status"
-	ActionRobotKeysStage      = "robot.keys.stage"
-	ActionRobotKeysRevoke     = "robot.keys.revoke"
+	ActionRobotDeviceRegister    = "robot.device.register"
+	ActionRobotDeviceStatus      = "robot.device.status"
+	ActionRobotDeviceInstallLink = "robot.device.install_link"
+	ActionRobotKeysStage         = "robot.keys.stage"
+	ActionRobotKeysRevoke        = "robot.keys.revoke"
+	ActionRobotControlAction     = "robot.control.action"
 	// ActionRobotTokenIssue 签发机器人 scoped token；只记 jti 摘要，不落 token 原文。
 	ActionRobotTokenIssue = "robot.token.issue" //nolint:gosec // G101: 审计动作名，非凭据。
+	// ActionRobotTokenRevoke 按 jti 吊销机器人 scoped token；只记 jti 摘要。
+	ActionRobotTokenRevoke = "robot.token.revoke" //nolint:gosec // G101: 审计动作名，非凭据。
 
 	// ---- 文件中心（ADR-0020）----
 	//
@@ -206,9 +210,12 @@ func KnownActions() []string {
 		ActionAuditRetentionPurge,
 		ActionRobotDeviceRegister,
 		ActionRobotDeviceStatus,
+		ActionRobotDeviceInstallLink,
 		ActionRobotKeysStage,
 		ActionRobotKeysRevoke,
 		ActionRobotTokenIssue,
+		ActionRobotTokenRevoke,
+		ActionRobotControlAction,
 		ActionFileUpload,
 		ActionFileDownload,
 		ActionFileDelete,

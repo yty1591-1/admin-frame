@@ -138,8 +138,8 @@ const (
 
 	// ---- 机器人网关（ros-gateway 接入）----
 	//
-	// 以下 17 条是「机器人能力授权码」，与 internal/robotgateway/domain 的
-	// Scope 一一对应：端上能拿到的 token scope 由这里授予的权限点取交集得出，
+	// 以下能力授权码与 internal/robotgateway/domain 的 Scope 一一对应：
+	// 端上能拿到的 token scope 由这里授予的权限点取交集得出，
 	// 因此它们必须可在 B 端（商户）授予——B 端操作员才是实际控制机器人的人。
 	// 命名刻意与 scope 保持同构（robot.<scope 前半>:<scope 后半>），
 	// 映射关系的唯一真相是 cmd/internal/robotgatewayruntime/iam_permissions.go。
@@ -170,6 +170,10 @@ const (
 	PermRobotBodyLie PermissionCode = "robot:body:lie"
 	// PermRobotBodySkill 执行特技动作集（隧道专属能力）。
 	PermRobotBodySkill PermissionCode = "robot:body:skill"
+	// PermRobotBodyGeneralMode 切换平地/通用控制模式。
+	PermRobotBodyGeneralMode PermissionCode = "robot:body:general_mode"
+	// PermRobotBodyStairEnter 进入楼梯模式。
+	PermRobotBodyStairEnter PermissionCode = "robot:body:stair_enter"
 	// PermRobotNavigationMission 导航任务请求、暂停、继续、取消。
 	PermRobotNavigationMission PermissionCode = "robot:navigation:mission"
 	// PermRobotNavigationCharge 充电开始与取消、电源控制（隧道专属能力）。
@@ -187,6 +191,12 @@ const (
 	PermRobotKeysRead PermissionCode = "robot:keys:read"
 	// PermRobotKeysWrite 预置 / 轮换 / 全量吊销机器人验签公钥集合（A 端专属）。
 	PermRobotKeysWrite PermissionCode = "robot:keys:write"
+	// PermRobotControlRead 查看机器人隧道状态与已授予能力（A 端专属）。
+	PermRobotControlRead PermissionCode = "robot:control:read"
+	// PermRobotControlOperate 执行已批准的离散控制动作（A 端专属）。
+	PermRobotControlOperate PermissionCode = "robot:control:operate"
+	// PermRobotControlMotion 运动租约与 A 端速度流（A 端专属）。
+	PermRobotControlMotion PermissionCode = "robot:control:motion"
 
 	// ---- 文件中心（ADR-0020）----
 	//

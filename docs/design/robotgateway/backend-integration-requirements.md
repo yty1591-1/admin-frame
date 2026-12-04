@@ -1,6 +1,6 @@
 # 网关后端接入开发要求
 
-**适用对象：** 平台后端、业务服务、客户端鉴权服务及联调测试人员  
+**适用对象：** 平台后端、业务服务、客户端鉴权服务及联调测试人员
 **目标：** 对接 `ros-gateway` 的设备 mTLS 隧道和机器人 WebSocket 业务入口，确保平台签发的细粒度 token 只能使用其明确授权的机器人能力。
 
 ## 1. 接入边界
@@ -87,12 +87,17 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 | `body.stand` | `/stand_up` |
 | `body.lie` | `/lie_down` |
 | `body.skill` | `/jump`、`/front_jump`、`/backflip`、`/crawl_enter`、`/crawl_exit`、`/look_up`、`/shake_hand`、`/push_up` 等；仅允许隧道入口 |
+| `body.general_mode` | `/general_mode`（独立 scope，与 `body.skill` 分离） |
+| `body.stair_enter` | `/stair_enter`（独立 scope，与 `body.skill` 分离） |
 | `nav.mission` | 导航任务请求/移动写话题与任务暂停、继续、取消 |
 | `nav.charge` | 充电开始、取消、退出及电源控制；仅允许隧道入口 |
 | `voice.control` | `/voice/wake`、`/voice/end_session`、强制唤醒/重载（后两者仅隧道） |
 | `hmi.alarm` | 告警静音/按钮控制；受入口策略限制 |
 
-如需新增机器人能力，平台与网关团队必须共同评审 scope 粒度、资源映射、入口限制、模式限制、角色上限和回归测试；不得将未知资源映射到 `motion.command` 或空权限 `Scope::NONE` 以图快速放行。
+> 当前平台目录为 **19** 个 scope（上表）；以 [`capability.go`](../../../internal/robotgateway/domain/capability.go) 与
+> [platform-api-surfaces.md](./platform-api-surfaces.md) 为准。如需新增机器人能力，平台与网关团队必须共同评审
+> scope 粒度、资源映射、入口限制、模式限制、角色上限和回归测试；不得将未知资源映射到 `motion.command`
+> 或空权限 `Scope::NONE` 以图快速放行。
 
 ## 5. WS 接入协议
 
@@ -154,7 +159,7 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 
 ## 6. 隧道登录、能力授权与密钥供给
 
-本章基线为 `ros-gateway` **0.1.0**（上游契约快照见 [ROS 网关文档包](../../plans/ros-gateway/README.md)）。与旧草案的差异集中在四处：`tunnel_hello` 新增版本字段、新增能力清单与授权回执、`auth.keys` 回执语义、`auth.revoke_keys` 方向。
+本章基线为 `ros-gateway` **0.1.0**（上游只读快照与对齐范围见 [契约对齐规划](../../plans/robotgateway/contract-alignment-plan.md)；平台四层边界见 [platform-api-surfaces](./platform-api-surfaces.md)）。与旧草案的差异集中在四处：`tunnel_hello` 新增版本字段、新增能力清单与授权回执、`auth.keys` 回执语义、`auth.revoke_keys` 方向。
 
 ### 6.1 `tunnel_hello`（设备 → 平台）
 
@@ -290,10 +295,13 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 
 本仓库只覆盖平台侧实现，网关（设备端）的能力清单、ROS 2 话题/服务目录与网关总体架构由网关仓库维护，不在本仓库内。平台侧对接所需的落地文档如下：
 
+- [平台四层接口目标态](./platform-api-surfaces.md) — admin / biz / tunnel / internal 边界与封闭动作目录
 - [机器人网关接入实施规划](../../archive/robotgateway/robot-gateway-implementation-plan.md) — 差距清单（GAP-01～09）与任务包（RG-01～09）、验收命令与状态跟踪
-- [IAM 权限点目录](../../iam/PERMISSIONS.md) — `robot:*` 共 21 条权限码（17 条 B 端 scope 授权码 + 4 条 A 端治理码）
-- [B 端签发接口契约](../../../api/openapi/paths/biz/robotgateway.yaml) — `POST /biz/v1/robots/token`
-- [A 端设备与公钥管理契约](../../../api/openapi/paths/admin/robotgateway.yaml) — 设备注册/查询/停用、keyset 预置/查询/全量吊销
+- [IAM 权限点目录](../../iam/PERMISSIONS.md) — `robot:*` 权限码（含 B 端 scope 授权码与 A 端治理码；与 19 scopes 对齐）
+- [B 端签发接口契约](../../../api/openapi/paths/biz/robotgateway.yaml) — token 签发 / jti 吊销 / capabilities
+- [A 端设备与控制面契约](../../../api/openapi/paths/admin/robotgateway.yaml) — 设备生命周期、install-links、控制动作与 A-stream
+- [隧道 internal 契约](../../../api/openapi/internal-robotgateway.yaml) — 含 `session:disconnect`
+- [隧道 install 契约](../../../api/openapi/robot-tunnel-install.yaml) — `POST /install/v1/redeem`
 - [审计事件目录](../../audit/EVENTS.md) — `robot.token.issue`、`robot.device.*`、`robot.keys.*`
 
 > 平台侧的 scope 白名单与资源映射以 [`internal/robotgateway/domain/capability.go`](../../../internal/robotgateway/domain/capability.go) 为唯一真相；本文档 §3～§6 与代码不一致时以代码与单测为准并同步修订本文。

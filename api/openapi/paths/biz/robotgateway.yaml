@@ -2,7 +2,9 @@ biz-v1-robots-token:
   post:
     tags: [auth]
     summary: 签发机器人访问令牌
-    description: 用户须在当前商户拥有目标机器人的相应能力权限。访问令牌仅返回一次，不写入缓存；审计记录不包含令牌原文。
+    description: |
+      用户须在当前商户拥有目标机器人的相应能力权限。访问令牌仅返回一次，不写入缓存；
+      审计记录不包含令牌原文。未分配租户的设备拒绝签发。
     operationId: issueRobotToken
     security:
       - bearerAuth: []
@@ -27,3 +29,70 @@ biz-v1-robots-token:
         description: 商户、设备或能力授权拒绝
       "500":
         description: 签发或审计依赖不可用
+
+biz-v1-robots-token-revoke:
+  post:
+    tags: [auth]
+    summary: 按 jti 吊销机器人访问令牌
+    description: |
+      一期目标态：吊销指定 jti，与网关侧防重放对齐。详见
+      `docs/design/robotgateway/platform-api-surfaces.md` §3。
+    operationId: revokeRobotToken
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: jti
+        required: true
+        schema: {type: string, minLength: 1}
+    responses:
+      "200":
+        description: 已吊销
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotTokenRevokeResponse"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+
+biz-v1-robots-capabilities:
+  get:
+    tags: [robot]
+    summary: 查询机器人可申请能力建议集
+    description: |
+      一期目标态只读：返回该设备当前可申请的 scope 建议（会话/台账摘要，非实时 ROS 图）。
+    operationId: getRobotCapabilities
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: {type: string}
+    responses:
+      "200":
+        description: 能力建议集
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotCapabilitiesData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"

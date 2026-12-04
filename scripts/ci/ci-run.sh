@@ -47,9 +47,24 @@ fi
 # 缺 MySQL / 缺 CGO / 缺 promtool 等必须先补齐依赖（make ci-full），不得靠豁免变绿。
 ALLOW=()
 
-echo "==> make ${targets[*]}（日志: ${log}）"
+# 与远端 CI 一致：独立门禁目标默认并发执行（对齐 workflow 多 job 并行）。
+# CI_PARALLEL=1 可强制串行排障；未设置时取 NUMBER_OF_PROCESSORS / nproc，上限 8。
+if [[ -z "${CI_PARALLEL:-}" ]]; then
+  CI_PARALLEL="${NUMBER_OF_PROCESSORS:-}"
+fi
+if [[ -z "${CI_PARALLEL}" ]]; then
+  CI_PARALLEL="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+fi
+if [[ "${CI_PARALLEL}" -gt 8 ]]; then
+  CI_PARALLEL=8
+fi
+if [[ "${CI_PARALLEL}" -lt 1 ]]; then
+  CI_PARALLEL=1
+fi
+
+echo "==> make -j${CI_PARALLEL} ${targets[*]}（日志: ${log}）"
 set +e
-make "${targets[@]}" 2>&1 | tee "${log}"
+make -j"${CI_PARALLEL}" "${targets[@]}" 2>&1 | tee "${log}"
 status=${PIPESTATUS[0]}
 set -e
 

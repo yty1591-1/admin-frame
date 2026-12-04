@@ -45,6 +45,18 @@ type Options struct {
 	DeviceLedgerRepository domain.DeviceLedgerRepository
 	// TunnelSessionRepository 覆盖隧道会话位置注册表（默认按环境装配）。
 	TunnelSessionRepository domain.TunnelSessionRepository
+	// InstallLinkRepository 覆盖安装链接仓储（默认按环境装配）。
+	InstallLinkRepository domain.InstallLinkRepository
+	// IssuedTokenRepository 覆盖签发台账仓储（默认按环境装配）。
+	IssuedTokenRepository domain.IssuedTokenRepository
+	// JTIStore 覆盖 jti 防重放存储（默认按环境装配）。
+	JTIStore domain.JTIStore
+	// SNAllocator 覆盖型号段发号器（默认按环境装配）。
+	SNAllocator domain.SNAllocator
+	// ModelCatalog 覆盖型号目录（默认内置四足导盲/展示/消防；后续可换 CRUD 持久化）。
+	ModelCatalog domain.ModelCatalog
+	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
+	InstallPublicBaseURL string
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -65,6 +77,8 @@ type Runtime struct {
 	DeviceLedger domain.DeviceLedgerRepository
 	// DeviceVersions 是版本台账只读用例（A 端）。
 	DeviceVersions *app.DeviceVersionService
+	// Install 是一次性安装链接签发/兑换用例。
+	Install *app.InstallService
 	// Tunnel 是 mTLS 隧道服务；仅在 Options.EnableTunnel 时装配。
 	Tunnel *tunnel.Server
 	// Sessions 是隧道会话注册表，供运维查询在线隧道。
@@ -92,7 +106,7 @@ type TunnelOptions struct {
 
 // New 装配需要签发能力的运行时（biz-api）。
 func New(deps *platform.Deps, opts Options) (*Runtime, error) {
-	rt, err := newBase(deps, opts)
+	rt, err := newBase(deps, &opts)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +124,13 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	tokens, err := app.NewTokenService(rt.Devices, opts.PermissionProvider, signer, deps.IDs, issuer, opts.MaxTokenTTL)
+	if opts.IssuedTokenRepository == nil || opts.JTIStore == nil {
+		return nil, errors.New("robotgateway runtime requires issued token repository and jti store for token issuing")
+	}
+	tokens, err := app.NewTokenService(
+		rt.Devices, opts.PermissionProvider, signer, deps.IDs, issuer, opts.MaxTokenTTL,
+		opts.IssuedTokenRepository, opts.JTIStore,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +140,7 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 
 // NewAdmin 装配设备与公钥治理运行时（admin-api），不需要签名私钥。
 func NewAdmin(deps *platform.Deps, opts Options) (*Runtime, error) {
-	return newBase(deps, opts)
+	return newBase(deps, &opts)
 }
 
 // NewTunnel 装配隧道监听运行时（仅设备通道），不需要 token 签发能力。
@@ -132,11 +152,14 @@ func NewTunnel(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if !opts.Tunnel.Enable {
 		return nil, errors.New("robotgateway: tunnel assembly requires Tunnel.Enable")
 	}
-	return newBase(deps, opts)
+	return newBase(deps, &opts)
 }
 
 // newBase 装配共享部分：设备仓储、公钥仓储与两个管理用例。
-func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
+func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
+	if opts == nil {
+		return nil, errors.New("robotgateway runtime options required")
+	}
 	if deps == nil || deps.Config == nil || deps.IDs == nil {
 		return nil, errors.New("robotgateway runtime requires platform config and ID generator")
 	}
@@ -145,6 +168,10 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	keys := opts.KeySetRepository
 	ledger := opts.DeviceLedgerRepository
 	sessionRepo := opts.TunnelSessionRepository
+	installLinks := opts.InstallLinkRepository
+	issuedTokens := opts.IssuedTokenRepository
+	jtiStore := opts.JTIStore
+	snAllocator := opts.SNAllocator
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
@@ -178,6 +205,34 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 			}
 			keys = repository
 		}
+		if installLinks == nil {
+			repository, err := persistence.NewInstallLinkRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			installLinks = repository
+		}
+		if issuedTokens == nil {
+			repository, err := persistence.NewIssuedTokenRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			issuedTokens = repository
+		}
+		if jtiStore == nil {
+			store, err := persistence.NewJTIStore(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			jtiStore = store
+		}
+		if snAllocator == nil {
+			allocator, err := persistence.NewSNAllocator(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			snAllocator = allocator
+		}
 	case devEnv(deps.Config.Env, deps.Config.DB.Driver):
 		if devices == nil {
 			devices = memory.NewDeviceRepository()
@@ -191,11 +246,47 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 		if sessionRepo == nil {
 			sessionRepo = memory.NewTunnelSessionRepository()
 		}
+		if installLinks == nil {
+			installLinks = memory.NewInstallLinkRepository()
+		}
+		if issuedTokens == nil {
+			issuedTokens = memory.NewIssuedTokenRepository()
+		}
+		if jtiStore == nil {
+			jtiStore = memory.NewJTIStore()
+		}
+		if snAllocator == nil {
+			snAllocator = memory.NewSNAllocator()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
 	}
+	if installLinks == nil {
+		installLinks = memory.NewInstallLinkRepository()
+	}
+	if issuedTokens == nil {
+		issuedTokens = memory.NewIssuedTokenRepository()
+	}
+	if jtiStore == nil {
+		jtiStore = memory.NewJTIStore()
+	}
+	if snAllocator == nil {
+		snAllocator = memory.NewSNAllocator()
+	}
+	modelCatalog := opts.ModelCatalog
+	if modelCatalog == nil {
+		catalog, err := memory.NewModelCatalog(nil)
+		if err != nil {
+			return nil, err
+		}
+		modelCatalog = catalog
+	}
+	opts.IssuedTokenRepository = issuedTokens
+	opts.JTIStore = jtiStore
+	opts.SNAllocator = snAllocator
+	opts.ModelCatalog = modelCatalog
 
-	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
+	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs, snAllocator, modelCatalog)
 	if err != nil {
 		return nil, err
 	}
@@ -216,9 +307,17 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	baseURL := strings.TrimSpace(opts.InstallPublicBaseURL)
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_PUBLIC_BASE_URL"))
+	}
+	install, err := app.NewInstallService(devices, installLinks, deps.IDs, baseURL)
+	if err != nil {
+		return nil, err
+	}
 	rt := &Runtime{
 		Devices: devices, Keys: keys, DeviceAdmin: deviceAdmin, KeyAdmin: keyAdmin,
-		DeviceLedger: ledger, DeviceVersions: versions,
+		DeviceLedger: ledger, DeviceVersions: versions, Install: install,
 	}
 
 	if opts.Tunnel.Enable {

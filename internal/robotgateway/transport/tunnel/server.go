@@ -254,6 +254,20 @@ func certPoolNonEmpty(pool *x509.CertPool) bool {
 	return pool != nil && len(pool.Subjects()) > 0
 }
 
+// DisconnectSession 由平台主动踢掉本副本在线会话（设备停用路径）。
+//
+// 无会话时返回 result=offline（幂等成功）；有会话则关闭连接，由 handle 的
+// defer untrack / dropAffinity 清理本地状态与亲和登记。
+func (s *Server) DisconnectSession(ctx context.Context, robotID string) (string, error) {
+	sc, ok := s.lookup(robotID)
+	if !ok {
+		return "offline", nil
+	}
+	s.logger.WarnContext(ctx, "tunnel session disconnected by platform", "robot_id", robotID)
+	_ = sc.conn.Close()
+	return "sent", nil
+}
+
 // RevokeKeys 由平台主动下发 auth.revoke_keys，清空设备信任密钥。
 //
 // 与入站同名帧的区别：设备发来的 auth.revoke_keys 不再触发任何吊销

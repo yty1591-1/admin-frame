@@ -31,6 +31,7 @@ var adminComponents = []string{
 	"/messaging/templates/index.vue",
 	"/robot/device-detail/index.vue",
 	"/robot/device/index.vue",
+	"/robot/control/index.vue",
 	"/robot/versions/index.vue",
 	"/system/audit/exports/index.vue",
 	"/system/audit/index.vue",

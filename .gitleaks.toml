@@ -22,6 +22,11 @@ regexes = [
   # 仅用于放行历史提交中已存在的该向量：gitleaks 扫描的是 git 历史，
   # 删除工作区字面量并不能消除既有 commit 中的命中。
   '''^0123456789abcdef0123456789abcdef$''',
+  # robot 控制台测试用假幂等键（16 位十六进制）；工作区已改为可读常量
+  # idempotency-test-key-01，本条目只放行既有提交中的命中。
+  '''^0123456789abcdef$''',
+  # 同上可读测试幂等键；generic-api-key 仍会命中含 key 的标识符赋值。
+  '''^idempotency-test-key-01$''',
   # pkg/password/argon2.go 的默认参数常量名被 generic-api-key 误判。
   '''^defaultArgon2KeyLen$''',
   # pkg/jwt/manager_test.go 手工构造的 alg=none 测试向量。

@@ -22,9 +22,11 @@ import (
 
 const maxTokenRequestBytes = 16 << 10
 
-// TokenIssuer 签发机器人访问 JWT。
+// TokenIssuer 签发、吊销机器人访问 JWT，并查询可申请能力。
 type TokenIssuer interface {
 	Issue(context.Context, app.TokenIssueRequest) (app.IssuedToken, error)
+	Revoke(context.Context, app.TokenRevokeRequest) (app.RevokedToken, error)
+	Capabilities(ctx context.Context, subject, tenantID, robotID string) (app.RobotCapabilities, error)
 }
 
 // PermissionProvider 查询主体对目标机器人的已授权能力码。
@@ -162,6 +164,130 @@ func (h *Handler) Issue(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	apiresp.JSON(w, http.StatusCreated, 0, "ok", issueResponse{issued.Value, "Bearer", issued.JTI, scopeStrings(issued.Scopes), issued.ExpiresAt.UTC()}, traceID)
 }
+
+type revokeResponse struct {
+	JTI    string `json:"jti"`
+	Status string `json:"status"`
+}
+
+type capabilitiesResponse struct {
+	RobotID string   `json:"robot_id"`
+	Scopes  []string `json:"scopes"`
+}
+
+// Revoke 处理按 jti 吊销请求并完成审计。
+func (h *Handler) Revoke(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	p, ok := auth.FromContext(r.Context())
+	if !ok || strings.TrimSpace(p.SubjectID) == "" {
+		apiresp.FromError(w, apperr.Unauthorized("authentication required"), traceID)
+		return
+	}
+	if p.Channel != auth.ChannelBiz && p.Channel != auth.ChannelAdmin {
+		apiresp.FromError(w, apperr.Forbidden("channel not allowed to revoke robot tokens"), traceID)
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		apiresp.FromError(w, apperr.BadRequest("method not allowed"), traceID)
+		return
+	}
+	jti := strings.TrimSpace(r.PathValue("jti"))
+	if jti == "" {
+		apiresp.FromError(w, apperr.BadRequest("jti required"), traceID)
+		return
+	}
+	tenant := p.CurrentTenant()
+	if tenant == "" {
+		tenant = p.MerchantID
+	}
+	if tenant == "" {
+		apiresp.FromError(w, apperr.Forbidden("tenant context required"), traceID)
+		return
+	}
+	revoked, err := h.issuer.Revoke(r.Context(), app.TokenRevokeRequest{JTI: jti, TenantID: tenant, Subject: p.SubjectID})
+	if err != nil {
+		apiresp.FromError(w, mapTokenError(err), traceID)
+		return
+	}
+	eventID, err := h.ids.NextString()
+	if err != nil {
+		apiresp.FromError(w, apperr.Internal("audit unavailable", err), traceID)
+		return
+	}
+	sum := sha256.Sum256([]byte(revoked.JTI))
+	event := audit.Event{
+		EventID: eventID, Action: audit.ActionRobotTokenRevoke, ActorID: p.SubjectID, ActorType: "user",
+		Channel: string(p.Channel), MerchantID: tenant, ResourceType: "robot_token", ResourceID: hex.EncodeToString(sum[:]),
+		Outcome: audit.OutcomeSuccess, OccurredAt: h.now().UTC(), TraceID: traceID, Service: h.service,
+		Attrs: map[string]string{"jti_sha256": hex.EncodeToString(sum[:]), "status": revoked.Status},
+	}
+	if err := h.audit.Emit(r.Context(), event); err != nil {
+		apiresp.FromError(w, apperr.Internal("audit unavailable", err), traceID)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	apiresp.JSON(w, http.StatusOK, 0, "ok", revokeResponse{JTI: revoked.JTI, Status: revoked.Status}, traceID)
+}
+
+// Capabilities 返回主体对目标机器人的可申请 scope 建议集。
+func (h *Handler) Capabilities(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	p, ok := auth.FromContext(r.Context())
+	if !ok || strings.TrimSpace(p.SubjectID) == "" {
+		apiresp.FromError(w, apperr.Unauthorized("authentication required"), traceID)
+		return
+	}
+	if p.Channel != auth.ChannelBiz && p.Channel != auth.ChannelAdmin {
+		apiresp.FromError(w, apperr.Forbidden("channel not allowed to query robot capabilities"), traceID)
+		return
+	}
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		apiresp.FromError(w, apperr.BadRequest("method not allowed"), traceID)
+		return
+	}
+	robotID := strings.TrimSpace(r.PathValue("robot_id"))
+	if robotID == "" {
+		apiresp.FromError(w, apperr.BadRequest("robot_id required"), traceID)
+		return
+	}
+	tenant := p.CurrentTenant()
+	if tenant == "" {
+		tenant = p.MerchantID
+	}
+	if tenant == "" {
+		apiresp.FromError(w, apperr.Forbidden("tenant context required"), traceID)
+		return
+	}
+	caps, err := h.issuer.Capabilities(r.Context(), p.SubjectID, tenant, robotID)
+	if err != nil {
+		apiresp.FromError(w, mapTokenError(err), traceID)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	scopes := caps.Scopes
+	if scopes == nil {
+		scopes = []string{}
+	}
+	apiresp.JSON(w, http.StatusOK, 0, "ok", capabilitiesResponse{RobotID: caps.RobotID, Scopes: scopes}, traceID)
+}
+
+func mapTokenError(err error) *apperr.AppError {
+	switch {
+	case errors.Is(err, app.ErrTokenNotFound), errors.Is(err, domain.ErrDeviceNotFound), errors.Is(err, domain.ErrIssuedTokenNotFound):
+		return apperr.NotFound("robot token or device not found")
+	case errors.Is(err, app.ErrInvalidTokenRequest), errors.Is(err, domain.ErrInvalidIssuedToken):
+		return apperr.BadRequest("invalid token request")
+	case errors.Is(err, app.ErrDeviceUnavailable):
+		return apperr.Forbidden("device unavailable")
+	default:
+		return apperr.Internal("token operation failed", err)
+	}
+}
+
 func scopeStrings(scopes []domain.Scope) []string {
 	out := make([]string, len(scopes))
 	for i, s := range scopes {

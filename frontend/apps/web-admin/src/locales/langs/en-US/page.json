@@ -74,6 +74,7 @@
     "menu": {
       "device": "Devices",
       "deviceDetail": "Device detail",
+      "control": "Robot monitoring",
       "versions": "Firmware ledger"
     },
     "status": {
@@ -138,6 +139,52 @@
       "tabKeys": "Verification keys",
       "tabLedger": "Firmware ledger"
     },
+    "control": {
+      "title": "Robot monitoring",
+      "refresh": "Refresh status",
+      "availability": "Tunnel status",
+      "availabilityState": {
+        "disabled": "Device disabled",
+        "offline": "Device offline",
+        "keysNotReady": "Keys not ready",
+        "routeUnavailable": "Tunnel route unavailable",
+        "ready": "Tunnel ready"
+      },
+      "session": "Session details",
+      "deviceStatus": "Device status",
+      "tenant": "Tenant",
+      "profile": "Device profile",
+      "firmware": "Firmware version",
+      "rosProfile": "ROS profile",
+      "rosDistro": "ROS distribution",
+      "keysetVersion": "Key set version",
+      "capabilityRevision": "Capability revision",
+      "updatedAt": "Session updated",
+      "grantedScopes": "Granted capabilities",
+      "emptyScopes": "No capabilities are granted to this session",
+      "telemetry": "Live telemetry",
+      "topicsPlaceholder": "Select read-only topics reported by this device",
+      "telemetryEmpty": "No recent samples for the selected topics",
+      "telemetryFailed": "Telemetry could not be loaded; the data may be stale.",
+      "actions": {
+        "title": "Approved actions",
+        "motionStop": "Stop motion",
+        "navigationPause": "Pause navigation",
+        "navigationCancel": "Cancel navigation",
+        "success": "The device confirmed the action",
+        "confirm": "Confirm action",
+        "confirmHint": "This action will be sent to the robot. Verify the device and site state, then enter a reason.",
+        "reasonLabel": "Reason (required)",
+        "reasonPlaceholder": "Reason for this operation",
+        "reasonRequired": "Enter a reason with at least 3 characters",
+        "outcomeUnknown": "No device confirmation was received for {action}; the outcome is unknown.",
+        "verifyFirst": "Verify the robot state before deciding whether to continue.",
+        "verified": "Verified; allow another action"
+      },
+      "firmwareUnknown": "Unknown",
+      "notReported": "Not reported",
+      "loadFailed": "Unable to load robot session status. Check permissions or tunnel service status."
+    },
     "keys": {
       "stage": "Provision key set",
       "revoke": "Revoke all keys",
@@ -162,7 +209,7 @@
         "version": "Version",
         "versionHint": "Increasing identifier, e.g. v2, v3; must not duplicate an existing version",
         "jwks": "JWKS (public keys only)",
-        "jwksHint": "Paste an RFC 7517 public key set, e.g. {\"keys\":[{\"kid\":\"k1\",\"kty\":\"EC\",...}]}"
+        "jwksHint": "Paste RFC 7517 JSON containing a keys array with public key fields such as kid and kty."
       },
       "jwksIssue": {
         "empty": "Paste the JWKS text",

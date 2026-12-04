@@ -5,10 +5,32 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/admin-frame/admin-frame/internal/shared/apiresp"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
+
+// handleDisconnect 处理 POST /internal/v1/robots/{robot_id}/session:disconnect。
+func (r *router) handleDisconnect(w http.ResponseWriter, req *http.Request) {
+	robotID, ok := robotIDFrom(req, w, apiresp.TraceIDFromContext(req.Context()))
+	if !ok {
+		return
+	}
+	var result string
+	r.runIdempotent(w, req, func() error {
+		var err error
+		result, err = r.tunnel.DisconnectSession(req.Context(), robotID)
+		return err
+	}, func(traceID string) {
+		// 幂等回放时 result 为空：首次已成功，按 sent 回放即可。
+		out := result
+		if out == "" {
+			out = "sent"
+		}
+		apiresp.OK(w, map[string]string{"robot_id": robotID, "result": out}, traceID)
+	})
+}
 
 // handleRevoke 处理 POST /internal/v1/robots/{robot_id}/keys:revoke。
 func (r *router) handleRevoke(w http.ResponseWriter, req *http.Request) {
@@ -66,6 +88,13 @@ type subscribeRequest struct {
 	ThrottleMs int    `json:"throttle_ms"`
 }
 
+type subscriptionLeaseRequest struct {
+	OwnerID    string `json:"owner_id"`
+	Topic      string `json:"topic"`
+	ThrottleMs int    `json:"throttle_ms"`
+	TTLSeconds int    `json:"ttl_seconds"`
+}
+
 type publishRequest struct {
 	Topic string          `json:"topic"`
 	Msg   json.RawMessage `json:"msg"`
@@ -94,7 +123,8 @@ func (r *router) handleSubscribe(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.runIdempotent(w, req, func() error {
-		return r.tunnel.Subscribe(req.Context(), robotID, topic, body.ThrottleMs)
+		return r.subscriptionLeases.acquire(req.Context(), robotID, topic,
+			serviceSubscriptionOwner(req.Header.Get(IdentityHeader)), body.ThrottleMs, 0)
 	}, func(traceID string) {
 		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "subscribed": true}, traceID)
 	})
@@ -113,9 +143,62 @@ func (r *router) handleUnsubscribe(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	r.runIdempotent(w, req, func() error {
-		return r.tunnel.Unsubscribe(req.Context(), robotID, topic)
+		return r.subscriptionLeases.release(req.Context(), robotID, topic,
+			serviceSubscriptionOwner(req.Header.Get(IdentityHeader)))
 	}, func(traceID string) {
 		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "subscribed": false}, traceID)
+	})
+}
+
+// handleAcquireSubscription 以短租约订阅只读话题；同设备同话题多 owner 共用一条设备订阅。
+func (r *router) handleAcquireSubscription(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	var body subscriptionLeaseRequest
+	if err := decodeBody(w, req, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid subscription lease body"), traceID)
+		return
+	}
+	topic := strings.TrimSpace(body.Topic)
+	if topic == "" || !validLeaseOwner(body.OwnerID) || body.TTLSeconds < int(minSubscriptionLeaseTTL.Seconds()) || body.TTLSeconds > int(maxSubscriptionLeaseTTL.Seconds()) {
+		apiresp.FromError(w, apperr.BadRequest("invalid subscription lease parameters"), traceID)
+		return
+	}
+	throttleMs := body.ThrottleMs
+	if throttleMs <= 0 {
+		throttleMs = 500
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.subscriptionLeases.acquire(req.Context(), robotID, topic, body.OwnerID, throttleMs, time.Duration(body.TTLSeconds)*time.Second)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "active": true}, traceID)
+	})
+}
+
+// handleReleaseSubscription 释放当前 owner 的话题租约；最后一个 owner 退出时才向设备退订。
+func (r *router) handleReleaseSubscription(w http.ResponseWriter, req *http.Request) {
+	traceID := apiresp.TraceIDFromContext(req.Context())
+	robotID, ok := robotIDFrom(req, w, traceID)
+	if !ok {
+		return
+	}
+	var body subscriptionLeaseRequest
+	if err := decodeBody(w, req, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid subscription lease body"), traceID)
+		return
+	}
+	topic := strings.TrimSpace(body.Topic)
+	if topic == "" || !validLeaseOwner(body.OwnerID) {
+		apiresp.FromError(w, apperr.BadRequest("invalid subscription lease parameters"), traceID)
+		return
+	}
+	r.runIdempotent(w, req, func() error {
+		return r.subscriptionLeases.release(req.Context(), robotID, topic, body.OwnerID)
+	}, func(traceID string) {
+		apiresp.OK(w, map[string]any{"robot_id": robotID, "topic": topic, "active": false}, traceID)
 	})
 }
 

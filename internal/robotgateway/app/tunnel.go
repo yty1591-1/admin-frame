@@ -42,6 +42,9 @@ func (a *TunnelAuthenticator) AuthenticateCertificate(ctx context.Context, certi
 	if err != nil {
 		return TunnelSession{}, fmt.Errorf("%w: device lookup", ErrTunnelIdentity)
 	}
+	if !device.CertificateBound() {
+		return TunnelSession{}, fmt.Errorf("%w: %w", ErrTunnelIdentity, domain.ErrCertificateUnbound)
+	}
 	if device.Status != domain.DeviceActive || device.RobotID != strings.TrimSpace(robotID) {
 		return TunnelSession{}, ErrTunnelIdentity
 	}

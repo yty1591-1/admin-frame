@@ -16,14 +16,38 @@ import (
 )
 
 type fakeIssuer struct {
-	req    app.TokenIssueRequest
-	result app.IssuedToken
-	err    error
+	req          app.TokenIssueRequest
+	result       app.IssuedToken
+	revokeReq    app.TokenRevokeRequest
+	revokeRes    app.RevokedToken
+	capabilities app.RobotCapabilities
+	err          error
 }
 
 func (f *fakeIssuer) Issue(_ context.Context, req app.TokenIssueRequest) (app.IssuedToken, error) {
 	f.req = req
 	return f.result, f.err
+}
+
+func (f *fakeIssuer) Revoke(_ context.Context, req app.TokenRevokeRequest) (app.RevokedToken, error) {
+	f.revokeReq = req
+	if f.err != nil {
+		return app.RevokedToken{}, f.err
+	}
+	if f.revokeRes.JTI == "" {
+		return app.RevokedToken{JTI: req.JTI, Status: "revoked"}, nil
+	}
+	return f.revokeRes, nil
+}
+
+func (f *fakeIssuer) Capabilities(_ context.Context, _, _, robotID string) (app.RobotCapabilities, error) {
+	if f.err != nil {
+		return app.RobotCapabilities{}, f.err
+	}
+	if f.capabilities.RobotID != "" {
+		return f.capabilities, nil
+	}
+	return app.RobotCapabilities{RobotID: robotID, Scopes: []string{"state.read"}}, nil
 }
 
 type fakePermissions struct {
@@ -103,5 +127,54 @@ func TestIssueTokenFailsIfAuditCannotBeWritten(t *testing.T) {
 	h.Issue(w, r)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status=%d", w.Code)
+	}
+}
+
+func TestRevokeTokenAuditsDigestAndMapsNotFound(t *testing.T) {
+	auditor := &fakeAudit{}
+	issuer := &fakeIssuer{revokeRes: app.RevokedToken{JTI: "jti-9", Status: "revoked"}}
+	h, err := NewHandler(HandlerOptions{Issuer: issuer, Permissions: fakePermissions{}, Audit: auditor, IDs: fakeIDs{}, Service: "biz-api", Now: func() time.Time { return time.Unix(100, 0) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/biz/v1/robots/tokens/jti-9/revoke", http.NoBody)
+	r.SetPathValue("jti", "jti-9")
+	r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{Channel: auth.ChannelBiz, SubjectID: "operator", MerchantID: "tenant-1"}))
+	w := httptest.NewRecorder()
+	h.Revoke(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"revoked"`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if issuer.revokeReq.JTI != "jti-9" || issuer.revokeReq.TenantID != "tenant-1" {
+		t.Fatalf("revoke req=%+v", issuer.revokeReq)
+	}
+	if auditor.event.Action != audit.ActionRobotTokenRevoke || strings.Contains(auditor.event.Attrs["jti_sha256"], "jti-9") {
+		t.Fatalf("audit=%+v", auditor.event)
+	}
+
+	issuer.err = app.ErrTokenNotFound
+	r = httptest.NewRequest(http.MethodPost, "/biz/v1/robots/tokens/missing/revoke", http.NoBody)
+	r.SetPathValue("jti", "missing")
+	r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{Channel: auth.ChannelBiz, SubjectID: "operator", MerchantID: "tenant-1"}))
+	w = httptest.NewRecorder()
+	h.Revoke(w, r)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("not found status=%d", w.Code)
+	}
+}
+
+func TestCapabilitiesReturnsAuthorizedScopes(t *testing.T) {
+	issuer := &fakeIssuer{capabilities: app.RobotCapabilities{RobotID: "robot-1", Scopes: []string{"state.read", "motion.command"}}}
+	h, err := NewHandler(HandlerOptions{Issuer: issuer, Permissions: fakePermissions{}, Audit: &fakeAudit{}, IDs: fakeIDs{}, Service: "biz-api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/biz/v1/robots/robot-1/capabilities", http.NoBody)
+	r.SetPathValue("robot_id", "robot-1")
+	r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{Channel: auth.ChannelBiz, SubjectID: "operator", MerchantID: "tenant-1"}))
+	w := httptest.NewRecorder()
+	h.Capabilities(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"motion.command"`) {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }

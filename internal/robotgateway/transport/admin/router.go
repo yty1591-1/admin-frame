@@ -29,12 +29,17 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	deviceWrite := perm(string(iam.PermRobotDeviceWrite))
 	keysRead := perm(string(iam.PermRobotKeysRead))
 	keysWrite := perm(string(iam.PermRobotKeysWrite))
+	controlRead := perm(string(iam.PermRobotControlRead))
+	controlOperate := perm(string(iam.PermRobotControlOperate))
+	controlMotion := perm(string(iam.PermRobotControlMotion))
 
+	mux.Handle("GET /admin/v1/robots/models", authMW(deviceRead(http.HandlerFunc(h.ListModels))))
 	mux.Handle("GET /admin/v1/robots/devices", authMW(deviceRead(http.HandlerFunc(h.List))))
 	mux.Handle("POST /admin/v1/robots/devices", authMW(deviceWrite(http.HandlerFunc(h.Register))))
 	mux.Handle("GET /admin/v1/robots/devices/{robot_id}", authMW(deviceRead(http.HandlerFunc(h.Get))))
 	// 启停走 POST 动作而非 PATCH：它是有审计语义的状态迁移，不是字段编辑。
 	mux.Handle("POST /admin/v1/robots/devices/{robot_id}/status", authMW(deviceWrite(http.HandlerFunc(h.SetStatus))))
+	mux.Handle("POST /admin/v1/robots/devices/{robot_id}/install-links", authMW(deviceWrite(http.HandlerFunc(h.CreateInstallLink))))
 
 	// 公钥挂在设备实体之下（/devices/{robot_id}/keys），而不是 /robots/{robot_id}/keys：
 	// 后者会与 /robots/devices/{robot_id} 在 /robots/devices/keys 上产生模式歧义，
@@ -52,6 +57,12 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 		mux.Handle("GET /admin/v1/robots/versions", authMW(deviceRead(http.HandlerFunc(h.ListVersions))))
 		mux.Handle("GET /admin/v1/robots/versions/summary", authMW(deviceRead(http.HandlerFunc(h.VersionSummary))))
 	}
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/session", authMW(controlRead(http.HandlerFunc(h.ControlSession))))
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/telemetry", authMW(controlRead(http.HandlerFunc(h.ControlTelemetry))))
+	mux.Handle("DELETE /admin/v1/robots/{robot_id}/control/telemetry", authMW(controlRead(http.HandlerFunc(h.ReleaseControlTelemetry))))
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/actions", authMW(controlRead(http.HandlerFunc(h.ListControlActions))))
+	mux.Handle("POST /admin/v1/robots/{robot_id}/control/actions", authMW(controlOperate(http.HandlerFunc(h.ControlAction))))
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/stream", authMW(controlMotion(http.HandlerFunc(h.ControlStream))))
 }
 
 // NewRouter 注册路由并挂接中间件（测试用）。

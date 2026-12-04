@@ -30,7 +30,7 @@
 - 身份认证与联邦接入：[认证与会话](./design/identity/identity-authn.md)、[SLO 与容量](./design/identity/identity-slo.md)、[威胁模型](./design/identity/threat-model.md)、[IdP 配置模板](./design/identity/idp-config-templates.md)。
 - 授权与租户：[IAM 权限模型](./design/iam/rbac-iam.md)、[租户数据生命周期](./design/tenant/tenant-data-lifecycle.md)。
 - 文件与基础设施：[文件存储域](./design/filestore/filestore.md)、[对象存储驱动](./design/storage/storage-s3-oss.md)、[通知渠道](./design/notification/notification-channels.md)。
-- 机器人网关：[后端接入需求基线](./design/robotgateway/backend-integration-requirements.md)。
+- 机器人网关：[平台四层接口目标态](./design/robotgateway/platform-api-surfaces.md)、[后端接入需求基线](./design/robotgateway/backend-integration-requirements.md)。
 - 配置中心：[配置中心规划与评审](./plans/configcenter/config-center-plan.md)同时承载设计基线与后续计划，相关决策和约束见 [`adr/`](./adr/) 与[配置规范](./standards/config-standards.md)。
 
 ### 参考清单

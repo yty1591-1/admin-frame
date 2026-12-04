@@ -48,7 +48,7 @@ func TestIAMPermissionProviderRejectsMismatchedSnapshot(t *testing.T) {
 
 // TestRobotScopeCatalogCoversEveryScope 钉住 scope 与权限码目录的对应关系。
 //
-// 17 条能力授权码与 domain.Scope 是一一对应的契约：少了任何一侧，
+// 能力授权码与 domain.Scope 是一一对应的契约：少了任何一侧，
 // 签发的 token 就会拿到一个永远无法被授予的 scope（恒 403），
 // 或者目录里残留一条无 scope 消费方的死权限点。
 // 这些码必须 channel=biz 且 active：B 端操作员才是实际控制机器人的主体，

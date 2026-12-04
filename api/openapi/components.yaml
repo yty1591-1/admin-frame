@@ -74,7 +74,19 @@ components:
         该码表按 API-04 只增不减，故声明为可扩展开放集合（`x-extensible-enum`）：
         客户端必须对未知码按「未知错误」兜底，不得据此改变已实现分支。
       x-extensible-enum:
-        [40000, 40100, 40300, 40400, 40900, 40951, 40952, 42900, 50000, 50300, 50351]
+        [
+          40000,
+          40100,
+          40300,
+          40400,
+          40900,
+          40951,
+          40952,
+          42900,
+          50000,
+          50300,
+          50351,
+        ]
       x-enum-descriptions:
         - 请求参数非法
         - 未认证或令牌无效
@@ -451,7 +463,8 @@ components:
           description: 特权操作二次认证码；TOTP 6 位或一次性恢复码
     AccountSummary:
       type: object
-      required: [id, subject, channel, status, token_version, created_at, updated_at]
+      required:
+        [id, subject, channel, status, token_version, created_at, updated_at]
       additionalProperties: false
       description: 账号摘要；软删账号同样返回，并附带 deleted_at。
       properties:
@@ -489,7 +502,8 @@ components:
       allOf:
         - $ref: "#/components/schemas/AccountSummary"
         - type: object
-          required: [mfa_enabled, must_change_password, has_password, phone_bound]
+          required:
+            [mfa_enabled, must_change_password, has_password, phone_bound]
           properties:
             mfa_enabled:
               type: boolean
@@ -521,7 +535,16 @@ components:
           minLength: 1
     AuthSession:
       type: object
-      required: [id, current, status, created_at, last_used_at, expires_at, absolute_expires_at]
+      required:
+        [
+          id,
+          current,
+          status,
+          created_at,
+          last_used_at,
+          expires_at,
+          absolute_expires_at,
+        ]
       description: |
         设备会话视图；`id` 为设备（family）ID，同一设备刷新只轮换内部令牌代。
         不包含任何令牌；接口只返回可展示的设备画像与脱敏 IP，不返回 IP / UA 原文或摘要。
@@ -592,95 +615,140 @@ components:
     M2MClient:
       type: object
       description: M2M 机器客户端视图；不含任何密钥材料（docs/design/identity/identity-authn.md 21.2.4）
-      required: [id, client_id, name, status, allowed_channels, allowed_scopes, token_version]
+      required:
+        [
+          id,
+          client_id,
+          name,
+          status,
+          allowed_channels,
+          allowed_scopes,
+          token_version,
+        ]
       properties:
-        id: {type: string}
+        id: { type: string }
         client_id:
           type: string
           description: 形如 svc_<22 字符 base64url>；软删后不可复用
-        name: {type: string}
-        status: {type: string, enum: [active, disabled, deleted]}
+        name: { type: string }
+        status: { type: string, enum: [active, disabled, deleted] }
         allowed_channels:
           type: array
-          items: {type: string, enum: [admin, biz, c]}
+          items: { type: string, enum: [admin, biz, c] }
         allowed_scopes:
           type: array
-          items: {type: string}
-        owner: {type: string}
+          items: { type: string }
+        owner: { type: string }
         token_version:
           type: integer
           minimum: 1
           description: 撤销版本；递增后旧令牌在 60s 内失效
-        rotation_due_at: {type: string, format: date-time}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
-        deleted_at: {type: string, format: date-time}
+        rotation_due_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        deleted_at: { type: string, format: date-time }
     RobotTokenRequest:
       type: object
       required: [robot_id, scopes, proof_jkt, ttl_seconds]
       additionalProperties: false
       properties:
-        robot_id: {type: string, minLength: 1}
+        robot_id: { type: string, minLength: 1 }
         scopes:
           type: array
           minItems: 1
-          items: {type: string}
-        proof_jkt: {type: string, pattern: '^[A-Za-z0-9_-]{43}$'}
-        ttl_seconds: {type: integer, minimum: 1, maximum: 86400}
+          items: { type: string }
+        proof_jkt: { type: string, pattern: "^[A-Za-z0-9_-]{43}$" }
+        ttl_seconds: { type: integer, minimum: 1, maximum: 86400 }
     RobotTokenResponse:
       type: object
       required: [access_token, token_type, jti, scopes, expires_at]
       properties:
-        access_token: {type: string}
-        token_type: {type: string, enum: [Bearer]}
-        jti: {type: string}
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        jti: { type: string }
         scopes:
           type: array
-          items: {type: string}
-        expires_at: {type: string, format: date-time}
+          items: { type: string }
+        expires_at: { type: string, format: date-time }
     RobotDevice:
       type: object
       description: 机器人网关设备注册视图；只含证书指纹，不含证书或私钥。
-      required: [robot_id, tenant_id, certificate_fingerprint, profile, status, created_at, updated_at]
+      required:
+        [
+          robot_id,
+          tenant_id,
+          certificate_fingerprint,
+          profile,
+          status,
+          created_at,
+          updated_at,
+        ]
       properties:
-        robot_id: {type: string}
-        tenant_id: {type: string}
+        robot_id: { type: string }
+        tenant_id: { type: string }
         certificate_fingerprint:
           type: string
-          pattern: '^[0-9a-f]{64}$'
-          description: 设备证书 DER 的 SHA-256 小写十六进制摘要。
-        profile: {type: string}
-        status: {type: string, enum: [active, disabled]}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
+          pattern: "^([0-9a-f]{64})?$"
+          description: 设备证书 DER 的 SHA-256 小写十六进制摘要；空串表示尚未 redeem 绑证。
+        profile: { type: string }
+        status: { type: string, enum: [active, disabled] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RobotDeviceStatusResult:
+      allOf:
+        - $ref: "#/components/schemas/RobotDevice"
+        - type: object
+          properties:
+            tunnel_disconnect:
+              type: string
+              enum: [sent, offline, unconfigured, failed]
+              description: |
+                停用时踢线结果；恢复为 active 时可省略。
+                sent 已下发；offline 当时无会话；unconfigured 隧道未配置；failed 踢线失败。
     RobotDeviceVersion:
       type: object
       description: |
         设备版本台账视图（GA-10）。每设备只保留最近一次 tunnel_hello 上报；
         `firmware_known` / `profile_known` 只表示「能否解析」，不参与鉴权判定。
-      required: [robot_id, firmware_version, firmware_known, ros_profile, profile_known, distro_known, issues, observed_at]
+      required:
+        [
+          robot_id,
+          firmware_version,
+          firmware_known,
+          ros_profile,
+          profile_known,
+          distro_known,
+          issues,
+          observed_at,
+        ]
       properties:
-        robot_id: {type: string}
-        firmware_version: {type: string, description: 上报原文；旧固件可能为空串。}
-        firmware_known: {type: boolean}
-        ros_profile: {type: string, description: "spike / rk3588；未上报为空串。"}
-        profile_known: {type: boolean}
-        ros_distro: {type: string, description: "humble / jazzy；未编译 ROS 后端时缺省。"}
-        distro_known: {type: boolean}
+        robot_id: { type: string }
+        firmware_version:
+          { type: string, description: 上报原文；旧固件可能为空串。 }
+        firmware_known: { type: boolean }
+        ros_profile:
+          { type: string, description: "spike / rk3588；未上报为空串。" }
+        profile_known: { type: boolean }
+        ros_distro:
+          {
+            type: string,
+            description: "humble / jazzy；未编译 ROS 后端时缺省。",
+          }
+        distro_known: { type: boolean }
         issues:
           type: array
           description: 契约偏差清单；空数组表示无偏差。
-          items: {type: string}
-        observed_at: {type: string, format: date-time}
+          items: { type: string }
+        observed_at: { type: string, format: date-time }
     RobotDeviceVersionBucket:
       type: object
       description: 版本分布的一档（profile × 固件版本）。
       required: [ros_profile, firmware_version, firmware_known, count]
       properties:
-        ros_profile: {type: string}
-        firmware_version: {type: string}
-        firmware_known: {type: boolean}
-        count: {type: integer, minimum: 0}
+        ros_profile: { type: string }
+        firmware_version: { type: string }
+        firmware_known: { type: boolean }
+        count: { type: integer, minimum: 0 }
     RobotDeviceVersionListData:
       type: object
       description: 分页形状与全站列表一致（page 从 1 开始）。
@@ -690,9 +758,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RobotDeviceVersion"
-        total: {type: integer, minimum: 0}
-        page: {type: integer, minimum: 1}
-        page_size: {type: integer, minimum: 1, maximum: 100}
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 100 }
     RobotDeviceVersionSummaryData:
       type: object
       required: [items, total]
@@ -701,18 +769,180 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RobotDeviceVersionBucket"
-        total: {type: integer, minimum: 0}
+        total: { type: integer, minimum: 0 }
+    RobotDeviceModel:
+      type: object
+      required: [model_code, name, default_profile, status]
+      properties:
+        model_code:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: 型号段（sn-provisioning `<形态族><载荷级><代次>`）
+        name: { type: string, minLength: 1, description: 市场型号名 }
+        default_profile:
+          { type: string, minLength: 1, description: 未显式传 profile 时的默认能力档 }
+        status: { type: string, enum: [active, retired] }
+    RobotDeviceModelListData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RobotDeviceModel"
     RobotDeviceRegisterRequest:
       type: object
-      required: [robot_id, tenant_id, certificate_fingerprint, profile]
+      description: |
+        目标态优先提交已登记 `model_code`（见 `GET /admin/v1/robots/models`），
+        由平台按 sn-provisioning 生成 `robot_id`；`tenant_id` 可选；证书指纹改走
+        install-links。过渡期仍接受显式 `robot_id` + `certificate_fingerprint` +
+        `profile` 的既有注册形态。
       additionalProperties: false
       properties:
-        robot_id: {type: string, minLength: 1}
-        tenant_id: {type: string, minLength: 1}
+        model_code:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: 已登记型号段（当前内置 Q21/Q31/Q41）；目标态发号必填
+        robot_id:
+          {
+            type: string,
+            minLength: 1,
+            description: 过渡期显式 SN；与 model_code 二选一,
+          }
+        tenant_id:
+          {
+            type: string,
+            minLength: 1,
+            description: 可选；未分配前禁止 B 端签发 token,
+          }
         certificate_fingerprint:
           type: string
-          pattern: '^[0-9a-fA-F]{64}$'
-        profile: {type: string, minLength: 1}
+          pattern: "^[0-9a-fA-F]{64}$"
+          description: 过渡期可绑；目标态改走 install redeem
+        profile:
+          {
+            type: string,
+            minLength: 1,
+            description: 可选；缺省时使用型号目录 default_profile,
+          }
+    RobotInstallLink:
+      type: object
+      required: [robot_id, install_url, expires_at]
+      properties:
+        robot_id: { type: string }
+        install_url: { type: string, format: uri }
+        expires_at: { type: string, format: date-time }
+    RobotControlActionName:
+      type: string
+      description: 封闭动作名；完整集合以服务端 ControlActions 目录为准
+      enum:
+        - motion.stop
+        - motion.zero
+        - motion.cmd_vel_limited
+        - motion.set_manual_mode
+        - motion.speed_low
+        - motion.speed_medium
+        - motion.speed_high
+        - motion.lease_acquire
+        - motion.lease_release
+        - navigation.pause
+        - navigation.resume
+        - navigation.cancel
+        - navigation.announce_stop_sources
+        - navigation.mission_submit
+        - navigation.set_cur_goal
+        - navigation.move_web
+        - navigation.move_command_stop
+        - navigation.set_speed
+        - navigation.publish_global_path
+        - localization.set_initialpose
+        - nav.charge_start
+        - nav.charge_cancel
+        - nav.charge_exit
+        - nav.charge_power_on
+        - nav.charge_power_off
+        - body.stand
+        - body.lie
+        - body.connect
+        - body.disconnect
+        - body.confirm_safe_release
+        - body.general_mode
+        - body.stair_enter
+        - hmi.alarm_button_enable
+        - voice.speak
+        - voice.reload
+        - safety.emergency_stop
+        - safety.set_emergency_stop
+    RobotControlActionRequest:
+      type: object
+      additionalProperties: false
+      required: [action, reason]
+      properties:
+        action:
+          $ref: "#/components/schemas/RobotControlActionName"
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 255
+        params:
+          type: object
+          description: 强类型参数；由动作定义，禁止传入 ROS 资源名
+    RobotControlActionResult:
+      type: object
+      required: [robot_id, action, accepted, executed_at]
+      properties:
+        robot_id: { type: string }
+        action:
+          $ref: "#/components/schemas/RobotControlActionName"
+        accepted: { type: boolean, enum: [true] }
+        executed_at: { type: string, format: date-time }
+    RobotControlActionListItem:
+      type: object
+      required:
+        [action, available, danger_level, motion_restricted, kind, scope]
+      properties:
+        action:
+          $ref: "#/components/schemas/RobotControlActionName"
+        available: { type: boolean }
+        unavailable_reason:
+          type: string
+          enum:
+            [
+              device_disabled,
+              session_unavailable,
+              scope_denied,
+              resource_unregistered,
+            ]
+        danger_level: { type: string, enum: [low, medium, high] }
+        motion_restricted: { type: boolean }
+        kind: { type: string, enum: [service, publish] }
+        scope: { type: string }
+    RobotControlActionListData:
+      type: object
+      required: [robot_id, items]
+      properties:
+        robot_id: { type: string }
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RobotControlActionListItem"
+    RobotCapabilitiesData:
+      type: object
+      required: [robot_id, scopes]
+      properties:
+        robot_id: { type: string }
+        scopes:
+          type: array
+          items: { type: string }
+          description: 可申请的 scope 建议集（非实时 ROS 图）
+    RobotTokenRevokeResponse:
+      type: object
+      required: [jti, status]
+      properties:
+        jti: { type: string }
+        status: { type: string, enum: [revoked] }
     RobotDeviceListData:
       type: object
       required: [items, total, page, page_size]
@@ -721,16 +951,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RobotDevice"
-        total: {type: integer}
-        page: {type: integer, minimum: 1}
-        page_size: {type: integer, minimum: 1, maximum: 100}
+        total: { type: integer }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 100 }
     RobotKeySetStageRequest:
       type: object
       description: 只接受公钥 JWKS；出现任何私钥成员（d/p/q/dp/dq/qi/oth/k）将被拒绝。
       required: [version, jwks]
       additionalProperties: false
       properties:
-        version: {type: string, minLength: 1}
+        version: { type: string, minLength: 1 }
         jwks:
           type: string
           description: RFC 7517 JWKS 文本；每项必须带唯一 `kid` 与 `kty`。
@@ -738,12 +968,12 @@ components:
       type: object
       required: [robot_id, version, status, created_at]
       properties:
-        robot_id: {type: string}
-        version: {type: string}
+        robot_id: { type: string }
+        version: { type: string }
         status:
           type: string
           enum: [provisioning, active, retired, revoked]
-        created_at: {type: string, format: date-time}
+        created_at: { type: string, format: date-time }
     RobotKeySetVersionListData:
       type: object
       required: [items, total]
@@ -752,26 +982,27 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RobotKeySetVersion"
-        total: {type: integer}
+        total: { type: integer }
     M2MTokenRequest:
       type: object
       description: RFC 6749 客户端凭据请求（application/x-www-form-urlencoded）
       required: [grant_type, scope]
       properties:
-        grant_type: {type: string, enum: [client_credentials]}
+        grant_type: { type: string, enum: [client_credentials] }
         scope:
           type: string
           description: 空格分隔的权限码；必填、无隐式默认值，必须同时命中客户端与服务端白名单
-        client_id: {type: string, description: Basic 认证时可省略}
-        client_secret: {type: string, description: Basic 认证时可省略；禁止经 query 传参}
+        client_id: { type: string, description: Basic 认证时可省略 }
+        client_secret:
+          { type: string, description: Basic 认证时可省略；禁止经 query 传参 }
     M2MTokenResponse:
       type: object
       required: [access_token, token_type, expires_in, scope]
       properties:
-        access_token: {type: string}
-        token_type: {type: string, enum: [Bearer]}
-        expires_in: {type: integer, minimum: 300, maximum: 3600}
-        scope: {type: string}
+        access_token: { type: string }
+        token_type: { type: string, enum: [Bearer] }
+        expires_in: { type: integer, minimum: 300, maximum: 3600 }
+        scope: { type: string }
     OAuth2Error:
       type: object
       description: RFC 6749 5.2 错误体；本仓库统一信封的显式例外
@@ -779,8 +1010,15 @@ components:
       properties:
         error:
           type: string
-          enum: [invalid_request, invalid_client, invalid_scope, unsupported_grant_type, temporarily_unavailable]
-        error_description: {type: string}
+          enum:
+            [
+              invalid_request,
+              invalid_client,
+              invalid_scope,
+              unsupported_grant_type,
+              temporarily_unavailable,
+            ]
+        error_description: { type: string }
     SCIMUser:
       type: object
       description: SCIM 2.0 User（RFC 7643）；响应体不使用统一信封
@@ -788,8 +1026,8 @@ components:
       properties:
         schemas:
           type: array
-          items: {type: string}
-        id: {type: string, description: 服务端生成，稳定不可变}
+          items: { type: string }
+        id: { type: string, description: 服务端生成，稳定不可变 }
         externalId:
           type: string
           description: IdP 侧用户 ID；必填，幂等键，重复返回 409 uniqueness
@@ -799,10 +1037,10 @@ components:
         name:
           type: object
           properties:
-            formatted: {type: string}
-            givenName: {type: string}
-            familyName: {type: string}
-        displayName: {type: string}
+            formatted: { type: string }
+            givenName: { type: string }
+            familyName: { type: string }
+        displayName: { type: string }
         active:
           type: boolean
           description: false 等价于停用：撤销全部会话并递增 token_version
@@ -815,9 +1053,9 @@ components:
           items:
             type: object
             properties:
-              value: {type: string}
-              display: {type: string}
-              type: {type: string}
+              value: { type: string }
+              display: { type: string }
+              type: { type: string }
         meta:
           $ref: "#/components/schemas/SCIMMeta"
     SCIMGroup:
@@ -827,31 +1065,32 @@ components:
       properties:
         schemas:
           type: array
-          items: {type: string}
-        id: {type: string}
-        externalId: {type: string, description: 必填，幂等键，provider 内唯一}
-        displayName: {type: string, description: 必填；group_role_map 的映射键}
+          items: { type: string }
+        id: { type: string }
+        externalId: { type: string, description: 必填，幂等键，provider 内唯一 }
+        displayName:
+          { type: string, description: 必填；group_role_map 的映射键 }
         members:
           type: array
           items:
             type: object
             required: [value]
             properties:
-              value: {type: string, description: 账号 ID 或 externalId}
-              display: {type: string}
-              type: {type: string}
+              value: { type: string, description: 账号 ID 或 externalId }
+              display: { type: string }
+              type: { type: string }
         meta:
           $ref: "#/components/schemas/SCIMMeta"
     SCIMMeta:
       type: object
       properties:
-        resourceType: {type: string}
-        created: {type: string, format: date-time}
-        lastModified: {type: string, format: date-time}
+        resourceType: { type: string }
+        created: { type: string, format: date-time }
+        lastModified: { type: string, format: date-time }
         version:
           type: string
           description: 弱 ETag（W/"<version>"），与 If-Match 校验同源
-        location: {type: string}
+        location: { type: string }
     SCIMListResponse:
       type: object
       description: SCIM 列表响应（RFC 7644 §3.4.2）
@@ -859,13 +1098,13 @@ components:
       properties:
         schemas:
           type: array
-          items: {type: string}
-        totalResults: {type: integer}
-        startIndex: {type: integer, minimum: 1}
-        itemsPerPage: {type: integer}
+          items: { type: string }
+        totalResults: { type: integer }
+        startIndex: { type: integer, minimum: 1 }
+        itemsPerPage: { type: integer }
         Resources:
           type: array
-          items: {type: object}
+          items: { type: object }
     SCIMPatchRequest:
       type: object
       description: SCIM PATCH（RFC 7644 §3.5.2）；仅 add / replace / remove
@@ -873,14 +1112,14 @@ components:
       properties:
         schemas:
           type: array
-          items: {type: string}
+          items: { type: string }
         Operations:
           type: array
           items:
             type: object
             required: [op]
             properties:
-              op: {type: string, enum: [add, replace, remove]}
+              op: { type: string, enum: [add, replace, remove] }
               path:
                 type: string
                 description: 限定 active / userName / externalId / displayName / name / members
@@ -892,40 +1131,50 @@ components:
       properties:
         schemas:
           type: array
-          items: {type: string}
-        status: {type: string}
+          items: { type: string }
+        status: { type: string }
         scimType:
           type: string
-          enum: [invalidSyntax, invalidValue, invalidPath, invalidFilter, noTarget, mutability, uniqueness]
-        detail: {type: string}
+          enum:
+            [
+              invalidSyntax,
+              invalidValue,
+              invalidPath,
+              invalidFilter,
+              noTarget,
+              mutability,
+              uniqueness,
+            ]
+        detail: { type: string }
     SCIMToken:
       type: object
       description: SCIM 令牌视图；不含原文
       required: [id, provider, fingerprint, status, created_at]
       properties:
-        id: {type: string}
-        provider: {type: string}
-        fingerprint: {type: string}
-        status: {type: string, enum: [active, retiring, revoked]}
-        created_by: {type: string}
-        created_at: {type: string, format: date-time}
-        expires_at: {type: string, format: date-time}
-        revoked_at: {type: string, format: date-time}
+        id: { type: string }
+        provider: { type: string }
+        fingerprint: { type: string }
+        status: { type: string, enum: [active, retiring, revoked] }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: string, format: date-time }
     SCIMGroupSummary:
       type: object
       description: 管理端组视图（含映射角色与成员数量）
-      required: [id, external_id, display_name, mapped_role, member_count, version]
+      required:
+        [id, external_id, display_name, mapped_role, member_count, version]
       properties:
-        id: {type: string}
-        external_id: {type: string}
-        display_name: {type: string}
+        id: { type: string }
+        external_id: { type: string }
+        display_name: { type: string }
         mapped_role:
           type: string
           description: 映射到的 A 端角色 code；空串表示未映射（不产生授权）
-        member_count: {type: integer}
-        version: {type: integer}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
+        member_count: { type: integer }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     InstallState:
       type: object
       description: |
@@ -933,7 +1182,7 @@ components:
         业务进程按 ADR-0018 决定降级或失败关闭；`lease_until` 只在 `installing` 有值。
       required: [env, status, version, updated_at]
       properties:
-        env: {type: string}
+        env: { type: string }
         status:
           type: string
           enum: [pending, installing, ready, failed]
@@ -953,13 +1202,13 @@ components:
             首装为空数组；repair 期间 apply 只接受白名单内的键。
           items:
             type: string
-        lease_until: {type: string, format: date-time}
+        lease_until: { type: string, format: date-time }
         version:
           type: integer
           format: int64
-        last_error: {type: string}
-        updated_at: {type: string, format: date-time}
-        completed_at: {type: string, format: date-time}
+        last_error: { type: string }
+        updated_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
     InstallGap:
       type: object
       description: |
@@ -967,8 +1216,8 @@ components:
         「为什么进程起不来」，前端据此高亮需要填写的字段。
       required: [namespace, key, reason]
       properties:
-        namespace: {type: string}
-        key: {type: string}
+        namespace: { type: string }
+        key: { type: string }
         reason:
           type: string
           enum:
@@ -1120,7 +1369,7 @@ components:
       description: SCIM 令牌缺失或无效；只接受 scim_ 前缀令牌
       headers:
         WWW-Authenticate:
-          schema: {type: string}
+          schema: { type: string }
       content:
         application/scim+json:
           schema:
@@ -1152,7 +1401,7 @@ components:
       description: 超过单令牌或单 IP 限流；带 Retry-After
       headers:
         Retry-After:
-          schema: {type: integer, minimum: 1}
+          schema: { type: integer, minimum: 1 }
       content:
         application/scim+json:
           schema:

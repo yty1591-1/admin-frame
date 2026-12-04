@@ -43,7 +43,9 @@ func TestTokenServiceIssuesScopedRobotAudienceToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer := &testSigner{}
-	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, signer, testIDs{value: "jti-1"}, "platform-test", 10*time.Minute)
+	issuedRepo := memory.NewIssuedTokenRepository()
+	jtiStore := memory.NewJTIStore()
+	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, signer, testIDs{value: "jti-1"}, "platform-test", 10*time.Minute, issuedRepo, jtiStore)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +74,10 @@ func TestTokenServiceIssuesScopedRobotAudienceToken(t *testing.T) {
 	if !ok || cnf["jkt"] != strings.Repeat("A", 43) {
 		t.Fatalf("cnf claim = %#v", claims.Extra["cnf"])
 	}
+	record, err := issuedRepo.Get(ctx, "jti-1")
+	if err != nil || record.RobotID != "robot-1" || record.TenantID != "tenant-1" {
+		t.Fatalf("issued registry = %+v err=%v", record, err)
+	}
 }
 
 func TestTokenServiceRejectsTenantAndScopeEscalation(t *testing.T) {
@@ -82,7 +88,7 @@ func TestTokenServiceRejectsTenantAndScopeEscalation(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer := &testSigner{}
-	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, signer, testIDs{"jti-1"}, "platform-test", time.Minute)
+	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, signer, testIDs{"jti-1"}, "platform-test", time.Minute, memory.NewIssuedTokenRepository(), memory.NewJTIStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +108,7 @@ func TestTokenServiceRejectsTenantAndScopeEscalation(t *testing.T) {
 
 func TestTokenServiceRejectsInvalidRequestAndTTL(t *testing.T) {
 	devices := memory.NewDeviceRepository()
-	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, &testSigner{}, testIDs{"jti-1"}, "issuer", time.Minute)
+	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.subscribe"}}, &testSigner{}, testIDs{"jti-1"}, "issuer", time.Minute, memory.NewIssuedTokenRepository(), memory.NewJTIStore())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +120,59 @@ func TestTokenServiceRejectsInvalidRequestAndTTL(t *testing.T) {
 	request.TTL = time.Minute + time.Second
 	if _, err := service.Issue(context.Background(), request); !errors.Is(err, ErrTokenTTLTooLong) {
 		t.Fatalf("ttl error = %v", err)
+	}
+}
+
+func TestTokenServiceRevokesAndListsCapabilities(t *testing.T) {
+	ctx := context.Background()
+	devices := memory.NewDeviceRepository()
+	device, err := domain.NewDevice(1, "robot-1", "tenant-1", strings.Repeat("a", 64), "profile-v1", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devices.Create(ctx, device); err != nil {
+		t.Fatal(err)
+	}
+	issuedRepo := memory.NewIssuedTokenRepository()
+	jtiStore := memory.NewJTIStore()
+	service, err := NewTokenService(devices, testPermissions{scopes: []string{"state.read", "motion.command"}}, &testSigner{}, testIDs{value: "jti-rev"}, "platform-test", time.Hour, issuedRepo, jtiStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.now = func() time.Time { return time.Unix(2000, 0).UTC() }
+	issued, err := service.Issue(ctx, TokenIssueRequest{
+		Subject: "op-1", TenantID: "tenant-1", RobotID: "robot-1",
+		Scopes: []string{"state.read"}, ProofJKT: strings.Repeat("A", 43), TTL: 10 * time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := service.Capabilities(ctx, "op-1", "tenant-1", "robot-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caps.RobotID != "robot-1" || len(caps.Scopes) != 2 {
+		t.Fatalf("capabilities=%+v", caps)
+	}
+	if _, err := service.Capabilities(ctx, "op-1", "other", "robot-1"); !errors.Is(err, domain.ErrDeviceNotFound) {
+		t.Fatalf("cross-tenant capabilities err=%v", err)
+	}
+	revoked, err := service.Revoke(ctx, TokenRevokeRequest{JTI: issued.JTI, TenantID: "tenant-1", Subject: "op-1"})
+	if err != nil || revoked.Status != "revoked" {
+		t.Fatalf("revoke=%+v err=%v", revoked, err)
+	}
+	again, err := service.Revoke(ctx, TokenRevokeRequest{JTI: issued.JTI, TenantID: "tenant-1", Subject: "op-1"})
+	if err != nil || again.Status != "revoked" {
+		t.Fatalf("idempotent revoke=%+v err=%v", again, err)
+	}
+	if consumed, err := jtiStore.Consume(ctx, "robot-1", issued.JTI, time.Unix(2600, 0).UTC()); err != nil || consumed {
+		t.Fatalf("anti-replay after revoke: consumed=%v err=%v", consumed, err)
+	}
+	if _, err := service.Revoke(ctx, TokenRevokeRequest{JTI: issued.JTI, TenantID: "other", Subject: "op-1"}); !errors.Is(err, ErrTokenNotFound) {
+		t.Fatalf("cross-tenant revoke err=%v", err)
+	}
+	if _, err := service.Revoke(ctx, TokenRevokeRequest{JTI: "missing", TenantID: "tenant-1", Subject: "op-1"}); !errors.Is(err, ErrTokenNotFound) {
+		t.Fatalf("missing revoke err=%v", err)
 	}
 }
 

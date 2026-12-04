@@ -1,10 +1,16 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 9.8.0
+  version: 9.10.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    9.10.0：新增 `GET /admin/v1/robots/models`（纯增量）——内置四足导盲/展示/消防
+    型号目录只读；`model_code` 发号须命中目录；后续扩展 A 端型号 CRUD。
+    9.9.0：机器人控制面目标态（纯增量）——`GET .../control/actions` 动态目录、
+    `POST .../install-links`、`GET .../control/stream`（WebSocket）；动作枚举扩展；
+    设备注册请求支持 `model_code`；停用语义含主动断连。详见
+    `docs/design/robotgateway/platform-api-surfaces.md`。
     9.8.0：新增 `POST /admin/v1/install/import`（纯增量）——首装期导入 YAML/JSON
     配置文件并按当前环境校验取值；透传 config-api，需 `X-Config-Install-Token`。
     9.7.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/admin/v1/files*` 列表 /
@@ -424,16 +430,28 @@ paths:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-approve'
   /admin/v1/tenants/{id}/approval/reject:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-reject'
+  /admin/v1/robots/models:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-models'
   /admin/v1/robots/devices:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-devices'
   /admin/v1/robots/devices/{robot_id}:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device'
   /admin/v1/robots/devices/{robot_id}/status:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
+  /admin/v1/robots/devices/{robot_id}/install-links:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-install-links'
   /admin/v1/robots/devices/{robot_id}/keys:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
   /admin/v1/robots/devices/{robot_id}/version:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-version'
+  /admin/v1/robots/{robot_id}/control/session:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-session'
+  /admin/v1/robots/{robot_id}/control/telemetry:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-telemetry'
+  /admin/v1/robots/{robot_id}/control/actions:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-actions'
+  /admin/v1/robots/{robot_id}/control/stream:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-control-stream'
   /admin/v1/robots/versions:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-versions'
   /admin/v1/robots/versions/summary:
@@ -464,4 +482,3 @@ components:
       type: http
       scheme: bearer
       description: "SCIM 目录同步令牌（Bearer scim_<32B base64url>）。只能访问 /admin/scim/v2/*，不能调用任何 /{端}/v1/* 业务端点；A 端账号 JWT 也不能调用 SCIM（docs/design/identity/identity-authn.md 21.1.2）。"
-

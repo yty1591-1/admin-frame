@@ -1,4 +1,8 @@
 import type {
+  RobotControlActionPayload,
+  RobotControlActionResult,
+  RobotControlSession,
+  RobotControlTelemetry,
   RobotDevice,
   RobotDeviceListData,
   RobotDeviceListParams,
@@ -109,6 +113,50 @@ export async function listRobotDeviceVersionsApi(
 export async function getRobotDeviceVersionSummaryApi(): Promise<RobotDeviceVersionSummaryData> {
   return requestClient.get<RobotDeviceVersionSummaryData>(
     `${BASE}/versions/summary`,
+  );
+}
+
+/** 查询设备登记与隧道会话状态；不创建订阅，也不执行控制操作。 */
+export async function getRobotControlSessionApi(
+  robotId: string,
+): Promise<RobotControlSession> {
+  return requestClient.get<RobotControlSession>(
+    `${BASE}/${encodeURIComponent(robotId)}/control/session`,
+  );
+}
+
+/** 读取会话当前声明的白名单遥测并续订本登录会话的短租约。 */
+export async function getRobotControlTelemetryApi(
+  robotId: string,
+  topics: string[],
+  leaseId: string,
+): Promise<RobotControlTelemetry> {
+  return requestClient.get<RobotControlTelemetry>(
+    `${BASE}/${encodeURIComponent(robotId)}/control/telemetry`,
+    { params: { topics: topics.join(','), lease_id: leaseId } },
+  );
+}
+
+/** 释放当前登录会话持有的遥测订阅租约。 */
+export async function releaseRobotControlTelemetryApi(
+  robotId: string,
+  topics: string[],
+  leaseId: string,
+): Promise<void> {
+  await requestClient.delete(
+    `${BASE}/${encodeURIComponent(robotId)}/control/telemetry`,
+    { params: { topics: topics.join(','), lease_id: leaseId } },
+  );
+}
+
+/** 执行固定目录中的 admin 机器人动作。写请求由 requestClient 注入幂等键。 */
+export async function executeRobotControlActionApi(
+  robotId: string,
+  payload: RobotControlActionPayload,
+): Promise<RobotControlActionResult> {
+  return requestClient.post<RobotControlActionResult>(
+    `${BASE}/${encodeURIComponent(robotId)}/control/actions`,
+    payload,
   );
 }
 

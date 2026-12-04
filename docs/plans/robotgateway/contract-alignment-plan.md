@@ -1,7 +1,7 @@
 # 机器人网关 0.1.0 契约对齐开发规划
 
 > **状态**：执行中（v1.0，2026-12-01）；基线 `e48a893`（`v1.5.0-21`）
-> **定位**：把 [ROS 网关文档包](../ros-gateway/README.md)（`ros-gateway` 0.1.0，快照 `1975a65`）与本仓库 `internal/robotgateway`、`cmd/robot-tunnel` 之间的契约差距，拆成按序可执行、可验收、可回滚的任务包
+> **定位**：把上游 `ros-gateway` 0.1.0 契约（平台侧收口见 [后端接入要求](../../design/robotgateway/backend-integration-requirements.md)）与本仓库 `internal/robotgateway`、`cmd/robot-tunnel` 之间的契约差距，拆成按序可执行、可验收、可回滚的任务包
 > **效力**：任务范围与验收标准对合入有约束力；关闭须回写「六、状态跟踪」并附命令与输出
 > **上游任务**：[剩余工作规划](../remaining-work-plan.md) `RW-10`～`RW-17`（本文件是它们的落地版，编号映射见 §4.0）
 > **相关决策**：[ADR-0021](../../adr/0021-robot-tunnel-internal-control-api.md)（内部通道形态）、[ADR-0022](../../adr/0022-robot-telemetry-snapshot.md)（遥测落地）
@@ -16,7 +16,7 @@
 
 | 项 | 取值 |
 |---|---|
-| 上游契约 | `docs/plans/ros-gateway/`，19 文件，网关版本 `0.1.0` |
+| 上游契约 | `ros-gateway` 0.1.0（外仓运维/集成文档）；本仓收口见 `docs/design/robotgateway/` |
 | 本仓库隧道实现 | `internal/robotgateway/transport/tunnel/server.go`，215 行，单文件会话循环 |
 | 本仓库设备身份 | `internal/robotgateway/app/tunnel.go`（mTLS + 证书指纹绑定） |
 | 本仓库密钥预置 | `internal/robotgateway/app/provision.go`（`auth.keys` → 等 `auth.keys.ack` → 激活） |

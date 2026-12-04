@@ -23,10 +23,23 @@ type stubDevices struct {
 }
 
 func (s *stubDevices) Register(_ context.Context, in app.DeviceRegistration) (domain.Device, error) {
-	if _, exists := s.devices[in.RobotID]; exists {
+	robotID := strings.TrimSpace(in.RobotID)
+	if robotID == "" && strings.TrimSpace(in.ModelCode) != "" {
+		code := strings.ToUpper(strings.TrimSpace(in.ModelCode))
+		sn, err := domain.BuildSN(code, "2647", 1)
+		if err != nil {
+			return domain.Device{}, err
+		}
+		robotID = sn
+	}
+	profile := strings.TrimSpace(in.Profile)
+	if profile == "" {
+		profile = domain.DefaultDeviceProfile
+	}
+	if _, exists := s.devices[robotID]; exists {
 		return domain.Device{}, domain.ErrDeviceConflict
 	}
-	device, err := domain.NewDevice(1, in.RobotID, in.TenantID, in.CertificateFingerprint, in.Profile, time.Unix(1, 0))
+	device, err := domain.NewDevice(1, robotID, in.TenantID, in.CertificateFingerprint, profile, time.Unix(1, 0))
 	if err != nil {
 		return domain.Device{}, err
 	}
@@ -59,6 +72,10 @@ func (s *stubDevices) SetStatus(_ context.Context, robotID, status string) (doma
 	device.Status = domain.DeviceStatus(status)
 	s.devices[robotID] = device
 	return device, nil
+}
+
+func (s *stubDevices) ListModels(context.Context) ([]domain.DeviceModel, error) {
+	return domain.BuiltinDeviceModels(), nil
 }
 
 type stubKeys struct {
@@ -149,6 +166,39 @@ func TestRegisterDeviceEmitsAudit(t *testing.T) {
 	// 审计里只能出现指纹摘要，绝不能出现证书或私钥。
 	if recorder.events[0].Attrs["cert_sha256"] != testFingerprint {
 		t.Fatalf("attrs=%v", recorder.events[0].Attrs)
+	}
+}
+
+func TestRegisterDeviceByModelCodeEmitsAudit(t *testing.T) {
+	handler, _, _, recorder := newTestHandler(t)
+	body := `{"model_code":"Q21","tenant_id":"t-1"}`
+	req := withPrincipal(httptest.NewRequest(http.MethodPost, "/admin/v1/robots/devices", strings.NewReader(body)), auth.ChannelAdmin)
+	rec := httptest.NewRecorder()
+	handler.Register(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "XSQ2126470000168") && !strings.Contains(rec.Body.String(), "XSQ21") {
+		t.Fatalf("body missing allocated sn: %s", rec.Body.String())
+	}
+	if recorder.events[0].Attrs["model_code"] != "Q21" {
+		t.Fatalf("attrs=%v", recorder.events[0].Attrs)
+	}
+}
+
+func TestListModelsReturnsBuiltinCatalog(t *testing.T) {
+	handler, _, _, _ := newTestHandler(t)
+	req := withPrincipal(httptest.NewRequest(http.MethodGet, "/admin/v1/robots/models", http.NoBody), auth.ChannelAdmin)
+	rec := httptest.NewRecorder()
+	handler.ListModels(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	for _, name := range []string{"四足导盲", "四足展示", "四足消防"} {
+		if !strings.Contains(rec.Body.String(), name) {
+			t.Fatalf("missing model %q in %s", name, rec.Body.String())
+		}
 	}
 }
 

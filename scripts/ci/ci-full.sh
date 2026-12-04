@@ -114,6 +114,22 @@ IAM_TEST_MYSQL_DSN="${MYSQL_DSN}" \
   MIGRATE_DSN="${MIGRATE_DSN}" \
   CI_STRICT=1 bash scripts/ci/ci-run.sh ci-gates
 
+# 步骤 3/5 与镜像扫描互不抢 MySQL，可与远端 integration∥image 一样并行。
+# -race 仍串在 integration 之后，避免与集成包同时打满 CPU/CGO。
+image_pid=""
+image_log="${ROOT}/tmp/ci/ci-full-image.log"
+mkdir -p "${ROOT}/tmp/ci"
+if [[ "${SKIP_IMAGE}" -eq 0 ]]; then
+  step 5/5 "镜像 Trivy 扫描（后台并行，对齐 CI image job）: ${IMAGES}"
+  (
+    IMAGES="${IMAGES}" bash scripts/ci/check-image-scan.sh
+  ) >"${image_log}" 2>&1 &
+  image_pid=$!
+  echo "    image pid=${image_pid} log=${image_log}"
+else
+  echo; echo "=== [5/5] 镜像扫描已跳过（--skip-image）"
+fi
+
 if [[ "${SKIP_INTEGRATION}" -eq 0 ]]; then
   step 3/5 "tests/integration/...（CI integration job，-p 1 串行）"
   # 对齐 scripts/ci/run-integration-tests.sh 的 env：只有这一步才注入 Redis / S3。
@@ -140,11 +156,15 @@ else
   echo; echo "=== [4/5] -race 已跳过（--skip-race）"
 fi
 
-if [[ "${SKIP_IMAGE}" -eq 0 ]]; then
-  step 5/5 "镜像 Trivy 扫描（CI image job）: ${IMAGES}"
-  IMAGES="${IMAGES}" bash scripts/ci/check-image-scan.sh
-else
-  echo; echo "=== [5/5] 镜像扫描已跳过（--skip-image）"
+if [[ -n "${image_pid}" ]]; then
+  echo; echo "==> 等待镜像扫描结束（pid=${image_pid}）"
+  if ! wait "${image_pid}"; then
+    echo "FAIL: image scan（详见 ${image_log}）" >&2
+    tail -n 80 "${image_log}" >&2 || true
+    exit 1
+  fi
+  echo "OK: image scan"
+  cat "${image_log}"
 fi
 
 echo

@@ -98,7 +98,7 @@ local-certs:
 	bash deploy/compose/scripts/gen-dev-tunnel-certs.sh
 
 local-tunnel: local-certs
-	$(COMPOSE_LOCAL) --profile tunnel up -d --build --wait robot-tunnel
+	ROBOT_TUNNEL_INTERNAL_URL=http://robot-tunnel:8091 $(COMPOSE_LOCAL) --profile tunnel up -d --build --wait robot-tunnel admin-api
 
 # 重跑安装向导（config-api 需已就绪；ready 时为空操作）
 local-install: local-env
@@ -420,10 +420,12 @@ gitee-job:
 
 # 本地一键对齐远端 CI（CI-17）：严格模式，任何跳过即失败；需 IAM_TEST_MYSQL_DSN。
 # 无 MySQL 时用 make ci-full 拉起 compose 再跑。调试门禁可 CI_STRICT=0。
+# 默认经 ci-run.sh 以 make -j（CI_PARALLEL，默认≤8）并发跑门禁，对齐远端多 job。
 ci:
 	CI_STRICT=1 bash scripts/ci/ci-run.sh ci-gates
 
 # 门禁目标清单（被 ci-run / ci-full 调用；不要直接当「可跳过版」入口）。
+# 各项彼此独立；并发由 ci-run.sh 的 make -j 控制，勿在此加顺序依赖。
 ci-gates: fmt-check tidy-check lint test-ci vuln check-deps check-transport check-layering check-ci-paths check-ci-parity check-debug secrets check-no-static-config check-migrations check-reliability check-observability check-git check-release check-sbom check-runbooks check-oncall check-audit check-license check-codegen check-perf check-openapi check-idempotency check-outbox check-authn check-alerts check-backup check-configcenter check-secret-provider check-tenant check-authz check-featureflag check-resilience check-notification check-filestore check-load-baseline check-migration-gate build
 
 # CI-16：workflow job ↔ 本地入口一致性（防「某个 job 在本地根本没有入口」）。

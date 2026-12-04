@@ -1,0 +1,122 @@
+openapi: 3.0.3
+info:
+  title: Robot Tunnel Install API
+  version: 1.0.0
+  description: |
+    机器人隧道进程的安装兑换面（与 `/internal/v1` 服务身份面分离）。
+
+    边界与鉴权：
+    - 挂在 tunnel install HTTP 口；鉴权靠一次性安装 token（admin 签发的 install-link），
+      **不**使用 `X-Service-Identity`。
+    - 设备口 `:9443` 只承载 mTLS 行帧；本面只做证书/指纹绑定兑换。
+    - 禁止通过本面下发 JWT 签发私钥或业务控制能力。
+    - 详见 `docs/design/robotgateway/platform-api-surfaces.md` §2.1.3。
+
+    错误码约定与 internal 信封一致：`40100` 安装凭证无效、`40300` 已兑换或机器人停用、
+    `40400` 链接不存在、`40900` 指纹冲突、`50000` 内部错误。
+servers:
+  - url: http://localhost:8092
+    description: 隧道进程 install HTTP（示例；部署以配置为准）
+paths:
+  /install/v1/redeem:
+    post:
+      tags: [install]
+      summary: 兑换一次性安装链接并绑定设备指纹
+      description: |
+        机端持 admin 签发的一次性 URL/token 调用本接口，提交证书指纹（或 CSR 证明材料）。
+        成功后该链接作废；设备方可进入正式 `tunnel_hello` 登录流程。
+      operationId: redeemInstallLink
+      security:
+        - installToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallRedeemRequest'
+      responses:
+        "200":
+          description: 兑换成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallRedeemResponse'
+        "401":
+          description: 安装凭证缺失或无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: 已兑换、过期或设备停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: 安装链接不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "409":
+          description: 指纹与既有绑定冲突
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "500":
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+components:
+  securitySchemes:
+    installToken:
+      type: http
+      scheme: bearer
+      bearerFormat: install-link-token
+      description: admin 签发的一次性安装 token（亦可由部署约定放在 URL 查询参数，语义等价）
+  schemas:
+    InstallRedeemRequest:
+      type: object
+      required: [robot_id, cert_fingerprint]
+      properties:
+        robot_id:
+          type: string
+          minLength: 1
+          description: 目标设备 SN（须与安装链接绑定一致）
+        cert_fingerprint:
+          type: string
+          minLength: 8
+          description: 设备客户端证书指纹（十六进制或约定规范化形式）
+        csr_pem:
+          type: string
+          description: 可选；若走 CSR 签发路径时提交 PEM
+    InstallRedeemResponse:
+      type: object
+      required: [robot_id, bound, redeemed_at]
+      properties:
+        robot_id:
+          type: string
+        bound:
+          type: boolean
+          description: 指纹是否已写入绑定
+        redeemed_at:
+          type: string
+          format: date-time
+        expires_hint:
+          type: string
+          format: date-time
+          description: 可选；提示证书或会话材料有效期
+    ErrorEnvelope:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+        trace_id:
+          type: string

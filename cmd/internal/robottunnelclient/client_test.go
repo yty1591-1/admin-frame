@@ -54,6 +54,28 @@ func TestRevokeKeysSendsIdentityAndIdempotencyKey(t *testing.T) {
 	}
 }
 
+func TestDisconnectSessionReturnsResult(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"message":"ok","data":{"robot_id":"robot-1","result":"sent"}}`))
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "admin-api", server.Client())
+	result, err := client.DisconnectSession(context.Background(), "robot-1")
+	if err != nil {
+		t.Fatalf("踢线失败: %v", err)
+	}
+	if result != "sent" {
+		t.Fatalf("result=%q", result)
+	}
+	if gotPath != "/internal/v1/robots/robot-1/session:disconnect" {
+		t.Fatalf("路径错误: %s", gotPath)
+	}
+}
+
 // 40900 映射为 ErrSessionUnavailable，供调用方区分「设备离线」与「隧道故障」。
 func TestRevokeKeysMapsSessionUnavailable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -175,6 +197,57 @@ func TestTelemetryParsesSamples(t *testing.T) {
 	}
 	if len(samples) != 1 || samples[0].Topic != "/battery_state" || samples[0].ReceivedAgeMs != 120 {
 		t.Fatalf("解析错误: %+v", samples)
+	}
+}
+
+func TestSubscriptionLeaseRequestsCarryOwnerAndTTL(t *testing.T) {
+	var calls []struct {
+		method string
+		path   string
+		body   string
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		calls = append(calls, struct {
+			method string
+			path   string
+			body   string
+		}{r.Method, r.URL.Path, string(body)})
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "admin-api", server.Client())
+	owner := strings.Repeat("a", 64)
+	if err := client.AcquireSubscriptionLease(context.Background(), "robot-1", "/battery_state", owner, 500, 20*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.ReleaseSubscriptionLease(context.Background(), "robot-1", "/battery_state", owner); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0].path != "/internal/v1/robots/robot-1/subscriptions:acquire" || calls[1].path != "/internal/v1/robots/robot-1/subscriptions:release" {
+		t.Fatalf("lease calls=%+v", calls)
+	}
+	if !strings.Contains(calls[0].body, `"owner_id":"`+owner+`"`) || !strings.Contains(calls[0].body, `"ttl_seconds":20`) {
+		t.Fatalf("acquire body=%s", calls[0].body)
+	}
+}
+
+func TestCallServiceUsesCallerIdempotencyKey(t *testing.T) {
+	// 可读测试向量，避免十六进制字面量触发 gitleaks generic-api-key。
+	const key = "idempotency-test-key-01"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Idempotency-Key"); got != key {
+			t.Errorf("idempotency key=%q want %q", got, key)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"data":{}}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, "admin-api", server.Client())
+	if err := client.CallServiceWithIdempotencyKey(context.Background(), "robot-1", "/stop", nil, key); err != nil {
+		t.Fatal(err)
 	}
 }
 

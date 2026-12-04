@@ -3,7 +3,7 @@
 - 状态：Accepted（2026-12-01）
 - 日期：2026-12-01
 - 决策人：架构组 / 机器人网关组
-- 关联：[ADR-0021](0021-robot-tunnel-internal-control-api.md)（读取通道）、[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-09` / `GA-10`）、[隧道协议 §8](../plans/ros-gateway/docs/integration/tunnel-protocol.md)（遥测下行）、[能力清单 §10](../plans/ros-gateway/docs/integration/capability-manifest.md)（「假可用」教训）
+- 关联：[ADR-0021](0021-robot-tunnel-internal-control-api.md)（读取通道）、[契约对齐规划](../plans/robotgateway/contract-alignment-plan.md)（`GA-09` / `GA-10`）、[后端接入要求](../design/robotgateway/backend-integration-requirements.md)（遥测下行与能力清单收口）
 
 ## 背景
 
@@ -98,7 +98,7 @@ type TelemetrySink interface {
 | `robotgateway_tunnel_telemetry_total{topic}` | 收到的遥测条数 |
 | `robotgateway_tunnel_telemetry_dropped_total{reason}` | 丢弃条数，`reason` ∈ `unsubscribed` / `no_session` / `cache_evicted` / `malformed` |
 
-强制理由来自一次真实事故：设备侧 `capability_manifest` 曾把 8 个「从未建立订阅」的话题报为可用，客户端订阅成功但永远没有数据（见[能力清单 §10](../plans/ros-gateway/docs/integration/capability-manifest.md)）。平台侧如果对「订阅了但没数据」不做区分，会重演同一类问题——所以 `unsubscribed` 与 `no_session` 必须是两个不同的 `reason`，且都能被告警取到。
+强制理由来自一次真实事故：设备侧 `capability_manifest` 曾把 8 个「从未建立订阅」的话题报为可用，客户端订阅成功但永远没有数据（见[后端接入要求](../design/robotgateway/backend-integration-requirements.md) 与契约对齐规划中的能力清单收口）。平台侧如果对「订阅了但没数据」不做区分，会重演同一类问题——所以 `unsubscribed` 与 `no_session` 必须是两个不同的 `reason`，且都能被告警取到。
 
 ### 6. 订阅关系由隧道进程维护，与授权解耦
 

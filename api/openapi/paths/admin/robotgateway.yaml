@@ -4,6 +4,35 @@
 # robot:keys:read / robot:keys:write。设备与公钥变更都会直接影响
 # 该设备后续全部 WS 鉴权，因此写操作全部落审计（AUD-01）。
 
+admin-v1-robots-models:
+  get:
+    tags: [robot]
+    summary: 查询可发号型号目录
+    description: |
+      需要 `robot:device:read`。返回当前 Registry 可发号型号
+      （暂时内置四足导盲 / 展示 / 消防）；后续扩展为 A 端型号 CRUD。
+    operationId: adminListRobotModels
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: 型号目录
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceModelListData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
 admin-v1-robots-devices:
   get:
     tags: [robot]
@@ -56,10 +85,12 @@ admin-v1-robots-devices:
     tags: [robot]
     summary: 注册机器人网关设备
     description: |
-      需要 `robot:device:write`。绑定 `robot_id`、租户与设备证书指纹；
-      `robot_id` 与证书指纹各带唯一约束，重复注册返回冲突而非覆盖
-      （覆盖等于静默把已有设备的证书指向新设备）。
-      写 `robot.device.register` 审计事件。
+      需要 `robot:device:write`。目标态提交 `model_code`（型号段），平台按
+      sn-provisioning 生成 16 位 `robot_id`（品牌 + 型号 + ISO 年周 + 流水 + 校验位）；
+      `tenant_id` / `certificate_fingerprint` 可选（指纹改走 install redeem）。
+      过渡期仍接受显式 `robot_id`（与 `model_code` 二选一）+ `profile`。
+      `robot_id` 与证书指纹各带唯一约束，重复注册返回冲突而非覆盖。
+      写 `robot.device.register` 审计事件（含 `model_code` 摘要字段）。
     operationId: adminRegisterRobotDevice
     security:
       - bearerAuth: []
@@ -132,8 +163,10 @@ admin-v1-robots-device-status:
     tags: [robot]
     summary: 启停机器人网关设备
     description: |
-      需要 `robot:device:write`。停用后该设备的隧道登录与 token 签发都会被拒绝；
+      需要 `robot:device:write`。停用后该设备的隧道登录与 token 签发都会被拒绝，
+      并经 internal `session:disconnect` **主动断开**现有隧道连接；
       已预置的公钥保留，恢复时无需重新 provision。写 `robot.device.status` 审计事件。
+      响应含 `tunnel_disconnect`（sent/offline/unconfigured/failed）。
     operationId: adminSetRobotDeviceStatus
     security:
       - bearerAuth: []
@@ -166,7 +199,7 @@ admin-v1-robots-device-status:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../components.yaml#/components/schemas/RobotDevice"
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceStatusResult"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "401":
@@ -298,8 +331,8 @@ admin-v1-robots-keys:
                       type: object
                       required: [robot_id, status, tunnel_dispatch]
                       properties:
-                        robot_id: {type: string}
-                        status: {type: string, enum: [revoked]}
+                        robot_id: { type: string }
+                        status: { type: string, enum: [revoked] }
                         tunnel_dispatch:
                           type: string
                           enum: [sent, offline, unconfigured, failed]
@@ -354,6 +387,359 @@ admin-v1-robots-device-version:
       "500":
         $ref: "../../components.yaml#/components/responses/InternalError"
 
+admin-v1-robots-control-session:
+  get:
+    tags: [robot]
+    summary: 查询机器人控制台会话状态
+    description: |
+      需要 `robot:control:read`。返回设备登记状态、隧道连接/密钥就绪状态及已授予能力。
+      设备已登记但离线时返回 200 且 `availability=offline`；未登记设备返回 404。
+      本接口不创建遥测订阅，也不执行控制动作。
+    operationId: adminGetRobotControlSession
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: 控制台设备与会话状态
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      required:
+                        [
+                          robot_id,
+                          tenant_id,
+                          device_status,
+                          profile,
+                          availability,
+                          connected,
+                          keys_ready,
+                          firmware_known,
+                          profile_known,
+                          granted_scopes,
+                          read_topics,
+                          routable,
+                        ]
+                      properties:
+                        robot_id: { type: string }
+                        tenant_id: { type: string }
+                        device_status:
+                          { type: string, enum: [active, disabled] }
+                        profile: { type: string }
+                        availability:
+                          {
+                            type: string,
+                            enum:
+                              [
+                                disabled,
+                                offline,
+                                keys_not_ready,
+                                route_unavailable,
+                                ready,
+                              ],
+                          }
+                        connected: { type: boolean }
+                        keys_ready: { type: boolean }
+                        keyset_version: { type: string }
+                        firmware_version: { type: string }
+                        firmware_known: { type: boolean }
+                        ros_profile: { type: string }
+                        profile_known: { type: boolean }
+                        ros_distro: { type: string }
+                        capability_revision: { type: string }
+                        granted_scopes:
+                          type: array
+                          items: { type: string }
+                        read_topics:
+                          type: array
+                          items: { type: string }
+                          description: 当前设备会话能力清单内的只读话题，可用于后续白名单遥测查询
+                        routable: { type: boolean }
+                        updated_at: { type: string, format: date-time }
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+
+admin-v1-robots-control-telemetry:
+  get:
+    tags: [robot]
+    summary: 查询机器人白名单遥测快照
+    description: |
+      需要 `robot:control:read`。话题须来自当前设备会话的只读能力清单；每个 admin 登录会话
+      自动续订不超过 8 个话题的短租约，页面退出时通过 DELETE 主动释放，租约 20 秒后自动过期。
+      不接受任意 ROS topic，也不返回历史数据。
+    operationId: adminGetRobotControlTelemetry
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+      - in: query
+        name: topics
+        required: true
+        description: 设备会话 `read_topics` 中选择的 1-8 个话题，逗号分隔
+        schema: { type: string }
+      - in: query
+        name: lease_id
+        required: true
+        description: 当前控制台页面实例的随机不透明 ID
+        schema: { type: string, minLength: 32, maxLength: 64 }
+    responses:
+      "200":
+        description: 最新遥测样本
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      required: [robot_id, samples]
+                      properties:
+                        robot_id: { type: string }
+                        samples:
+                          type: array
+                          items:
+                            type: object
+                            required: [topic, msg, received_age_ms, received_at]
+                            properties:
+                              topic: { type: string }
+                              msg: { type: object }
+                              received_age_ms: { type: integer }
+                              received_at: { type: string, format: date-time }
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+  delete:
+    tags: [robot]
+    summary: 释放当前登录会话的遥测订阅租约
+    description: 只释放当前 admin 登录会话持有的 topic 租约；其他观察者仍在订阅时不会向设备退订。
+    operationId: adminReleaseRobotControlTelemetry
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+      - in: query
+        name: topics
+        required: true
+        schema: { type: string }
+      - in: query
+        name: lease_id
+        required: true
+        schema: { type: string, minLength: 32, maxLength: 64 }
+    responses:
+      "200":
+        description: 订阅租约已释放或已不存在
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+
+admin-v1-robots-device-install-links:
+  post:
+    tags: [robot]
+    summary: 签发设备一次性安装链接
+    description: |
+      需要 `robot:device:write`。生成绑定 `robot_id` 的一次性 URL（单次兑换、TTL）；
+      机端兑换走 tunnel install 面 `POST /install/v1/redeem`，不经本管理面绑证。
+      目标态契约，见 `docs/design/robotgateway/platform-api-surfaces.md` §2.1.3。
+    operationId: adminCreateRobotInstallLink
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              ttl_seconds:
+                type: integer
+                minimum: 60
+                maximum: 86400
+                description: 省略时使用服务端默认 TTL
+    responses:
+      "201":
+        description: 已签发一次性安装链接
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotInstallLink"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
+admin-v1-robots-control-actions:
+  get:
+    tags: [robot]
+    summary: 查询当前可执行的封闭控制动作目录
+    description: |
+      需要 `robot:control:read`。返回 RBAC ∩ 设备 granted_scopes ∩ resourceCatalog
+      裁剪后的动作列表；前端只渲染本接口结果，不得本地写死全量按钮。
+    operationId: adminListRobotControlActions
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+    responses:
+      "200":
+        description: 动作目录
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotControlActionListData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+  post:
+    tags: [robot]
+    summary: 执行封闭目录中的机器人控制动作
+    description: |
+      需要 `robot:control:operate`（运动受限动作另需 `robot:control:motion`）。
+      action 名由服务端映射到固定 tunnel 资源，调用者不能传 ROS service/topic 名。
+      每次请求需要操作原因与 `Idempotency-Key`；超时结果可能未知，不得换新键自动重试运动类。
+      每次尝试均写 `robot.control.action` 审计。目录见 `docs/design/robotgateway/platform-api-surfaces.md` §2.3。
+    operationId: adminExecuteRobotControlAction
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+      - in: header
+        name: Idempotency-Key
+        required: true
+        schema: { type: string, minLength: 16, maxLength: 128 }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../../components.yaml#/components/schemas/RobotControlActionRequest"
+    responses:
+      "200":
+        description: 设备已确认执行动作
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotControlActionResult"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+
+admin-v1-robots-control-stream:
+  get:
+    tags: [robot]
+    summary: A 端遥控速度流（WebSocket 升级）
+    description: |
+      需要 `robot:control:motion`。HTTP 升级为 WebSocket 后，客户端按 ≤20Hz 发送
+      Twist 帧（须含 `linear`/`angular`）；服务端经 internal publish 写入
+      `/cmd_vel_limited`。会话须在线且具备 `motion.command`；闲置 1s、断连或关页
+      自动下发零速。建议先经 `motion.lease_acquire` 取得设备侧租约。
+    operationId: adminRobotControlStream
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: path
+        name: robot_id
+        required: true
+        schema: { type: string }
+    responses:
+      "101":
+        description: Switching Protocols（WebSocket）
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "404":
+        $ref: "../../components.yaml#/components/responses/NotFound"
+      "409":
+        $ref: "../../components.yaml#/components/responses/Conflict"
+      "503":
+        $ref: "../../components.yaml#/components/responses/ServiceUnavailable"
+
 admin-v1-robots-versions:
   get:
     tags: [robot]
@@ -367,10 +753,10 @@ admin-v1-robots-versions:
     parameters:
       - in: query
         name: ros_profile
-        schema: {type: string}
+        schema: { type: string }
       - in: query
         name: firmware_version
-        schema: {type: string}
+        schema: { type: string }
       - $ref: "../../components.yaml#/components/parameters/Page"
       - $ref: "../../components.yaml#/components/parameters/PageSize"
     responses:

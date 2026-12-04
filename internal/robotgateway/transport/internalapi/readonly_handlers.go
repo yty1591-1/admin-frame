@@ -162,6 +162,12 @@ func (r *router) handleSession(w http.ResponseWriter, req *http.Request) {
 				"robot_id", robotID, "error", routeErr)
 		}
 	}
+	if state.GrantedScopes == nil {
+		state.GrantedScopes = []string{}
+	}
+	if state.ReadTopics == nil {
+		state.ReadTopics = []string{}
+	}
 	apiresp.OK(w, sessionResponse{
 		RobotID:            state.RobotID,
 		Connected:          state.Connected,
@@ -174,6 +180,7 @@ func (r *router) handleSession(w http.ResponseWriter, req *http.Request) {
 		ROSDistro:          state.ROSDistro,
 		CapabilityRevision: state.CapabilityRevision,
 		GrantedScopes:      state.GrantedScopes,
+		ReadTopics:         state.ReadTopics,
 		Pod:                pod,
 		Routable:           routable,
 		UpdatedAt:          state.UpdatedAt,
@@ -192,6 +199,7 @@ type sessionResponse struct {
 	ROSDistro          string   `json:"ros_distro,omitempty"`
 	CapabilityRevision string   `json:"capability_revision,omitempty"`
 	GrantedScopes      []string `json:"granted_scopes"`
+	ReadTopics         []string `json:"read_topics"`
 	// Pod 是处理本请求的副本名；空表示未装配会话亲和。
 	Pod string `json:"pod,omitempty"`
 	// Routable 表示注册表指向本副本且记录未过期。

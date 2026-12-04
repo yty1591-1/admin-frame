@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/admin-frame/admin-frame/internal/iam"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 )
 
@@ -35,11 +36,19 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 	router := NewRouter(h, authMW, nil)
 
 	cases := []string{
+		http.MethodGet + " /admin/v1/robots/models",
 		http.MethodGet + " /admin/v1/robots/devices",
 		http.MethodPost + " /admin/v1/robots/devices",
 		http.MethodGet + " /admin/v1/robots/devices/robot-1",
 		http.MethodPost + " /admin/v1/robots/devices/robot-1/status",
+		http.MethodPost + " /admin/v1/robots/devices/robot-1/install-links",
 		http.MethodGet + " /admin/v1/robots/devices/robot-1/keys",
+		http.MethodGet + " /admin/v1/robots/robot-1/control/session",
+		http.MethodGet + " /admin/v1/robots/robot-1/control/telemetry",
+		http.MethodDelete + " /admin/v1/robots/robot-1/control/telemetry",
+		http.MethodGet + " /admin/v1/robots/robot-1/control/actions",
+		http.MethodPost + " /admin/v1/robots/robot-1/control/actions",
+		http.MethodGet + " /admin/v1/robots/robot-1/control/stream",
 		http.MethodPost + " /admin/v1/robots/devices/robot-1/keys",
 		http.MethodDelete + " /admin/v1/robots/devices/robot-1/keys",
 	}
@@ -60,6 +69,65 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/devices/robot-1", http.NoBody))
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("未声明方法 %s 应被拒绝，实际 status=%d", http.MethodDelete, rec.Code)
+	}
+}
+
+func TestControlSessionUsesDedicatedPermission(t *testing.T) {
+	h, err := NewHandler(HandlerOptions{
+		Devices: &stubDevices{devices: map[string]domain.Device{}},
+		Keys:    &stubKeys{staged: map[string]string{}},
+		Audit:   &recordingAudit{},
+		IDs:     &countingIDs{},
+		Service: "admin-api",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	permissions := map[string]bool{}
+	perm := func(code string) func(http.Handler) http.Handler {
+		permissions[code] = true
+		return func(_ http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if code != string(iam.PermRobotControlRead) {
+					t.Errorf("control route permission=%q", code)
+				}
+				w.WriteHeader(http.StatusForbidden)
+			})
+		}
+	}
+	router := NewRouter(h, nil, perm)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", http.NoBody))
+	if rec.Code != http.StatusForbidden || !permissions[string(iam.PermRobotControlRead)] {
+		t.Fatalf("status=%d permissions=%v", rec.Code, permissions)
+	}
+}
+
+func TestControlActionsUseDedicatedOperatePermission(t *testing.T) {
+	h, err := NewHandler(HandlerOptions{
+		Devices: &stubDevices{devices: map[string]domain.Device{}},
+		Keys:    &stubKeys{staged: map[string]string{}},
+		Audit:   &recordingAudit{},
+		IDs:     &countingIDs{},
+		Service: "admin-api",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	permissions := map[string]bool{}
+	perm := func(code string) func(http.Handler) http.Handler {
+		permissions[code] = true
+		return func(http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+			})
+		}
+	}
+	router := NewRouter(h, nil, perm)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/admin/v1/robots/robot-1/control/actions", http.NoBody))
+	if rec.Code != http.StatusForbidden || !permissions[string(iam.PermRobotControlOperate)] {
+		t.Fatalf("status=%d permissions=%v", rec.Code, permissions)
 	}
 }
 

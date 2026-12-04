@@ -40,9 +40,12 @@ func TestNewDeviceRejectsInvalidIdentity(t *testing.T) {
 	if !errors.Is(err, ErrInvalidDevice) {
 		t.Fatalf("NewDevice() error = %v", err)
 	}
-	_, err = NewDevice(1, "robot", "", strings.Repeat("a", 64), "profile", time.Now())
+	_, err = NewDevice(1, "robot", "tenant", strings.Repeat("a", 64), "", time.Now())
 	if !errors.Is(err, ErrInvalidDevice) {
-		t.Fatalf("NewDevice() missing tenant error = %v", err)
+		t.Fatalf("NewDevice() missing profile error = %v", err)
+	}
+	if _, err = NewDevice(1, "robot", "", strings.Repeat("a", 64), "profile", time.Now()); err != nil {
+		t.Fatalf("NewDevice() empty tenant should be allowed: %v", err)
 	}
 	_, err = NewDevice(0, "robot", "tenant", strings.Repeat("a", 64), "profile", time.Now())
 	if !errors.Is(err, ErrInvalidDevice) {
