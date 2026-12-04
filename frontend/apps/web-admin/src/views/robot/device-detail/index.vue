@@ -280,7 +280,9 @@ onMounted(async () => {
             v-if="robotId"
             v-access:code="'robot:control:read'"
             size="small"
-            @click="router.push(`/robot/control/${encodeURIComponent(robotId)}`)"
+            @click="
+              router.push(`/robot/control/${encodeURIComponent(robotId)}`)
+            "
           >
             {{ $t('page.robot.menu.control') }}
           </Button>

@@ -65,7 +65,10 @@ const canReadTelemetry = computed(
 const sessionReady = computed(() => session.value?.availability === 'ready');
 const topicOptions = computed(() =>
   canReadTelemetry.value
-    ? (session.value?.read_topics ?? []).map((topic) => ({ label: topic, value: topic }))
+    ? (session.value?.read_topics ?? []).map((topic) => ({
+        label: topic,
+        value: topic,
+      }))
     : [],
 );
 let pollTimer: ReturnType<typeof setInterval> | undefined;
@@ -74,7 +77,9 @@ let telemetryRequest = 0;
 function createLeaseId() {
   const bytes = new Uint8Array(16);
   globalThis.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
+    '',
+  );
 }
 
 const leaseId = createLeaseId();
@@ -428,7 +433,9 @@ onBeforeUnmount(() => {
           {{ session.keyset_version || $t('page.robot.control.notReported') }}
         </Descriptions.Item>
         <Descriptions.Item :label="$t('page.robot.control.capabilityRevision')">
-          {{ session.capability_revision || $t('page.robot.control.notReported') }}
+          {{
+            session.capability_revision || $t('page.robot.control.notReported')
+          }}
         </Descriptions.Item>
         <Descriptions.Item
           :label="$t('page.robot.control.updatedAt')"
@@ -460,14 +467,22 @@ onBeforeUnmount(() => {
           <Button
             v-access:code="'robot:control:operate'"
             danger
-            :disabled="!sessionReady || !session.granted_scopes.includes('motion.command') || outcomeUnknown"
+            :disabled="
+              !sessionReady ||
+              !session.granted_scopes.includes('motion.command') ||
+              outcomeUnknown
+            "
             @click="openAction('motion.stop')"
           >
             {{ actionLabels['motion.stop'] }}
           </Button>
           <Button
             v-access:code="'robot:control:operate'"
-            :disabled="!sessionReady || !session.granted_scopes.includes('nav.mission') || outcomeUnknown"
+            :disabled="
+              !sessionReady ||
+              !session.granted_scopes.includes('nav.mission') ||
+              outcomeUnknown
+            "
             @click="openAction('navigation.pause')"
           >
             {{ actionLabels['navigation.pause'] }}
@@ -475,7 +490,11 @@ onBeforeUnmount(() => {
           <Button
             v-access:code="'robot:control:operate'"
             danger
-            :disabled="!sessionReady || !session.granted_scopes.includes('nav.mission') || outcomeUnknown"
+            :disabled="
+              !sessionReady ||
+              !session.granted_scopes.includes('nav.mission') ||
+              outcomeUnknown
+            "
             @click="openAction('navigation.cancel')"
           >
             {{ actionLabels['navigation.cancel'] }}
@@ -542,7 +561,9 @@ onBeforeUnmount(() => {
                 JSON.stringify(sample.msg, null, 2)
               }}</pre>
             </div>
-            <Tag :color="sample.received_age_ms > 15_000 ? 'warning' : 'default'">
+            <Tag
+              :color="sample.received_age_ms > 15_000 ? 'warning' : 'default'"
+            >
               {{ sample.received_age_ms }} ms
             </Tag>
           </div>
@@ -556,7 +577,9 @@ onBeforeUnmount(() => {
         :open="Boolean(selectedAction)"
         :title="selectedAction ? actionLabels[selectedAction] : ''"
         :confirm-loading="actionSubmitting"
-        :ok-button-props="{ disabled: actionReason.trim().length < 3 || outcomeUnknown }"
+        :ok-button-props="{
+          disabled: actionReason.trim().length < 3 || outcomeUnknown,
+        }"
         :ok-text="$t('page.robot.control.actions.confirm')"
         :cancel-text="$t('page.robot.common.cancel')"
         @cancel="closeAction"
