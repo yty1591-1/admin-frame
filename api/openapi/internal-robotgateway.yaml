@@ -1,9 +1,10 @@
 openapi: 3.0.3
 info:
   title: Robot Tunnel Internal API
-  version: 1.0.0
+  version: 1.1.0
   description: |
     机器人隧道进程（`cmd/robot-tunnel`）的集群内控制接口（ADR-0021）。
+    1.1.0：新增 `POST .../session:disconnect`（停用设备时踢掉在线会话）。
 
     边界与鉴权：
     - 仅集群内可达，挂在隧道进程的探针 HTTP 端口（默认 8091）；设备口 `:9443`
@@ -387,6 +388,31 @@ paths:
           $ref: '#/components/responses/NotFound'
         "500":
           $ref: '#/components/responses/Internal'
+  /internal/v1/robots/{robot_id}/session:disconnect:
+    post:
+      tags: [session]
+      summary: 断开设备隧道在线会话
+      description: |
+        平台停用设备时调用：若本副本有在线会话则主动踢线，拒绝后续业务帧直至
+        设备重新 `tunnel_hello`。无在线会话时返回成功且 `result=offline`（幂等）。
+        详见 `docs/design/robotgateway/platform-api-surfaces.md` §2.1.2 / §5。
+      operationId: disconnectRobotSession
+      parameters:
+        - $ref: '#/components/parameters/RobotID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        "200":
+          description: 已处理（含 offline 幂等）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDisconnectResponse'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "500":
+          $ref: '#/components/responses/Internal'
 components:
   parameters:
     RobotID:
@@ -533,6 +559,16 @@ components:
         pod_ip: {type: string}
         generation: {type: integer, format: int64, description: 连接令牌，仅比较相等；不表示先后次序}
         expires_at: {type: string, format: date-time}
+    SessionDisconnectResponse:
+      type: object
+      required: [robot_id, result]
+      properties:
+        robot_id:
+          type: string
+        result:
+          type: string
+          enum: [sent, offline]
+          description: sent 已踢线；offline 当时无在线会话（幂等成功）
     SessionResponse:
       type: object
       required: [robot_id, connected, keys_ready, firmware_known, profile_known, granted_scopes, read_topics, routable, updated_at]

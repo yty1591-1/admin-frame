@@ -54,6 +54,28 @@ func TestRevokeKeysSendsIdentityAndIdempotencyKey(t *testing.T) {
 	}
 }
 
+func TestDisconnectSessionReturnsResult(t *testing.T) {
+	var gotPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"code":0,"message":"ok","data":{"robot_id":"robot-1","result":"sent"}}`))
+	}))
+	defer server.Close()
+
+	client := New(server.URL, "admin-api", server.Client())
+	result, err := client.DisconnectSession(context.Background(), "robot-1")
+	if err != nil {
+		t.Fatalf("踢线失败: %v", err)
+	}
+	if result != "sent" {
+		t.Fatalf("result=%q", result)
+	}
+	if gotPath != "/internal/v1/robots/robot-1/session:disconnect" {
+		t.Fatalf("路径错误: %s", gotPath)
+	}
+}
+
 // 40900 映射为 ErrSessionUnavailable，供调用方区分「设备离线」与「隧道故障」。
 func TestRevokeKeysMapsSessionUnavailable(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -213,7 +235,8 @@ func TestSubscriptionLeaseRequestsCarryOwnerAndTTL(t *testing.T) {
 }
 
 func TestCallServiceUsesCallerIdempotencyKey(t *testing.T) {
-	const key = "0123456789abcdef"
+	// 可读测试向量，避免十六进制字面量触发 gitleaks generic-api-key。
+	const key = "idempotency-test-key-01"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Idempotency-Key"); got != key {
 			t.Errorf("idempotency key=%q want %q", got, key)

@@ -82,8 +82,8 @@ func TestControlSessionUsesDedicatedPermission(t *testing.T) {
 	permissions := map[string]bool{}
 	perm := func(code string) func(http.Handler) http.Handler {
 		permissions[code] = true
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return func(_ http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if code != string(iam.PermRobotControlRead) {
 					t.Errorf("control route permission=%q", code)
 				}

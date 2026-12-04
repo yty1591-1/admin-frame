@@ -98,6 +98,17 @@ func (m robotTunnelMonitor) CallService(ctx context.Context, robotID, service st
 	return nil
 }
 
+func (m robotTunnelMonitor) Publish(ctx context.Context, robotID, topic string, msg []byte, idempotencyKey string) error {
+	if m.client == nil || !m.client.Enabled() {
+		return apperr.Unavailable("robot tunnel control is not configured")
+	}
+	err := m.client.PublishWithIdempotencyKey(ctx, robotID, topic, json.RawMessage(msg), idempotencyKey)
+	if err != nil {
+		return mapRobotTunnelActionError(err)
+	}
+	return nil
+}
+
 func mapRobotTunnelTelemetryError(err error) error {
 	switch {
 	case errors.Is(err, robottunnelclient.ErrSessionUnavailable):

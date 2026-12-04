@@ -74,7 +74,7 @@ type DeviceLedgerService interface {
 	Distribution(ctx context.Context) ([]domain.DeviceLedgerBucket, error)
 }
 
-// TunnelKeyDispatcher 把密钥动作下发到隧道进程（ADR-0021）。
+// TunnelKeyDispatcher 把密钥/会话动作下发到隧道进程（ADR-0021）。
 //
 // 用接口而不是直接依赖客户端包：管理面只关心「下发成功/无在线会话/失败」，
 // 传输细节（HTTP、身份头、错误码）留在客户端实现里。
@@ -83,6 +83,8 @@ type TunnelKeyDispatcher interface {
 	RevokeKeys(ctx context.Context, robotID string) error
 	// ProvisionKeys 重新下发 auth.keys。
 	ProvisionKeys(ctx context.Context, robotID string) error
+	// DisconnectSession 踢掉在线隧道会话；返回 sent 或 offline。
+	DisconnectSession(ctx context.Context, robotID string) (string, error)
 }
 
 // TunnelSessionReader 读取设备所在隧道副本的会话快照。
@@ -96,9 +98,10 @@ type TunnelTelemetryReader interface {
 	ReleaseTelemetry(ctx context.Context, robotID, ownerID string, topics []string) error
 }
 
-// TunnelActionDispatcher forwards only catalogued, fixed-service robot actions.
+// TunnelActionDispatcher forwards only cataloged robot actions (service or publish).
 type TunnelActionDispatcher interface {
 	CallService(ctx context.Context, robotID, service string, args []byte, idempotencyKey string) error
+	Publish(ctx context.Context, robotID, topic string, msg []byte, idempotencyKey string) error
 }
 
 // TelemetrySnapshot is the latest tunnel sample for a whitelisted read topic.

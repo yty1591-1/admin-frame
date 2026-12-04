@@ -522,9 +522,9 @@ var entries = []Entry{
 
 	// ---- 机器人网关（ros-gateway 接入）----
 	//
-	// 前 17 条为 scope 授权码，channel=biz：机器人由商户操作员实际操作，
-	// 平台侧（A 端）不应默认持有这些能力。后 4 条为设备与公钥治理，
-	// channel=admin：属于平台运维职责，与业务授权分离。
+	// scope 授权码 channel=biz：机器人由商户操作员实际操作，
+	// 平台侧（A 端）不应默认持有这些能力。设备/公钥/控制台码 channel=admin：
+	// 属于平台运维职责，与业务授权分离。
 	{
 		Code:        iam.PermRobotStateRead,
 		Name:        "读取机器人状态",
@@ -628,6 +628,22 @@ var entries = []Entry{
 		Status:      StatusActive,
 		Sort:        545,
 		Description: "签发 scope=body.skill 的机器人令牌，允许跳跃、翻滚等特技动作；仅允许隧道入口。",
+	},
+	{
+		Code:        iam.PermRobotBodyGeneralMode,
+		Name:        "机器人平地模式",
+		Channel:     ChannelBiz,
+		Status:      StatusActive,
+		Sort:        548,
+		Description: "签发 scope=body.general_mode 的机器人令牌，允许切换平地/通用控制模式。",
+	},
+	{
+		Code:        iam.PermRobotBodyStairEnter,
+		Name:        "机器人楼梯模式",
+		Channel:     ChannelBiz,
+		Status:      StatusActive,
+		Sort:        549,
+		Description: "签发 scope=body.stair_enter 的机器人令牌，允许进入楼梯模式。",
 	},
 	{
 		Code:        iam.PermRobotNavigationMission,
@@ -741,6 +757,35 @@ var entries = []Entry{
 		Status:      StatusActive,
 		Sort:        675,
 		Description: "调整租户存储配额上限；复用租户配额端点，变更写 tenant.quota_change 审计。",
+	},
+
+	// ---- A 端机器人控制台 ----
+	//
+	// 只读监控 + 命令式动作。按目录追加规则排在末尾（sort=max+10）；
+	// operate 默认不授予任何角色，须由管理员显式分配。
+	{
+		Code:        iam.PermRobotControlRead,
+		Name:        "查看机器人监控状态与遥测",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        685,
+		Description: "查看机器人隧道会话、密钥就绪、已授予能力与设备白名单遥测；不包含控制命令。",
+	},
+	{
+		Code:        iam.PermRobotControlOperate,
+		Name:        "执行已批准的机器人控制动作",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        695,
+		Description: "执行封闭动作目录中的离散控制；须填写原因并审计；连续速度流另需 robot:control:motion。",
+	},
+	{
+		Code:        iam.PermRobotControlMotion,
+		Name:        "机器人运动租约与速度流",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        705,
+		Description: "申领运动租约并通过 A 端 control/stream 下发限速速度指令；断流须自动零速。",
 	},
 }
 

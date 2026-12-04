@@ -95,6 +95,8 @@
 | `robot:body:stand` | biz | 否 | 活跃 | 签发 scope=body.stand 的机器人令牌，允许调用起身动作 |
 | `robot:body:lie` | biz | 否 | 活跃 | 签发 scope=body.lie 的机器人令牌，允许调用卧倒动作 |
 | `robot:body:skill` | biz | 否 | 活跃 | 签发 scope=body.skill 的机器人令牌，允许跳跃、翻滚等特技动作；仅允许隧道入口 |
+| `robot:body:general_mode` | biz | 否 | 活跃 | 签发 scope=body.general_mode 的机器人令牌，允许切换平地/通用控制模式 |
+| `robot:body:stair_enter` | biz | 否 | 活跃 | 签发 scope=body.stair_enter 的机器人令牌，允许进入楼梯模式 |
 | `robot:navigation:mission` | biz | 否 | 活跃 | 签发 scope=nav.mission 的机器人令牌，允许导航任务请求、暂停、继续与取消 |
 | `robot:navigation:charge` | biz | 否 | 活跃 | 签发 scope=nav.charge 的机器人令牌，允许充电开始 / 取消 / 退出与电源控制；仅允许隧道入口 |
 | `robot:voice:control` | biz | 否 | 活跃 | 签发 scope=voice.control 的机器人令牌，允许语音唤醒与会话结束 |
@@ -104,7 +106,8 @@
 | `robot:keys:read` | admin | 否 | 活跃 | 查看机器人验签公钥集合的版本与状态；JWKS 只含公钥，不含私钥成员 |
 | `robot:keys:write` | admin | 否 | 活跃 | 预置、轮换与全量吊销机器人验签公钥集合；吊销会影响该设备后续全部 WS 鉴权 |
 | `robot:control:read` | admin | 否 | 活跃 | 查看机器人隧道会话、密钥就绪、已授予能力与设备白名单遥测；不包含控制命令 |
-| `robot:control:operate` | admin | 否 | 活跃 | 执行固定目录中的停止运动与导航暂停/取消；须填写原因并审计，不包含连续运动控制；由管理员显式授予角色 |
+| `robot:control:operate` | admin | 否 | 活跃 | 执行封闭动作目录中的离散控制；须填写原因并审计；连续速度流另需 robot:control:motion |
+| `robot:control:motion` | admin | 否 | 活跃 | 运动租约与 A 端 control/stream 限速速度流；断流须自动零速；由管理员显式授予角色 |
 | `storage:object:read` | both | 是 | 活跃 | 读取文件元数据并签发短 TTL 下载地址；越权与不存在统一 40400 |
 | `storage:object:write` | both | 是 | 活跃 | 创建直传票据、确认上传与放弃上传；配额预占与审计在用例层完成 |
 | `storage:object:delete` | both | 是 | 活跃 | 软删文件进入回收站并从回收站恢复；软删不释放配额 |

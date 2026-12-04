@@ -57,6 +57,7 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	mux.Handle("GET /admin/v1/robots/{robot_id}/control/session", authMW(controlRead(http.HandlerFunc(h.ControlSession))))
 	mux.Handle("GET /admin/v1/robots/{robot_id}/control/telemetry", authMW(controlRead(http.HandlerFunc(h.ControlTelemetry))))
 	mux.Handle("DELETE /admin/v1/robots/{robot_id}/control/telemetry", authMW(controlRead(http.HandlerFunc(h.ReleaseControlTelemetry))))
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/actions", authMW(controlRead(http.HandlerFunc(h.ListControlActions))))
 	mux.Handle("POST /admin/v1/robots/{robot_id}/control/actions", authMW(controlOperate(http.HandlerFunc(h.ControlAction))))
 }
 

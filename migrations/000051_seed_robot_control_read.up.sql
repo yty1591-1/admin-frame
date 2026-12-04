@@ -8,7 +8,7 @@ SET @now = UTC_TIMESTAMP(3);
 INSERT INTO iam_permission
     (code, name, channel, data_bearing, sort, status, created_at, updated_at)
 VALUES
-    ('robot:control:read', '查看机器人监控状态与遥测', 'admin', 0, 635, 'active', @now, @now)
+    ('robot:control:read', '查看机器人监控状态与遥测', 'admin', 0, 685, 'active', @now, @now)
 ON DUPLICATE KEY UPDATE
     name = VALUES(name),
     channel = VALUES(channel),

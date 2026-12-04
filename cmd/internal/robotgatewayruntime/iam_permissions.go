@@ -32,6 +32,8 @@ var robotScopes = map[domain.Scope]iam.PermissionCode{
 	domain.ScopeBodyStand:       iam.PermissionCode("robot:body:stand"),
 	domain.ScopeBodyLie:         iam.PermissionCode("robot:body:lie"),
 	domain.ScopeBodySkill:       iam.PermissionCode("robot:body:skill"),
+	domain.ScopeBodyGeneralMode: iam.PermissionCode("robot:body:general_mode"),
+	domain.ScopeBodyStairEnter:  iam.PermissionCode("robot:body:stair_enter"),
 	domain.ScopeNavMission:      iam.PermissionCode("robot:navigation:mission"),
 	domain.ScopeNavCharge:       iam.PermissionCode("robot:navigation:charge"),
 	domain.ScopeVoiceControl:    iam.PermissionCode("robot:voice:control"),

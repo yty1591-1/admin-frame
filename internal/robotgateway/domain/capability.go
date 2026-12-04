@@ -32,6 +32,8 @@ const (
 	ScopeBodyStand       Scope = "body.stand"
 	ScopeBodyLie         Scope = "body.lie"
 	ScopeBodySkill       Scope = "body.skill"
+	ScopeBodyGeneralMode Scope = "body.general_mode"
+	ScopeBodyStairEnter  Scope = "body.stair_enter"
 	ScopeNavMission      Scope = "nav.mission"
 	ScopeNavCharge       Scope = "nav.charge"
 	ScopeVoiceControl    Scope = "voice.control"
@@ -43,6 +45,7 @@ var scopeCatalog = map[Scope]struct{}{
 	ScopeMotionCommand: {}, ScopeMotionSpeed: {}, ScopeControlMode: {},
 	ScopeNetworkCellular: {}, ScopeNetworkWiFi: {}, ScopeAuthRevoke: {},
 	ScopeBodyConnect: {}, ScopeBodyStand: {}, ScopeBodyLie: {}, ScopeBodySkill: {},
+	ScopeBodyGeneralMode: {}, ScopeBodyStairEnter: {},
 	ScopeNavMission: {}, ScopeNavCharge: {}, ScopeVoiceControl: {}, ScopeHMIAlarm: {},
 }
 
@@ -51,6 +54,7 @@ var scopeOrder = []Scope{
 	ScopeStateRead, ScopeStateSubscribe, ScopeMotionAcquire, ScopeMotionCommand,
 	ScopeMotionSpeed, ScopeControlMode, ScopeNetworkCellular, ScopeNetworkWiFi,
 	ScopeAuthRevoke, ScopeBodyConnect, ScopeBodyStand, ScopeBodyLie, ScopeBodySkill,
+	ScopeBodyGeneralMode, ScopeBodyStairEnter,
 	ScopeNavMission, ScopeNavCharge, ScopeVoiceControl, ScopeHMIAlarm,
 }
 
@@ -171,7 +175,10 @@ var resourceCatalog = map[string]ResourceBinding{
 	"/control/lease/release":       {Scope: ScopeMotionAcquire},
 	"/cmd_vel_limited":             {Scope: ScopeMotionCommand},
 	"/cmd_vel/zero":                {Scope: ScopeMotionCommand},
+	"/cmd_vel/set_manual_mode":     {Scope: ScopeMotionCommand},
 	"/stop":                        {Scope: ScopeMotionCommand},
+	"/emergency_stop":              {Scope: ScopeMotionCommand},
+	"/set_emergency_stop":          {Scope: ScopeMotionCommand},
 	"/zsibot/speed/low":            {Scope: ScopeMotionSpeed},
 	"/zsibot/speed/medium":         {Scope: ScopeMotionSpeed},
 	"/zsibot/speed/high":           {Scope: ScopeMotionSpeed},
@@ -182,8 +189,11 @@ var resourceCatalog = map[string]ResourceBinding{
 	"/connect":                     {Scope: ScopeBodyConnect, TunnelOnly: true},
 	"/disconnect":                  {Scope: ScopeBodyConnect, TunnelOnly: true},
 	"/zsibot/set_control_channel":  {Scope: ScopeBodyConnect, TunnelOnly: true},
+	"/cyvet/confirm_safe_release":  {Scope: ScopeBodyConnect, TunnelOnly: true},
 	"/stand_up":                    {Scope: ScopeBodyStand},
 	"/lie_down":                    {Scope: ScopeBodyLie},
+	"/general_mode":                {Scope: ScopeBodyGeneralMode},
+	"/stair_enter":                 {Scope: ScopeBodyStairEnter},
 	"/jump":                        {Scope: ScopeBodySkill, TunnelOnly: true},
 	"/front_jump":                  {Scope: ScopeBodySkill, TunnelOnly: true},
 	"/backflip":                    {Scope: ScopeBodySkill, TunnelOnly: true},
@@ -192,8 +202,27 @@ var resourceCatalog = map[string]ResourceBinding{
 	"/look_up":                     {Scope: ScopeBodySkill, TunnelOnly: true},
 	"/shake_hand":                  {Scope: ScopeBodySkill, TunnelOnly: true},
 	"/push_up":                     {Scope: ScopeBodySkill, TunnelOnly: true},
-	"/voice/wake":                  {Scope: ScopeVoiceControl},
-	"/voice/end_session":           {Scope: ScopeVoiceControl},
+	"/navigation/mission/pause":    {Scope: ScopeNavMission},
+	"/navigation/mission/resume":   {Scope: ScopeNavMission},
+	"/navigation/mission/cancel":   {Scope: ScopeNavMission},
+	"/navigation/mission/announce_stop_sources": {Scope: ScopeNavMission},
+	"/navigation/mission/request":               {Scope: ScopeNavMission},
+	"/cur_goal":                                 {Scope: ScopeNavMission},
+	"/navigation/move/web":                      {Scope: ScopeNavMission},
+	"/nav/move_command":                         {Scope: ScopeNavMission},
+	"/speed":                                    {Scope: ScopeNavMission},
+	"/global_path":                              {Scope: ScopeNavMission},
+	"/initialpose":                              {Scope: ScopeNavMission},
+	"/navigation/charge/start":                  {Scope: ScopeNavCharge},
+	"/navigation/charge/cancel":                 {Scope: ScopeNavCharge},
+	"/navigation/charge/exit":                   {Scope: ScopeNavCharge},
+	"/navigation/charge/power_on":               {Scope: ScopeNavCharge},
+	"/navigation/charge/power_off":              {Scope: ScopeNavCharge},
+	"/alarm_docking/set_button_enabled":         {Scope: ScopeHMIAlarm},
+	"/voice/wake":                               {Scope: ScopeVoiceControl},
+	"/voice/end_session":                        {Scope: ScopeVoiceControl},
+	"/voice/tts_text":                           {Scope: ScopeVoiceControl},
+	"/voice/reload":                             {Scope: ScopeVoiceControl},
 }
 
 // ResourceBindingOf 返回资源名对应的能力位与入口限制。

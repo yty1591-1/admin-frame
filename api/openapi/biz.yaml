@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Biz API (B)
-  version: 6.4.0
+  version: 6.5.0
   description: |
     商家/企业端。数据范围强制 Token 内 `merchant_id`。
     破坏性变更须提升本文件 `info.version` 的 **major**（见 `docs/standards/api-standards.md`）。
+    6.5.0：机器人令牌面一期扩展（纯增量）——`POST /biz/v1/robots/tokens/{jti}/revoke`、
+    `GET /biz/v1/robots/{robot_id}/capabilities`；见 platform-api-surfaces.md §3。
     6.4.0：新增文件中心端点（docs/design/filestore/filestore.md，纯增量）——`/biz/v1/files*` 列表 /
     元数据 / 票据申请 / 确认上传 / 放弃上传 / 预签名下载 / 软删 / 恢复；
     权限点 `storage:object:read|write|delete`（数据范围收紧到本商户的 `current_tenant`）。
@@ -53,6 +55,10 @@ paths:
     $ref: './paths/biz/auth.yaml#/biz-v1-auth-login'
   /biz/v1/robots/token:
     $ref: './paths/biz/robotgateway.yaml#/biz-v1-robots-token'
+  /biz/v1/robots/tokens/{jti}/revoke:
+    $ref: './paths/biz/robotgateway.yaml#/biz-v1-robots-token-revoke'
+  /biz/v1/robots/{robot_id}/capabilities:
+    $ref: './paths/biz/robotgateway.yaml#/biz-v1-robots-capabilities'
   /biz/v1/notifications:
     $ref: './paths/biz/notification.yaml#/biz-v1-notifications'
   /biz/v1/notifications/{id}:

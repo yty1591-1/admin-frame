@@ -27,21 +27,13 @@ const (
 )
 
 const (
-	ControlActionMotionStop       = "motion.stop"
-	ControlActionNavigationPause  = "navigation.pause"
+	// ControlActionMotionStop stops robot motion.
+	ControlActionMotionStop = "motion.stop"
+	// ControlActionNavigationPause pauses the active navigation mission.
+	ControlActionNavigationPause = "navigation.pause"
+	// ControlActionNavigationCancel cancels the active navigation mission.
 	ControlActionNavigationCancel = "navigation.cancel"
 )
-
-type controlActionSpec struct {
-	service string
-	scope   string
-}
-
-var controlActionCatalog = map[string]controlActionSpec{
-	ControlActionMotionStop:       {service: "/stop", scope: "motion.command"},
-	ControlActionNavigationPause:  {service: "/navigation/mission/pause", scope: "nav.mission"},
-	ControlActionNavigationCancel: {service: "/navigation/mission/cancel", scope: "nav.mission"},
-}
 
 type controlSessionResponse struct {
 	RobotID            string     `json:"robot_id"`
@@ -77,8 +69,19 @@ type controlTelemetryResponse struct {
 }
 
 type controlActionRequest struct {
-	Action string `json:"action"`
-	Reason string `json:"reason"`
+	Action string          `json:"action"`
+	Reason string          `json:"reason"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+type controlActionCatalogItem struct {
+	Action            string `json:"action"`
+	Available         bool   `json:"available"`
+	UnavailableReason string `json:"unavailable_reason,omitempty"`
+	DangerLevel       string `json:"danger_level"`
+	MotionRestricted  bool   `json:"motion_restricted"`
+	Kind              string `json:"kind"`
+	Scope             string `json:"scope"`
 }
 
 type controlActionResponse struct {
@@ -278,8 +281,61 @@ func (h *Handler) ReleaseControlTelemetry(w http.ResponseWriter, r *http.Request
 	apiresp.OK(w, map[string]any{"robot_id": robotID, "released": true}, traceID)
 }
 
+// ListControlActions returns the closed action directory filtered by session state.
+func (h *Handler) ListControlActions(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	robotID := strings.TrimSpace(r.PathValue("robot_id"))
+	if robotID == "" {
+		apiresp.FromError(w, apperr.BadRequest("robot_id required"), traceID)
+		return
+	}
+	device, err := h.devices.Get(r.Context(), robotID)
+	if err != nil {
+		apiresp.FromError(w, mapError(err), traceID)
+		return
+	}
+	items := make([]controlActionCatalogItem, 0, len(domain.ControlActions()))
+	sessionReady := false
+	var granted map[string]struct{}
+	if device.Status == domain.DeviceActive && h.monitor != nil {
+		if session, sessionErr := h.monitor.Session(r.Context(), robotID); sessionErr == nil &&
+			session.Connected && session.KeysReady && session.Routable {
+			sessionReady = true
+			granted = make(map[string]struct{}, len(session.GrantedScopes))
+			for _, scope := range session.GrantedScopes {
+				granted[scope] = struct{}{}
+			}
+		}
+	}
+	for _, spec := range domain.ControlActions() {
+		item := controlActionCatalogItem{
+			Action:           spec.Action,
+			DangerLevel:      controlActionDanger(spec.Action),
+			MotionRestricted: spec.MotionRestricted,
+			Kind:             string(spec.Kind),
+			Scope:            string(spec.Scope),
+			Available:        true,
+		}
+		switch {
+		case device.Status != domain.DeviceActive:
+			item.Available = false
+			item.UnavailableReason = "device_disabled"
+		case !sessionReady:
+			item.Available = false
+			item.UnavailableReason = "session_unavailable"
+		case granted != nil:
+			if _, ok := granted[string(spec.Scope)]; !ok {
+				item.Available = false
+				item.UnavailableReason = "scope_denied"
+			}
+		}
+		items = append(items, item)
+	}
+	apiresp.OK(w, map[string]any{"robot_id": robotID, "items": items}, traceID)
+}
+
 // ControlAction executes one of the fixed, reviewed admin operations. It never
-// accepts a caller-provided ROS service or arbitrary service arguments.
+// accepts a caller-provided ROS service name; resource mapping is server-side only.
 func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	robotID := strings.TrimSpace(r.PathValue("robot_id"))
@@ -298,7 +354,7 @@ func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.TrimSpace(body.Action)
-	spec, supported := controlActionCatalog[action]
+	spec, supported := domain.ControlActionOf(action)
 	if !supported {
 		apiresp.FromError(w, apperr.BadRequest("unsupported robot control action"), traceID)
 		return
@@ -347,7 +403,7 @@ func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if !hasScope(session.GrantedScopes, spec.scope) {
+	if !hasScope(session.GrantedScopes, string(spec.Scope)) {
 		if auditErr := h.emitControlAction(r, principal, robotID, action, reason, audit.OutcomeDenied, "scope_denied"); auditErr != nil {
 			apiresp.FromError(w, apperr.Unavailable("control denial could not be audited"), traceID)
 			return
@@ -363,7 +419,14 @@ func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, apperr.Unavailable("robot control actions are not configured"), traceID)
 		return
 	}
-	callErr := h.actions.CallService(r.Context(), robotID, spec.service, []byte(`{}`), key)
+	payload := controlActionPayload(spec, body.Params)
+	var callErr error
+	switch spec.Kind {
+	case domain.ControlActionKindPublish:
+		callErr = h.actions.Publish(r.Context(), robotID, spec.Resource, payload, key)
+	default:
+		callErr = h.actions.CallService(r.Context(), robotID, spec.Resource, payload, key)
+	}
 	outcome := audit.OutcomeSuccess
 	result := "success"
 	if callErr != nil {
@@ -390,6 +453,31 @@ func (h *Handler) ControlAction(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, controlActionResponse{
 		RobotID: robotID, Action: action, Accepted: true, ExecutedAt: h.now().UTC(),
 	}, traceID)
+}
+
+func controlActionPayload(spec domain.ControlActionSpec, params json.RawMessage) []byte {
+	if len(params) > 0 && string(params) != "null" {
+		return params
+	}
+	switch spec.Action {
+	case "motion.zero":
+		return []byte(`{"linear":{"x":0,"y":0,"z":0},"angular":{"x":0,"y":0,"z":0}}`)
+	case "navigation.move_command_stop":
+		return []byte(`{"data":"STOP"}`)
+	default:
+		return []byte(`{}`)
+	}
+}
+
+func controlActionDanger(action string) string {
+	switch {
+	case strings.HasPrefix(action, "safety."), action == "motion.stop", strings.HasPrefix(action, "nav.charge_power_"):
+		return "high"
+	case strings.HasPrefix(action, "motion."), strings.HasPrefix(action, "navigation."), strings.HasPrefix(action, "body."):
+		return "medium"
+	default:
+		return "low"
+	}
 }
 
 func (h *Handler) emitControlAction(r *http.Request, principal auth.Principal, robotID, action, reason string, outcome audit.Outcome, result string) error {

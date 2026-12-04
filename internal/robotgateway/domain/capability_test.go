@@ -83,6 +83,26 @@ func TestAllScopesReturnsCopy(t *testing.T) {
 	}
 }
 
+func TestControlActionsMappedInResourceCatalog(t *testing.T) {
+	seen := make(map[string]struct{}, len(controlActionCatalog))
+	for _, spec := range ControlActions() {
+		if spec.Action == "" || spec.Resource == "" {
+			t.Fatalf("invalid control action %#v", spec)
+		}
+		if _, dup := seen[spec.Action]; dup {
+			t.Fatalf("duplicate action %q", spec.Action)
+		}
+		seen[spec.Action] = struct{}{}
+		binding, ok := ResourceBindingOf(spec.Resource)
+		if !ok {
+			t.Fatalf("action %q maps to unregistered resource %q", spec.Action, spec.Resource)
+		}
+		if binding.Scope != spec.Scope {
+			t.Fatalf("action %q scope=%q resource scope=%q", spec.Action, spec.Scope, binding.Scope)
+		}
+	}
+}
+
 func TestAuthorizeResource(t *testing.T) {
 	tests := []struct {
 		name     string

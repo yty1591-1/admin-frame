@@ -1,6 +1,9 @@
 package admin
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -19,6 +22,12 @@ type deviceResponse struct {
 	Status                 string    `json:"status"`
 	CreatedAt              time.Time `json:"created_at"`
 	UpdatedAt              time.Time `json:"updated_at"`
+}
+
+// deviceStatusResponse 是启停接口响应；停用时附带 tunnel_disconnect。
+type deviceStatusResponse struct {
+	deviceResponse
+	TunnelDisconnect string `json:"tunnel_disconnect,omitempty"`
 }
 
 type deviceListResponse struct {
@@ -131,6 +140,9 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 // SetStatus 处理 POST /admin/v1/robots/devices/{robot_id}/status。
+//
+// 顺序固定为「库侧启停 → 停用时踢线 → 审计」：库侧状态是权威结果；踢线可能
+// 因隧道未配置或设备离线失败，不能回滚库状态，结果经 tunnel_disconnect 暴露。
 func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	var body statusRequest
@@ -152,9 +164,39 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, mapError(err), traceID)
 		return
 	}
-	if err := h.emit(r, ActionDeviceStatus, device.RobotID, map[string]string{"status": string(device.Status)}); err != nil {
+	attrs := map[string]string{"status": string(device.Status)}
+	resp := deviceStatusResponse{deviceResponse: toDeviceResponse(device)}
+	if device.Status == domain.DeviceDisabled {
+		disconnect := h.dispatchDisconnect(r.Context(), device.RobotID)
+		resp.TunnelDisconnect = disconnect
+		attrs["tunnel_disconnect"] = disconnect
+	}
+	if err := h.emit(r, ActionDeviceStatus, device.RobotID, attrs); err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toDeviceResponse(device), traceID)
+	apiresp.OK(w, resp, traceID)
+}
+
+// dispatchDisconnect 停用时踢线并返回结果分类（sent/offline/unconfigured/failed）。
+func (h *Handler) dispatchDisconnect(ctx context.Context, robotID string) string {
+	if h.tunnel == nil {
+		return "unconfigured"
+	}
+	result, err := h.tunnel.DisconnectSession(ctx, robotID)
+	if err == nil {
+		switch strings.TrimSpace(result) {
+		case "sent", "offline":
+			return result
+		default:
+			slog.ErrorContext(ctx, "robotgateway disconnect returned unexpected result",
+				"robot_id", robotID, "result", result)
+			return "failed"
+		}
+	}
+	if errors.Is(err, app.ErrSessionUnavailable) || isSessionUnavailable(err) {
+		return "offline"
+	}
+	slog.ErrorContext(ctx, "robotgateway session disconnect failed", "robot_id", robotID, "error", err)
+	return "failed"
 }

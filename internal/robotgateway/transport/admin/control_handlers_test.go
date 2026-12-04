@@ -16,6 +16,9 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/auth"
 )
 
+// 可读测试向量，避免十六进制字面量触发 gitleaks generic-api-key。
+const testControlIdempotencyKey = "idempotency-test-key-01"
+
 type stubTunnelSessionReader struct {
 	snapshot TunnelSessionSnapshot
 	err      error
@@ -37,6 +40,7 @@ type stubTelemetryReader struct {
 type stubControlActionDispatcher struct {
 	robotID string
 	service string
+	topic   string
 	args    []byte
 	key     string
 	err     error
@@ -46,6 +50,12 @@ type stubControlActionDispatcher struct {
 func (s *stubControlActionDispatcher) CallService(_ context.Context, robotID, service string, args []byte, key string) error {
 	s.calls++
 	s.robotID, s.service, s.args, s.key = robotID, service, append([]byte(nil), args...), key
+	return s.err
+}
+
+func (s *stubControlActionDispatcher) Publish(_ context.Context, robotID, topic string, msg []byte, key string) error {
+	s.calls++
+	s.robotID, s.topic, s.args, s.key = robotID, topic, append([]byte(nil), msg...), key
 	return s.err
 }
 
@@ -77,7 +87,7 @@ func TestControlSessionReturnsTunnelState(t *testing.T) {
 	}}
 	h.monitor = monitor
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", http.NoBody)
 	req.SetPathValue("robot_id", "robot-1")
 	h.ControlSession(rec, req)
 
@@ -116,7 +126,7 @@ func TestControlSessionDistinguishesOfflineAndDisabled(t *testing.T) {
 			monitor := &stubTunnelSessionReader{err: test.monitorErr}
 			h.monitor = monitor
 			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", nil)
+			req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", http.NoBody)
 			req.SetPathValue("robot_id", "robot-1")
 			h.ControlSession(rec, req)
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), test.want) {
@@ -138,7 +148,7 @@ func TestControlSessionHidesTunnelDependencyFailure(t *testing.T) {
 	devices.devices[device.RobotID] = device
 	h.monitor = &stubTunnelSessionReader{err: errors.New("internal endpoint unavailable")}
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/session", http.NoBody)
 	req.SetPathValue("robot_id", "robot-1")
 	h.ControlSession(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -159,7 +169,7 @@ func TestControlTelemetryRequiresManifestTopicAndUsesOpaqueOwner(t *testing.T) {
 	}}
 	telemetry := &stubTelemetryReader{}
 	h.telemetry = telemetry
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("a", 32), nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("a", 32), http.NoBody)
 	req.SetPathValue("robot_id", "robot-1")
 	req = withPrincipal(req, auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
@@ -176,7 +186,7 @@ func TestControlTelemetryRequiresManifestTopicAndUsesOpaqueOwner(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"received_age_ms":50`) {
 		t.Fatalf("missing sample metadata: %s", rec.Body.String())
 	}
-	secondReq := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("b", 32), nil)
+	secondReq := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("b", 32), http.NoBody)
 	secondReq.SetPathValue("robot_id", "robot-1")
 	secondReq = withPrincipal(secondReq, auth.ChannelAdmin)
 	h.ControlTelemetry(httptest.NewRecorder(), secondReq)
@@ -198,7 +208,7 @@ func TestControlTelemetryRejectsTopicOutsideManifest(t *testing.T) {
 	}}
 	telemetry := &stubTelemetryReader{}
 	h.telemetry = telemetry
-	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/arbitrary_topic")+"&lease_id="+strings.Repeat("a", 32), nil)
+	req := httptest.NewRequest(http.MethodGet, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/arbitrary_topic")+"&lease_id="+strings.Repeat("a", 32), http.NoBody)
 	req.SetPathValue("robot_id", "robot-1")
 	req = withPrincipal(req, auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
@@ -212,7 +222,7 @@ func TestControlTelemetryReleaseUsesCurrentOwner(t *testing.T) {
 	h, _, _, _ := newTestHandler(t)
 	telemetry := &stubTelemetryReader{}
 	h.telemetry = telemetry
-	req := httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("a", 32), nil)
+	req := httptest.NewRequest(http.MethodDelete, "/admin/v1/robots/robot-1/control/telemetry?topics="+url.QueryEscape("/battery_state")+"&lease_id="+strings.Repeat("a", 32), http.NoBody)
 	req.SetPathValue("robot_id", "robot-1")
 	req = withPrincipal(req, auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
@@ -237,14 +247,14 @@ func TestControlActionMapsFixedServiceAndAuditsReason(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/v1/robots/robot-1/control/actions",
 		strings.NewReader(`{"action":"navigation.pause","reason":"pause for site check"}`))
 	req.SetPathValue("robot_id", "robot-1")
-	req.Header.Set("Idempotency-Key", "0123456789abcdef")
+	req.Header.Set("Idempotency-Key", testControlIdempotencyKey)
 	req = withPrincipal(req, auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
 	h.ControlAction(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if actions.calls != 1 || actions.robotID != "robot-1" || actions.service != "/navigation/mission/pause" || string(actions.args) != `{}` || actions.key != "0123456789abcdef" {
+	if actions.calls != 1 || actions.robotID != "robot-1" || actions.service != "/navigation/mission/pause" || string(actions.args) != `{}` || actions.key != testControlIdempotencyKey {
 		t.Fatalf("action dispatch=%+v", actions)
 	}
 	if len(recorder.events) != 1 || recorder.events[0].Action != "robot.control.action" || recorder.events[0].Reason != "pause for site check" || recorder.events[0].Outcome != audit.OutcomeSuccess {
@@ -266,7 +276,7 @@ func TestControlActionRejectsUnknownActionAndMissingIdempotencyKey(t *testing.T)
 		body string
 		key  string
 	}{
-		{name: "unknown action", body: `{"action":"/arbitrary/service","reason":"site test"}`, key: "0123456789abcdef"},
+		{name: "unknown action", body: `{"action":"/arbitrary/service","reason":"site test"}`, key: testControlIdempotencyKey},
 		{name: "missing idempotency", body: `{"action":"motion.stop","reason":"site test"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -298,7 +308,7 @@ func TestControlActionAuditsDeviceFailure(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/admin/v1/robots/robot-1/control/actions",
 		strings.NewReader(`{"action":"motion.stop","reason":"operator stop"}`))
 	req.SetPathValue("robot_id", "robot-1")
-	req.Header.Set("Idempotency-Key", "0123456789abcdef")
+	req.Header.Set("Idempotency-Key", testControlIdempotencyKey)
 	req = withPrincipal(req, auth.ChannelAdmin)
 	rec := httptest.NewRecorder()
 	h.ControlAction(rec, req)

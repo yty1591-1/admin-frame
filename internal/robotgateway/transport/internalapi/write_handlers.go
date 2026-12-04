@@ -11,6 +11,27 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
 
+// handleDisconnect 处理 POST /internal/v1/robots/{robot_id}/session:disconnect。
+func (r *router) handleDisconnect(w http.ResponseWriter, req *http.Request) {
+	robotID, ok := robotIDFrom(req, w, apiresp.TraceIDFromContext(req.Context()))
+	if !ok {
+		return
+	}
+	var result string
+	r.runIdempotent(w, req, func() error {
+		var err error
+		result, err = r.tunnel.DisconnectSession(req.Context(), robotID)
+		return err
+	}, func(traceID string) {
+		// 幂等回放时 result 为空：首次已成功，按 sent 回放即可。
+		out := result
+		if out == "" {
+			out = "sent"
+		}
+		apiresp.OK(w, map[string]string{"robot_id": robotID, "result": out}, traceID)
+	})
+}
+
 // handleRevoke 处理 POST /internal/v1/robots/{robot_id}/keys:revoke。
 func (r *router) handleRevoke(w http.ResponseWriter, req *http.Request) {
 	r.handleKeyAction(w, req, "revoked", r.tunnel.RevokeKeys)

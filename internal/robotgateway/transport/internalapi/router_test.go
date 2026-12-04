@@ -19,22 +19,24 @@ import (
 
 // fakeTunnel 记录动作调用并可按需注入错误。
 type fakeTunnel struct {
-	mu          sync.Mutex
-	revoked     []string
-	provisioned []string
-	subscribed  []string
-	unsubbed    []string
-	published   []string
-	called      []string
-	sessions    map[string]app.SessionState
-	telemetry   map[string][]app.TelemetrySample
-	routing     map[string]app.Routing
-	activeSubs  map[string]bool
-	podName     string
-	routeErr    error
-	revokeErr   error
-	recoverErr  error
-	frameErr    error
+	mu           sync.Mutex
+	revoked      []string
+	provisioned  []string
+	disconnected []string
+	subscribed   []string
+	unsubbed     []string
+	published    []string
+	called       []string
+	sessions     map[string]app.SessionState
+	telemetry    map[string][]app.TelemetrySample
+	routing      map[string]app.Routing
+	activeSubs   map[string]bool
+	podName      string
+	routeErr     error
+	revokeErr    error
+	recoverErr   error
+	frameErr     error
+	disconnectErr error
 }
 
 func newFakeTunnel() *fakeTunnel {
@@ -142,6 +144,20 @@ func (f *fakeTunnel) ProvisionKeys(_ context.Context, robotID string) error {
 	}
 	f.provisioned = append(f.provisioned, robotID)
 	return nil
+}
+
+func (f *fakeTunnel) DisconnectSession(_ context.Context, robotID string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.disconnectErr != nil {
+		return "", f.disconnectErr
+	}
+	f.disconnected = append(f.disconnected, robotID)
+	if _, ok := f.sessions[robotID]; !ok {
+		return "offline", nil
+	}
+	delete(f.sessions, robotID)
+	return "sent", nil
 }
 
 func (f *fakeTunnel) Session(robotID string) (app.SessionState, bool) {
@@ -276,6 +292,28 @@ func TestProvisionKeys(t *testing.T) {
 	rec, env := do(t, router, http.MethodPost, "/internal/v1/robots/robot-1/keys:provision", "admin-api", "")
 	if rec.Code != http.StatusOK || !strings.Contains(string(env.Data), `"keys":"provisioning"`) {
 		t.Fatalf("期望 provisioning，实际 %d: %s", rec.Code, env.Data)
+	}
+}
+
+func TestDisconnectSessionSent(t *testing.T) {
+	tunnel := newFakeTunnel()
+	tunnel.sessions["robot-1"] = app.SessionState{RobotID: "robot-1", Connected: true}
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodPost, "/internal/v1/robots/robot-1/session:disconnect", "admin-api", "")
+	if rec.Code != http.StatusOK || !strings.Contains(string(env.Data), `"result":"sent"`) {
+		t.Fatalf("期望 sent，实际 %d: %s", rec.Code, env.Data)
+	}
+	if _, ok := tunnel.sessions["robot-1"]; ok {
+		t.Fatal("踢线后会话应清除")
+	}
+}
+
+func TestDisconnectSessionOffline(t *testing.T) {
+	tunnel := newFakeTunnel()
+	router := newTestRouter(t, tunnel, "prod", "admin-api:*")
+	rec, env := do(t, router, http.MethodPost, "/internal/v1/robots/robot-1/session:disconnect", "admin-api", "")
+	if rec.Code != http.StatusOK || !strings.Contains(string(env.Data), `"result":"offline"`) {
+		t.Fatalf("期望 offline，实际 %d: %s", rec.Code, env.Data)
 	}
 }
 

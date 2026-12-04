@@ -44,6 +44,8 @@ type Tunnel interface {
 	RevokeKeys(ctx context.Context, robotID string) error
 	// ProvisionKeys 重新下发 auth.keys。
 	ProvisionKeys(ctx context.Context, robotID string) error
+	// DisconnectSession 踢掉本副本在线会话；返回 sent 或 offline。
+	DisconnectSession(ctx context.Context, robotID string) (string, error)
 	// Session 返回设备会话快照。
 	Session(robotID string) (app.SessionState, bool)
 	// Subscribe 订阅只读话题并等待设备确认。
@@ -128,6 +130,7 @@ func NewRouter(opts Options) (http.Handler, error) {
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:revoke", router.guard(http.HandlerFunc(router.handleRevoke)))
 	mux.Handle("POST /internal/v1/robots/{robot_id}/keys:provision", router.guard(http.HandlerFunc(router.handleProvision)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/session", router.guard(http.HandlerFunc(router.handleSession)))
+	mux.Handle("POST /internal/v1/robots/{robot_id}/session:disconnect", router.guard(http.HandlerFunc(router.handleDisconnect)))
 	mux.Handle("GET /internal/v1/robots/{robot_id}/route", router.guard(http.HandlerFunc(router.handleRoute)))
 	// 话题名与服务名都以 "/" 开头，不能做路径参数（会被当成多段路径），
 	// 因此订阅租约/发布/服务调用使用请求体，legacy 退订使用查询参数。
