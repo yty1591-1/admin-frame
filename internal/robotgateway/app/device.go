@@ -66,8 +66,13 @@ func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (do
 	in.RobotID = strings.TrimSpace(in.RobotID)
 	in.TenantID = strings.TrimSpace(in.TenantID)
 	in.Profile = strings.TrimSpace(in.Profile)
-	in.CertificateFingerprint = strings.ToLower(strings.TrimSpace(in.CertificateFingerprint))
-	if in.RobotID == "" || in.TenantID == "" || in.Profile == "" || in.CertificateFingerprint == "" {
+	fp, err := domain.NormalizeCertificateFingerprint(in.CertificateFingerprint)
+	if err != nil {
+		return domain.Device{}, ErrInvalidDeviceRequest
+	}
+	in.CertificateFingerprint = fp
+	// tenant_id / fingerprint 可空（目标态）；robot_id 与 profile 过渡期仍必填。
+	if in.RobotID == "" || in.Profile == "" {
 		return domain.Device{}, ErrInvalidDeviceRequest
 	}
 	id, err := nextInt64ID(s.ids)

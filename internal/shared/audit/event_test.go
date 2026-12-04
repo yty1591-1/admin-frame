@@ -153,6 +153,7 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionAuditExport:              true,
 		audit.ActionAuditRetentionPurge:      true,
 		audit.ActionRobotDeviceRegister:      true,
+		audit.ActionRobotDeviceInstallLink:   true,
 		audit.ActionRobotDeviceStatus:        true,
 		audit.ActionRobotKeysStage:           true,
 		audit.ActionRobotKeysRevoke:          true,

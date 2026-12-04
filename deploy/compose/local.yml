@@ -114,6 +114,8 @@ services:
       ROBOT_TUNNEL_CLIENT_CA_FILE: /certs/ca.crt
       # 内部接口服务身份允许清单（ADR-0021）；本地只放行 admin-api。
       ROBOT_TUNNEL_INTERNAL_ALLOWLIST: ${ROBOT_TUNNEL_INTERNAL_ALLOWLIST:-admin-api:*}
+      # 安装兑换面与探针同口；对外基址供 admin 拼一次性 URL。
+      ROBOT_INSTALL_PUBLIC_BASE_URL: ${ROBOT_INSTALL_PUBLIC_BASE_URL:-http://127.0.0.1:8091}
     volumes:
       # 证书目录由脚本生成在宿主机 var/local-tunnel（已 gitignore）。
       # 只读挂载：隧道不该有写信任根的能力。
@@ -160,6 +162,7 @@ services:
       ADMIN_FRAME_ID_NODE_ID: "2"
       # 只有启用 --profile tunnel 时才配置；内部控制接口仍仅在容器网络中可达。
       ROBOT_TUNNEL_INTERNAL_URL: ${ROBOT_TUNNEL_INTERNAL_URL:-}
+      ROBOT_INSTALL_PUBLIC_BASE_URL: ${ROBOT_INSTALL_PUBLIC_BASE_URL:-http://127.0.0.1:8091}
     ports:
       - "${ADMIN_API_PORT:-8081}:8081"
     healthcheck:

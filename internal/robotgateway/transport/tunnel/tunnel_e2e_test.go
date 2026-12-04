@@ -135,6 +135,18 @@ func (f *fakeDevices) Get(_ context.Context, robotID string) (domain.Device, err
 	return device, nil
 }
 
+func (f *fakeDevices) BindCertificateFingerprint(_ context.Context, robotID, fingerprint string, updatedAt time.Time) (domain.Device, error) {
+	device, ok := f.devices[robotID]
+	if !ok {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
+	device.CertificateFingerprint = fingerprint
+	device.UpdatedAt = updatedAt
+	f.devices[robotID] = device
+	f.byCert[fingerprint] = device
+	return device, nil
+}
+
 func (f *fakeDevices) GetByCertificateFingerprint(_ context.Context, fp string) (domain.Device, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

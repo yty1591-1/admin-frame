@@ -31,6 +31,8 @@ import (
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	platformobservability "github.com/admin-frame/admin-frame/internal/platform/observability"
 	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/app"
+	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/install"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/internalapi"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
 	"github.com/admin-frame/admin-frame/pkg/db"
@@ -158,7 +160,7 @@ func runWithApp(
 	handle.Server.SetMetrics(tunnelMet)
 	go refreshTunnelSessionMetrics(ctx, tunnelMet, handle.Server)
 
-	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server, tunnelMet)
+	stopHTTP := startProbeHTTP(cfg, database, met, deps.Logger, boot, handle.Ready, handle.Server, handle.Install, tunnelMet)
 	defer stopHTTP()
 
 	serveErrCh := make(chan error, 1)
@@ -292,6 +294,7 @@ func startProbeHTTP(
 	boot *configboot.Result,
 	ready *tunnelReady,
 	ctl *tunnel.Server,
+	installSvc *app.InstallService,
 	tunnelMet *rgobs.TunnelMetrics,
 ) func() {
 	mux := http.NewServeMux()
@@ -336,6 +339,14 @@ func startProbeHTTP(
 			logger.Error("robot tunnel internal api disabled", "error", err)
 		} else {
 			mux.Handle("/internal/v1/", internalRouter)
+		}
+	}
+	if installSvc != nil {
+		installHandler, err := install.NewHandler(installSvc)
+		if err != nil {
+			logger.Error("robot tunnel install api disabled", "error", err)
+		} else {
+			install.Register(mux, installHandler)
 		}
 	}
 

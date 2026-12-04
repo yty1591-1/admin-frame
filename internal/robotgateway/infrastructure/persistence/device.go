@@ -45,7 +45,8 @@ func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) err
 	_, err := r.db.ExecContext(ctx, `INSERT INTO robot_gateway_device
 		(id, robot_id, tenant_id, certificate_fingerprint, profile, status, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, device.ID, device.RobotID, device.TenantID,
-		device.CertificateFingerprint, device.Profile, device.Status, device.CreatedAt.UTC(), device.UpdatedAt.UTC())
+		nullFingerprint(device.CertificateFingerprint), device.Profile, device.Status,
+		device.CreatedAt.UTC(), device.UpdatedAt.UTC())
 	if err != nil {
 		if isDuplicateEntry(err) {
 			return domain.ErrDeviceConflict
@@ -62,26 +63,91 @@ func (r *DeviceRepository) Get(ctx context.Context, robotID string) (domain.Devi
 
 // GetByCertificateFingerprint 按客户端证书指纹查询设备。
 func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fingerprint string) (domain.Device, error) {
-	return r.get(ctx, `WHERE certificate_fingerprint = ?`, strings.ToLower(strings.TrimSpace(fingerprint)))
+	fp := strings.ToLower(strings.TrimSpace(fingerprint))
+	if fp == "" {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
+	return r.get(ctx, `WHERE certificate_fingerprint = ?`, fp)
 }
 
 func (r *DeviceRepository) get(ctx context.Context, where, value string) (domain.Device, error) {
 	var device domain.Device
 	var status string
+	var fingerprint sql.NullString
 	err := r.db.QueryRowContext(ctx, `SELECT id, robot_id, tenant_id, certificate_fingerprint, profile, status, created_at, updated_at
 		FROM robot_gateway_device `+where, value).Scan(&device.ID, &device.RobotID, &device.TenantID,
-		&device.CertificateFingerprint, &device.Profile, &status, &device.CreatedAt, &device.UpdatedAt)
+		&fingerprint, &device.Profile, &status, &device.CreatedAt, &device.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Device{}, domain.ErrDeviceNotFound
 	}
 	if err != nil {
 		return domain.Device{}, err
 	}
+	device.CertificateFingerprint = fingerprint.String
 	device.Status = domain.DeviceStatus(status)
 	if err := device.Validate(); err != nil {
 		return domain.Device{}, err
 	}
 	return device, nil
+}
+
+// BindCertificateFingerprint 写入或确认设备证书指纹。
+func (r *DeviceRepository) BindCertificateFingerprint(ctx context.Context, robotID, fingerprint string, updatedAt time.Time) (domain.Device, error) {
+	fp, err := domain.NormalizeCertificateFingerprint(fingerprint)
+	if err != nil || fp == "" {
+		return domain.Device{}, domain.ErrInvalidDevice
+	}
+	robotID = strings.TrimSpace(robotID)
+	device, err := r.Get(ctx, robotID)
+	if err != nil {
+		return domain.Device{}, err
+	}
+	if device.CertificateBound() {
+		if device.CertificateFingerprint == fp {
+			return device, nil
+		}
+		return domain.Device{}, domain.ErrCertificateConflict
+	}
+	if other, lookupErr := r.GetByCertificateFingerprint(ctx, fp); lookupErr == nil && other.RobotID != robotID {
+		return domain.Device{}, domain.ErrCertificateConflict
+	} else if lookupErr != nil && !errors.Is(lookupErr, domain.ErrDeviceNotFound) {
+		return domain.Device{}, lookupErr
+	}
+	result, err := r.db.ExecContext(ctx, `UPDATE robot_gateway_device
+		SET certificate_fingerprint = ?, updated_at = ?
+		WHERE robot_id = ? AND (certificate_fingerprint IS NULL OR certificate_fingerprint = '')`,
+		fp, updatedAt.UTC(), robotID)
+	if err != nil {
+		if isDuplicateEntry(err) {
+			return domain.Device{}, domain.ErrCertificateConflict
+		}
+		return domain.Device{}, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return domain.Device{}, err
+	}
+	if rows == 0 {
+		// 并发下可能已被其他兑换绑上；重新读取判定。
+		device, err = r.Get(ctx, robotID)
+		if err != nil {
+			return domain.Device{}, err
+		}
+		if device.CertificateFingerprint == fp {
+			return device, nil
+		}
+		return domain.Device{}, domain.ErrCertificateConflict
+	}
+	device.CertificateFingerprint = fp
+	device.UpdatedAt = updatedAt.UTC()
+	return device, nil
+}
+
+func nullFingerprint(fp string) any {
+	if strings.TrimSpace(fp) == "" {
+		return nil
+	}
+	return fp
 }
 
 // SetStatus 更新设备启用或停用状态。
@@ -150,10 +216,12 @@ func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter)
 	for rows.Next() {
 		var device domain.Device
 		var status string
-		if err := rows.Scan(&device.ID, &device.RobotID, &device.TenantID, &device.CertificateFingerprint,
+		var fingerprint sql.NullString
+		if err := rows.Scan(&device.ID, &device.RobotID, &device.TenantID, &fingerprint,
 			&device.Profile, &status, &device.CreatedAt, &device.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
+		device.CertificateFingerprint = fingerprint.String
 		device.Status = domain.DeviceStatus(status)
 		if err := device.Validate(); err != nil {
 			return nil, 0, err

@@ -45,6 +45,10 @@ type Options struct {
 	DeviceLedgerRepository domain.DeviceLedgerRepository
 	// TunnelSessionRepository 覆盖隧道会话位置注册表（默认按环境装配）。
 	TunnelSessionRepository domain.TunnelSessionRepository
+	// InstallLinkRepository 覆盖安装链接仓储（默认按环境装配）。
+	InstallLinkRepository domain.InstallLinkRepository
+	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
+	InstallPublicBaseURL string
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -65,6 +69,8 @@ type Runtime struct {
 	DeviceLedger domain.DeviceLedgerRepository
 	// DeviceVersions 是版本台账只读用例（A 端）。
 	DeviceVersions *app.DeviceVersionService
+	// Install 是一次性安装链接签发/兑换用例。
+	Install *app.InstallService
 	// Tunnel 是 mTLS 隧道服务；仅在 Options.EnableTunnel 时装配。
 	Tunnel *tunnel.Server
 	// Sessions 是隧道会话注册表，供运维查询在线隧道。
@@ -145,6 +151,7 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	keys := opts.KeySetRepository
 	ledger := opts.DeviceLedgerRepository
 	sessionRepo := opts.TunnelSessionRepository
+	installLinks := opts.InstallLinkRepository
 	switch {
 	case devices != nil && keys != nil:
 		// 调用方已注入仓储，跳过默认装配。
@@ -178,6 +185,13 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 			}
 			keys = repository
 		}
+		if installLinks == nil {
+			repository, err := persistence.NewInstallLinkRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			installLinks = repository
+		}
 	case devEnv(deps.Config.Env, deps.Config.DB.Driver):
 		if devices == nil {
 			devices = memory.NewDeviceRepository()
@@ -191,8 +205,14 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 		if sessionRepo == nil {
 			sessionRepo = memory.NewTunnelSessionRepository()
 		}
+		if installLinks == nil {
+			installLinks = memory.NewInstallLinkRepository()
+		}
 	default:
 		return nil, fmt.Errorf("robotgateway runtime: persistent database required in env=%s", deps.Config.Env)
+	}
+	if installLinks == nil {
+		installLinks = memory.NewInstallLinkRepository()
 	}
 
 	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs)
@@ -216,9 +236,17 @@ func newBase(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	baseURL := strings.TrimSpace(opts.InstallPublicBaseURL)
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_PUBLIC_BASE_URL"))
+	}
+	install, err := app.NewInstallService(devices, installLinks, deps.IDs, baseURL)
+	if err != nil {
+		return nil, err
+	}
 	rt := &Runtime{
 		Devices: devices, Keys: keys, DeviceAdmin: deviceAdmin, KeyAdmin: keyAdmin,
-		DeviceLedger: ledger, DeviceVersions: versions,
+		DeviceLedger: ledger, DeviceVersions: versions, Install: install,
 	}
 
 	if opts.Tunnel.Enable {

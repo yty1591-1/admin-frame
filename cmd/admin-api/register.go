@@ -195,6 +195,7 @@ func registerRobotGateway(deps *platform.Deps, mux *http.ServeMux) error {
 		Actions:   tunnelActions,
 		// 版本台账只读（GA-10）：数据由隧道进程在设备登录时写穿。
 		Versions: gatewayRT.DeviceVersions,
+		Install:  gatewayRT.Install,
 	})
 	if err != nil {
 		return err

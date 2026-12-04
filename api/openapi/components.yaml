@@ -688,8 +688,8 @@ components:
         tenant_id: { type: string }
         certificate_fingerprint:
           type: string
-          pattern: "^[0-9a-f]{64}$"
-          description: 设备证书 DER 的 SHA-256 小写十六进制摘要。
+          pattern: "^([0-9a-f]{64})?$"
+          description: 设备证书 DER 的 SHA-256 小写十六进制摘要；空串表示尚未 redeem 绑证。
         profile: { type: string }
         status: { type: string, enum: [active, disabled] }
         created_at: { type: string, format: date-time }

@@ -40,6 +40,7 @@ func (t *tunnelReady) Ready() bool {
 type tunnelHandle struct {
 	Server   *tunnel.Server
 	Sessions *app.TunnelSessionRegistry
+	Install  *app.InstallService
 	Listener net.Listener
 	Addr     string
 	Ready    *tunnelReady
@@ -92,6 +93,7 @@ func assembleTunnel(deps *platform.Deps, cfg robotgatewayconfig.Config) (*tunnel
 	return &tunnelHandle{
 		Server:   gatewayRT.Tunnel,
 		Sessions: gatewayRT.Sessions,
+		Install:  gatewayRT.Install,
 		Listener: listener,
 		Addr:     listener.Addr().String(),
 		Ready:    ready,

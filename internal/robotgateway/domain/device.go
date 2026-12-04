@@ -14,6 +14,8 @@ var (
 	ErrDeviceNotFound = errors.New("robotgateway: device not found")
 	// ErrDeviceConflict 表示 robot_id 或证书指纹已被占用。
 	ErrDeviceConflict = errors.New("robotgateway: device already exists")
+	// ErrDeviceDisabled 表示设备已停用，拒绝安装兑换与登录。
+	ErrDeviceDisabled = errors.New("robotgateway: device disabled")
 )
 
 // DeviceStatus 表示网关注册设备的生命周期状态。
@@ -38,24 +40,26 @@ type Device struct {
 }
 
 // NewDevice 校验字段并构造新注册设备。
+//
+// fingerprint 可为空：目标态注册不绑证，兑换安装链接后再写入指纹。
+// tenantID 可为空：未分配租户前禁止 B 端签发 token，但不阻断 A 端登记。
 func NewDevice(id int64, robotID, tenantID, fingerprint, profile string, now time.Time) (Device, error) {
+	fp, err := NormalizeCertificateFingerprint(fingerprint)
+	if err != nil {
+		return Device{}, err
+	}
 	device := Device{
 		ID:                     id,
 		RobotID:                strings.TrimSpace(robotID),
 		TenantID:               strings.TrimSpace(tenantID),
-		CertificateFingerprint: strings.ToLower(strings.TrimSpace(fingerprint)),
+		CertificateFingerprint: fp,
 		Profile:                strings.TrimSpace(profile),
 		Status:                 DeviceActive,
 		CreatedAt:              now.UTC(),
 		UpdatedAt:              now.UTC(),
 	}
-	if device.ID <= 0 || device.RobotID == "" || device.TenantID == "" || device.Profile == "" || len(device.CertificateFingerprint) != 64 || device.CreatedAt.IsZero() {
+	if device.ID <= 0 || device.RobotID == "" || device.Profile == "" || device.CreatedAt.IsZero() {
 		return Device{}, ErrInvalidDevice
-	}
-	for _, ch := range device.CertificateFingerprint {
-		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
-			return Device{}, ErrInvalidDevice
-		}
 	}
 	return device, nil
 }
@@ -81,6 +85,11 @@ type DeviceRepository interface {
 	Get(ctx context.Context, robotID string) (Device, error)
 	GetByCertificateFingerprint(ctx context.Context, fingerprint string) (Device, error)
 	SetStatus(ctx context.Context, robotID string, status DeviceStatus, updatedAt time.Time) error
+	// BindCertificateFingerprint 写入或确认设备证书指纹。
+	//
+	// 未绑定时写入；已绑定且相同则幂等成功；已绑定且不同返回 ErrCertificateConflict；
+	// 指纹被其他设备占用时同样返回 ErrCertificateConflict。
+	BindCertificateFingerprint(ctx context.Context, robotID, fingerprint string, updatedAt time.Time) (Device, error)
 	// List 按租户过滤设备；tenantID 为空表示不限租户（仅 A 端治理路径使用）。
 	//
 	// limit 必须为正且不超过调用方上限；offset 为 0-based。

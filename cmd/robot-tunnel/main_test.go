@@ -314,7 +314,7 @@ func TestStartProbeHTTPNilDatabase(t *testing.T) {
 	}
 	readyFlag := &tunnelReady{}
 	readyFlag.Set(true)
-	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil, readyFlag, nil, nil)
+	stop := startProbeHTTP(cfg, nil, met, slog.Default(), nil, readyFlag, nil, nil, nil)
 	defer stop()
 
 	deadline := time.Now().Add(2 * time.Second)

@@ -55,6 +55,16 @@ type statusRequest struct {
 	Status string `json:"status"`
 }
 
+type installLinkRequest struct {
+	TTLSeconds int `json:"ttl_seconds"`
+}
+
+type installLinkResponse struct {
+	RobotID    string    `json:"robot_id"`
+	InstallURL string    `json:"install_url"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 type stageKeysRequest struct {
 	Version string `json:"version"`
 	JWKS    string `json:"jwks"`
@@ -176,6 +186,53 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.OK(w, resp, traceID)
+}
+
+// CreateInstallLink 处理 POST /admin/v1/robots/devices/{robot_id}/install-links。
+func (h *Handler) CreateInstallLink(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	if h.install == nil {
+		apiresp.FromError(w, apperr.Unavailable("install link issuer unavailable"), traceID)
+		return
+	}
+	var body installLinkRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &body); err != nil {
+			apiresp.FromError(w, err, traceID)
+			return
+		}
+	} else if r.Body != nil {
+		_ = r.Body.Close()
+	}
+	issued, err := h.install.IssueLink(r.Context(), r.PathValue("robot_id"), body.TTLSeconds)
+	if err != nil {
+		apiresp.FromError(w, mapInstallError(err), traceID)
+		return
+	}
+	if err := h.emit(r, ActionDeviceInstallLink, issued.RobotID, map[string]string{
+		"expires_at": issued.ExpiresAt.UTC().Format(time.RFC3339Nano),
+	}); err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	apiresp.JSON(w, http.StatusCreated, 0, "ok", installLinkResponse{
+		RobotID:    issued.RobotID,
+		InstallURL: issued.InstallURL,
+		ExpiresAt:  issued.ExpiresAt.UTC(),
+	}, traceID)
+}
+
+func mapInstallError(err error) error {
+	switch {
+	case errors.Is(err, domain.ErrDeviceNotFound):
+		return apperr.NotFound("robot device not found")
+	case errors.Is(err, app.ErrInvalidInstallRequest):
+		return apperr.BadRequest("invalid install link request")
+	case errors.Is(err, app.ErrInstallBaseURL):
+		return apperr.Unavailable("install public base URL not configured")
+	default:
+		return mapError(err)
+	}
 }
 
 // dispatchDisconnect 停用时踢线并返回结果分类（sent/offline/unconfigured/failed）。

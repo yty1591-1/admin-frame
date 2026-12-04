@@ -88,8 +88,9 @@ const (
 	// ActionAuditRetentionPurge 审计到期清理（ENT-04）；清理动作本身必须留痕。
 	ActionAuditRetentionPurge = "audit.retention_purge"
 	// 机器人网关（ros-gateway 接入）：设备注册表、验签公钥治理与 token 签发。
-	ActionRobotDeviceRegister = "robot.device.register"
-	ActionRobotDeviceStatus   = "robot.device.status"
+	ActionRobotDeviceRegister    = "robot.device.register"
+	ActionRobotDeviceStatus      = "robot.device.status"
+	ActionRobotDeviceInstallLink = "robot.device.install_link"
 	ActionRobotKeysStage      = "robot.keys.stage"
 	ActionRobotKeysRevoke     = "robot.keys.revoke"
 	ActionRobotControlAction  = "robot.control.action"
@@ -207,6 +208,7 @@ func KnownActions() []string {
 		ActionAuditRetentionPurge,
 		ActionRobotDeviceRegister,
 		ActionRobotDeviceStatus,
+		ActionRobotDeviceInstallLink,
 		ActionRobotKeysStage,
 		ActionRobotKeysRevoke,
 		ActionRobotTokenIssue,

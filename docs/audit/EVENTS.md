@@ -111,6 +111,7 @@
 | `featureflag.expire` | system | 到期自动禁用（worker 治理任务）；`attrs.expires_at`；「无长期遗留 flag」判据的执行留痕 | 治理 | 365d | active |
 | `robot.device.register` | A | 注册机器人网关设备；`attrs.tenant_id` / `attrs.profile` / `attrs.cert_sha256`（证书 DER 摘要，非证书本体） | 机器人 | 365d | active |
 | `robot.device.status` | A | 启停机器人网关设备；`attrs.status`；停用后隧道登录与 token 签发同时拒绝 | 机器人 | 365d | active |
+| `robot.device.install_link` | A | 签发一次性安装链接；`attrs.expires_at`；不落 token 原文 | 机器人 | 365d | active |
 | `robot.keys.stage` | A | 预置机器人验签公钥集合（仅 provisioning，等网关密钥 ACK 帧才激活）；`attrs.version` / `attrs.key_count`，JWKS 本体不入审计 | 机器人 | 365d | active |
 | `robot.keys.revoke` | A | 全量吊销机器人验签公钥；`attrs.scope=all`；该设备后续全部 WS 鉴权会 fail-closed | 机器人 | 365d | active |
 | `robot.token.issue` | A/B | 签发机器人 scoped token（`POST /biz/v1/robots/token`）；`attrs.jti_sha256`（仅摘要，不落 token 原文）/ `attrs.scopes` / `attrs.expires_at`；拒绝路径记 `outcome=failure` 与原因 | 机器人 | 365d | active |

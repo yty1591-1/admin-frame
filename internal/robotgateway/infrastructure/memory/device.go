@@ -37,12 +37,14 @@ func (r *DeviceRepository) Create(ctx context.Context, device domain.Device) err
 	if _, exists := r.byRobot[device.RobotID]; exists {
 		return domain.ErrDeviceConflict
 	}
-	if _, exists := r.byCert[fingerprint]; exists {
-		return domain.ErrDeviceConflict
+	if fingerprint != "" {
+		if _, exists := r.byCert[fingerprint]; exists {
+			return domain.ErrDeviceConflict
+		}
+		r.byCert[fingerprint] = device.RobotID
 	}
 	device.CertificateFingerprint = fingerprint
 	r.byRobot[device.RobotID] = device
-	r.byCert[fingerprint] = device.RobotID
 	return nil
 }
 
@@ -65,13 +67,49 @@ func (r *DeviceRepository) GetByCertificateFingerprint(ctx context.Context, fing
 	if err := ctx.Err(); err != nil {
 		return domain.Device{}, err
 	}
+	fp := strings.ToLower(strings.TrimSpace(fingerprint))
+	if fp == "" {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	robotID, ok := r.byCert[strings.ToLower(strings.TrimSpace(fingerprint))]
+	robotID, ok := r.byCert[fp]
 	if !ok {
 		return domain.Device{}, domain.ErrDeviceNotFound
 	}
 	return r.byRobot[robotID], nil
+}
+
+// BindCertificateFingerprint 写入或确认设备证书指纹。
+func (r *DeviceRepository) BindCertificateFingerprint(ctx context.Context, robotID, fingerprint string, updatedAt time.Time) (domain.Device, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.Device{}, err
+	}
+	fp, err := domain.NormalizeCertificateFingerprint(fingerprint)
+	if err != nil || fp == "" {
+		return domain.Device{}, domain.ErrInvalidDevice
+	}
+	robotID = strings.TrimSpace(robotID)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	device, ok := r.byRobot[robotID]
+	if !ok {
+		return domain.Device{}, domain.ErrDeviceNotFound
+	}
+	if device.CertificateBound() {
+		if device.CertificateFingerprint == fp {
+			return device, nil
+		}
+		return domain.Device{}, domain.ErrCertificateConflict
+	}
+	if owner, exists := r.byCert[fp]; exists && owner != robotID {
+		return domain.Device{}, domain.ErrCertificateConflict
+	}
+	device.CertificateFingerprint = fp
+	device.UpdatedAt = updatedAt.UTC()
+	r.byRobot[robotID] = device
+	r.byCert[fp] = robotID
+	return device, nil
 }
 
 // SetStatus 更新设备启用或停用状态。
