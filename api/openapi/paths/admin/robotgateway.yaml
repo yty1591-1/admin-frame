@@ -684,8 +684,9 @@ admin-v1-robots-control-stream:
     summary: A 端遥控速度流（WebSocket 升级）
     description: |
       需要 `robot:control:motion`。HTTP 升级为 WebSocket 后，客户端按 ≤20Hz 发送
-      Twist 帧；服务端经 internal publish 写入 `/cmd_vel_limited`。须先持有运动租约；
-      断连/超时/关页自动零速。目标态契约。
+      Twist 帧（须含 `linear`/`angular`）；服务端经 internal publish 写入
+      `/cmd_vel_limited`。会话须在线且具备 `motion.command`；闲置 1s、断连或关页
+      自动下发零速。建议先经 `motion.lease_acquire` 取得设备侧租约。
     operationId: adminRobotControlStream
     security:
       - bearerAuth: []

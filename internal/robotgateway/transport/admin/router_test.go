@@ -47,6 +47,7 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 		http.MethodDelete + " /admin/v1/robots/robot-1/control/telemetry",
 		http.MethodGet + " /admin/v1/robots/robot-1/control/actions",
 		http.MethodPost + " /admin/v1/robots/robot-1/control/actions",
+		http.MethodGet + " /admin/v1/robots/robot-1/control/stream",
 		http.MethodPost + " /admin/v1/robots/devices/robot-1/keys",
 		http.MethodDelete + " /admin/v1/robots/devices/robot-1/keys",
 	}

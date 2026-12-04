@@ -31,6 +31,7 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	keysWrite := perm(string(iam.PermRobotKeysWrite))
 	controlRead := perm(string(iam.PermRobotControlRead))
 	controlOperate := perm(string(iam.PermRobotControlOperate))
+	controlMotion := perm(string(iam.PermRobotControlMotion))
 
 	mux.Handle("GET /admin/v1/robots/devices", authMW(deviceRead(http.HandlerFunc(h.List))))
 	mux.Handle("POST /admin/v1/robots/devices", authMW(deviceWrite(http.HandlerFunc(h.Register))))
@@ -60,6 +61,7 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	mux.Handle("DELETE /admin/v1/robots/{robot_id}/control/telemetry", authMW(controlRead(http.HandlerFunc(h.ReleaseControlTelemetry))))
 	mux.Handle("GET /admin/v1/robots/{robot_id}/control/actions", authMW(controlRead(http.HandlerFunc(h.ListControlActions))))
 	mux.Handle("POST /admin/v1/robots/{robot_id}/control/actions", authMW(controlOperate(http.HandlerFunc(h.ControlAction))))
+	mux.Handle("GET /admin/v1/robots/{robot_id}/control/stream", authMW(controlMotion(http.HandlerFunc(h.ControlStream))))
 }
 
 // NewRouter 注册路由并挂接中间件（测试用）。
