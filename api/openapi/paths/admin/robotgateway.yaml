@@ -4,6 +4,35 @@
 # robot:keys:read / robot:keys:write。设备与公钥变更都会直接影响
 # 该设备后续全部 WS 鉴权，因此写操作全部落审计（AUD-01）。
 
+admin-v1-robots-models:
+  get:
+    tags: [robot]
+    summary: 查询可发号型号目录
+    description: |
+      需要 `robot:device:read`。返回当前 Registry 可发号型号
+      （暂时内置四足导盲 / 展示 / 消防）；后续扩展为 A 端型号 CRUD。
+    operationId: adminListRobotModels
+    security:
+      - bearerAuth: []
+    responses:
+      "200":
+        description: 型号目录
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../components.yaml#/components/schemas/RobotDeviceModelListData"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+      "500":
+        $ref: "../../components.yaml#/components/responses/InternalError"
+
 admin-v1-robots-devices:
   get:
     tags: [robot]

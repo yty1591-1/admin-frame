@@ -18,6 +18,8 @@ func mapError(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrDeviceNotFound):
 		return apperr.NotFound("robot device not found")
+	case errors.Is(err, domain.ErrModelNotFound):
+		return apperr.NotFound("robot device model not found")
 	case errors.Is(err, domain.ErrDeviceConflict):
 		return apperr.Conflict("robot device already exists")
 	case errors.Is(err, domain.ErrLedgerEntryNotFound):
@@ -26,6 +28,7 @@ func mapError(err error) error {
 		errors.Is(err, domain.ErrInvalidJWKS),
 		errors.Is(err, domain.ErrInvalidSN),
 		errors.Is(err, domain.ErrInvalidModelCode),
+		errors.Is(err, domain.ErrInvalidDeviceModel),
 		errors.Is(err, app.ErrInvalidDeviceRequest),
 		errors.Is(err, app.ErrInvalidKeySetRequest),
 		errors.Is(err, app.ErrDeviceListLimit):

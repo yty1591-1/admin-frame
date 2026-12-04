@@ -770,19 +770,41 @@ components:
           items:
             $ref: "#/components/schemas/RobotDeviceVersionBucket"
         total: { type: integer, minimum: 0 }
+    RobotDeviceModel:
+      type: object
+      required: [model_code, name, default_profile, status]
+      properties:
+        model_code:
+          type: string
+          minLength: 3
+          maxLength: 3
+          description: 型号段（sn-provisioning `<形态族><载荷级><代次>`）
+        name: { type: string, minLength: 1, description: 市场型号名 }
+        default_profile:
+          { type: string, minLength: 1, description: 未显式传 profile 时的默认能力档 }
+        status: { type: string, enum: [active, retired] }
+    RobotDeviceModelListData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RobotDeviceModel"
     RobotDeviceRegisterRequest:
       type: object
       description: |
-        目标态优先提交 `model_code`（型号段），由平台按 sn-provisioning 生成 `robot_id`；
-        `tenant_id` 可选；证书指纹改走 install-links。过渡期仍接受显式 `robot_id` +
-        `certificate_fingerprint` + `profile` 的既有注册形态。
+        目标态优先提交已登记 `model_code`（见 `GET /admin/v1/robots/models`），
+        由平台按 sn-provisioning 生成 `robot_id`；`tenant_id` 可选；证书指纹改走
+        install-links。过渡期仍接受显式 `robot_id` + `certificate_fingerprint` +
+        `profile` 的既有注册形态。
       additionalProperties: false
       properties:
         model_code:
           type: string
           minLength: 3
           maxLength: 3
-          description: 型号段（如 R31）；目标态发号必填
+          description: 已登记型号段（当前内置 Q21/Q31/Q41）；目标态发号必填
         robot_id:
           {
             type: string,
@@ -803,7 +825,7 @@ components:
           {
             type: string,
             minLength: 1,
-            description: 过渡期 profile；目标态可由型号映射推导,
+            description: 可选；缺省时使用型号目录 default_profile,
           }
     RobotInstallLink:
       type: object

@@ -69,6 +69,9 @@ flowchart LR
 
 - 16 位机器可读 SN；品牌 + 型号段 + YYWW + 流水 + 校验位（sn-provisioning）。
 - 调用方提交已登记**型号段**；平台生成 `robot_id`。
+- 型号目录：暂时内置 `Q21` 四足导盲 / `Q31` 四足展示 / `Q41` 四足消防
+  （`GET /admin/v1/robots/models` 只读）；后续扩展为 A 端型号 CRUD，
+  发号仍只允许目录内 `active` 型号。
 - `tenant_id` 可选；未分配前禁止 B 端签发该机 token。
 - 注册不绑证书指纹。
 

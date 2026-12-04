@@ -83,6 +83,37 @@ func toDeviceResponse(d domain.Device) deviceResponse {
 	}
 }
 
+type deviceModelResponse struct {
+	Code           string `json:"model_code"`
+	Name           string `json:"name"`
+	DefaultProfile string `json:"default_profile"`
+	Status         string `json:"status"`
+}
+
+type deviceModelListResponse struct {
+	Items []deviceModelResponse `json:"items"`
+}
+
+// ListModels 处理 GET /admin/v1/robots/models（只读；写操作留给后续 CRUD）。
+func (h *Handler) ListModels(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	models, err := h.devices.ListModels(r.Context())
+	if err != nil {
+		apiresp.FromError(w, mapError(err), traceID)
+		return
+	}
+	items := make([]deviceModelResponse, 0, len(models))
+	for _, m := range models {
+		items = append(items, deviceModelResponse{
+			Code:           m.Code,
+			Name:           m.Name,
+			DefaultProfile: m.DefaultProfile,
+			Status:         string(m.Status),
+		})
+	}
+	apiresp.OK(w, deviceModelListResponse{Items: items}, traceID)
+}
+
 // Register 处理 POST /admin/v1/robots/devices。
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())

@@ -33,6 +33,7 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	controlOperate := perm(string(iam.PermRobotControlOperate))
 	controlMotion := perm(string(iam.PermRobotControlMotion))
 
+	mux.Handle("GET /admin/v1/robots/models", authMW(deviceRead(http.HandlerFunc(h.ListModels))))
 	mux.Handle("GET /admin/v1/robots/devices", authMW(deviceRead(http.HandlerFunc(h.List))))
 	mux.Handle("POST /admin/v1/robots/devices", authMW(deviceWrite(http.HandlerFunc(h.Register))))
 	mux.Handle("GET /admin/v1/robots/devices/{robot_id}", authMW(deviceRead(http.HandlerFunc(h.Get))))

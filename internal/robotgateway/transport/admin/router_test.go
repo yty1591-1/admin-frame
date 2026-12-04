@@ -36,6 +36,7 @@ func TestRoutesMatchOpenAPIContract(t *testing.T) {
 	router := NewRouter(h, authMW, nil)
 
 	cases := []string{
+		http.MethodGet + " /admin/v1/robots/models",
 		http.MethodGet + " /admin/v1/robots/devices",
 		http.MethodPost + " /admin/v1/robots/devices",
 		http.MethodGet + " /admin/v1/robots/devices/robot-1",

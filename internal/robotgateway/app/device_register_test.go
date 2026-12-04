@@ -18,28 +18,41 @@ func (s *deviceSeqIDs) NextString() (string, error) {
 	return fmt.Sprintf("%d", s.n), nil
 }
 
+func newTestDeviceService(t *testing.T) (*DeviceService, *memory.DeviceRepository) {
+	t.Helper()
+	devices := memory.NewDeviceRepository()
+	catalog, err := memory.NewModelCatalog(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewDeviceService(devices, &deviceSeqIDs{}, memory.NewSNAllocator(), catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service, devices
+}
+
 func TestDeviceServiceRegistersByModelCode(t *testing.T) {
 	ctx := context.Background()
-	devices := memory.NewDeviceRepository()
-	allocator := memory.NewSNAllocator()
-	service, err := NewDeviceService(devices, &deviceSeqIDs{}, allocator)
-	if err != nil {
-		t.Fatal(err)
-	}
+	service, _ := newTestDeviceService(t)
 	service.now = func() time.Time { return time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC) } // ISO week 2647
 
-	first, err := service.Register(ctx, DeviceRegistration{ModelCode: "r31", TenantID: "tenant-1"})
+	first, err := service.Register(ctx, DeviceRegistration{ModelCode: "q21", TenantID: "tenant-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.RobotID != "XSR3126470000168" || first.Profile != domain.DefaultDeviceProfile {
-		t.Fatalf("first device=%+v", first)
-	}
-	second, err := service.Register(ctx, DeviceRegistration{ModelCode: "R31", Profile: "spike"})
+	wantFirst, err := domain.BuildSN("Q21", "2647", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantSecond, err := domain.BuildSN("R31", "2647", 2)
+	if first.RobotID != wantFirst || first.Profile != domain.DefaultDeviceProfile {
+		t.Fatalf("first device=%+v want robot_id=%s", first, wantFirst)
+	}
+	second, err := service.Register(ctx, DeviceRegistration{ModelCode: "Q21", Profile: "spike"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSecond, err := domain.BuildSN("Q21", "2647", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,17 +61,36 @@ func TestDeviceServiceRegistersByModelCode(t *testing.T) {
 	}
 }
 
-func TestDeviceServiceRegisterRejectsAmbiguousIdentity(t *testing.T) {
-	service, err := NewDeviceService(memory.NewDeviceRepository(), &deviceSeqIDs{}, memory.NewSNAllocator())
+func TestDeviceServiceRegisterRejectsUnregisteredModel(t *testing.T) {
+	service, _ := newTestDeviceService(t)
+	_, err := service.Register(context.Background(), DeviceRegistration{ModelCode: "R31"})
+	if !errors.Is(err, domain.ErrModelNotFound) {
+		t.Fatalf("unregistered model err=%v", err)
+	}
+}
+
+func TestDeviceServiceListModelsReturnsBuiltin(t *testing.T) {
+	service, _ := newTestDeviceService(t)
+	models, err := service.ListModels(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = service.Register(context.Background(), DeviceRegistration{ModelCode: "R31", RobotID: "robot-1", Profile: "rk3588"})
+	if len(models) != 3 {
+		t.Fatalf("models=%d", len(models))
+	}
+	if models[0].Code != "Q21" || models[0].Name != "四足导盲" {
+		t.Fatalf("first model=%+v", models[0])
+	}
+}
+
+func TestDeviceServiceRegisterRejectsAmbiguousIdentity(t *testing.T) {
+	service, _ := newTestDeviceService(t)
+	_, err := service.Register(context.Background(), DeviceRegistration{ModelCode: "Q21", RobotID: "robot-1", Profile: "rk3588"})
 	if !errors.Is(err, ErrInvalidDeviceRequest) {
 		t.Fatalf("both model and robot_id err=%v", err)
 	}
 	_, err = service.Register(context.Background(), DeviceRegistration{ModelCode: "DEV"})
-	if !errors.Is(err, ErrInvalidDeviceRequest) {
+	if !errors.Is(err, domain.ErrModelNotFound) && !errors.Is(err, ErrInvalidDeviceRequest) {
 		t.Fatalf("DEV model err=%v", err)
 	}
 	_, err = service.Register(context.Background(), DeviceRegistration{RobotID: "XSR3126470000169", Profile: "rk3588"})
@@ -74,10 +106,7 @@ func TestDeviceServiceRegisterRejectsAmbiguousIdentity(t *testing.T) {
 }
 
 func TestDeviceServiceRegisterNormalizesExplicitSN(t *testing.T) {
-	service, err := NewDeviceService(memory.NewDeviceRepository(), &deviceSeqIDs{}, memory.NewSNAllocator())
-	if err != nil {
-		t.Fatal(err)
-	}
+	service, _ := newTestDeviceService(t)
 	device, err := service.Register(context.Background(), DeviceRegistration{
 		RobotID: "XS-R31-2647-00001-68", Profile: "rk3588",
 	})

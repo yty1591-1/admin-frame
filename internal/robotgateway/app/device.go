@@ -48,21 +48,23 @@ type DeviceListQuery struct {
 type DeviceService struct {
 	devices   domain.DeviceRepository
 	allocator domain.SNAllocator
+	models    domain.ModelCatalog
 	ids       IDGenerator
 	now       func() time.Time
 }
 
 // NewDeviceService 构造设备管理用例。
 //
-// allocator 可为空：此时仅允许显式 RobotID 注册（过渡/测试）；
-// 生产装配必须注入 allocator 以支持 model_code 发号。
-func NewDeviceService(devices domain.DeviceRepository, ids IDGenerator, allocator domain.SNAllocator) (*DeviceService, error) {
+// allocator / models 可为空：此时仅允许显式 RobotID 注册（过渡/测试）；
+// 生产装配必须注入两者以支持 model_code 发号。
+func NewDeviceService(devices domain.DeviceRepository, ids IDGenerator, allocator domain.SNAllocator, models domain.ModelCatalog) (*DeviceService, error) {
 	if devices == nil || ids == nil {
 		return nil, errors.New("robotgateway: device service requires repository and id generator")
 	}
 	return &DeviceService{
 		devices:   devices,
 		allocator: allocator,
+		models:    models,
 		ids:       ids,
 		now:       func() time.Time { return time.Now().UTC() },
 	}, nil
@@ -126,29 +128,44 @@ func (s *DeviceService) Register(ctx context.Context, in DeviceRegistration) (do
 }
 
 func (s *DeviceService) allocateFromModel(ctx context.Context, modelCode, profile string) (string, string, error) {
-	if s.allocator == nil {
+	if s.allocator == nil || s.models == nil {
 		return "", "", ErrInvalidDeviceRequest
 	}
-	model, err := domain.ParseModelCode(modelCode)
+	entry, err := s.models.Get(ctx, modelCode)
+	if err != nil {
+		return "", "", err
+	}
+	if !entry.Allocatable() {
+		return "", "", domain.ErrModelNotFound
+	}
+	code, err := domain.ParseModelCode(entry.Code)
 	if err != nil {
 		return "", "", ErrInvalidDeviceRequest
 	}
 	if profile == "" {
-		profile = domain.DefaultDeviceProfile
+		profile = entry.DefaultProfile
 	}
 	yearWeek := domain.ISOYearWeek(s.now())
-	serial, err := s.allocator.NextSerial(ctx, model, yearWeek)
+	serial, err := s.allocator.NextSerial(ctx, code, yearWeek)
 	if err != nil {
 		if errors.Is(err, domain.ErrSNExhausted) || errors.Is(err, domain.ErrInvalidModelCode) {
 			return "", "", err
 		}
 		return "", "", err
 	}
-	robotID, err := domain.BuildSN(model, yearWeek, serial)
+	robotID, err := domain.BuildSN(code, yearWeek, serial)
 	if err != nil {
 		return "", "", err
 	}
 	return robotID, profile, nil
+}
+
+// ListModels 返回当前可展示的型号目录（内置或后续 CRUD 持久化）。
+func (s *DeviceService) ListModels(ctx context.Context) ([]domain.DeviceModel, error) {
+	if s.models == nil {
+		return nil, ErrInvalidDeviceRequest
+	}
+	return s.models.List(ctx)
 }
 
 // Get 按 robot_id 查设备。

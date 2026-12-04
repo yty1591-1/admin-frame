@@ -33,6 +33,7 @@ type DeviceService interface {
 	Get(ctx context.Context, robotID string) (domain.Device, error)
 	List(ctx context.Context, query app.DeviceListQuery) ([]domain.Device, int, error)
 	SetStatus(ctx context.Context, robotID, status string) (domain.Device, error)
+	ListModels(ctx context.Context) ([]domain.DeviceModel, error)
 }
 
 // InstallLinkService 签发一次性安装链接。

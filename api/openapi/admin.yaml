@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 9.9.0
+  version: 9.10.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    9.10.0：新增 `GET /admin/v1/robots/models`（纯增量）——内置四足导盲/展示/消防
+    型号目录只读；`model_code` 发号须命中目录；后续扩展 A 端型号 CRUD。
     9.9.0：机器人控制面目标态（纯增量）——`GET .../control/actions` 动态目录、
     `POST .../install-links`、`GET .../control/stream`（WebSocket）；动作枚举扩展；
     设备注册请求支持 `model_code`；停用语义含主动断连。详见
@@ -428,6 +430,8 @@ paths:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-approve'
   /admin/v1/tenants/{id}/approval/reject:
     $ref: './paths/admin/tenant.yaml#/admin-v1-tenants-by-id-approval-reject'
+  /admin/v1/robots/models:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-models'
   /admin/v1/robots/devices:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-devices'
   /admin/v1/robots/devices/{robot_id}:

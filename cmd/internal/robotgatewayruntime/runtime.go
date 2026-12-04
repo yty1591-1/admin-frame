@@ -53,6 +53,8 @@ type Options struct {
 	JTIStore domain.JTIStore
 	// SNAllocator 覆盖型号段发号器（默认按环境装配）。
 	SNAllocator domain.SNAllocator
+	// ModelCatalog 覆盖型号目录（默认内置四足导盲/展示/消防；后续可换 CRUD 持久化）。
+	ModelCatalog domain.ModelCatalog
 	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
 	InstallPublicBaseURL string
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
@@ -271,11 +273,20 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	if snAllocator == nil {
 		snAllocator = memory.NewSNAllocator()
 	}
+	modelCatalog := opts.ModelCatalog
+	if modelCatalog == nil {
+		catalog, err := memory.NewModelCatalog(nil)
+		if err != nil {
+			return nil, err
+		}
+		modelCatalog = catalog
+	}
 	opts.IssuedTokenRepository = issuedTokens
 	opts.JTIStore = jtiStore
 	opts.SNAllocator = snAllocator
+	opts.ModelCatalog = modelCatalog
 
-	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs, snAllocator)
+	deviceAdmin, err := app.NewDeviceService(devices, deps.IDs, snAllocator, modelCatalog)
 	if err != nil {
 		return nil, err
 	}
