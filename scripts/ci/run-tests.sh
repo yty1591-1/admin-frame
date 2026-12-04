@@ -19,11 +19,17 @@ if [[ "$(go env CGO_ENABLED)" == "1" ]] && { command -v gcc >/dev/null 2>&1 || c
   race_ok=1
 fi
 
+# Windows 宿主上的 -race 二进制在并发门禁负载下会稳定以 0xc0000139
+# （STATUS_ENTRYPOINT_NOT_FOUND）闪退，与被测代码无关。本地等价竞态检测走
+# scripts/ci/run-race-tests.sh（Linux 容器，ci-full 步骤 4）。
+if [[ "$(go env GOOS)" == "windows" && "${race_ok}" -eq 1 ]]; then
+  echo "WARN: skipping host -race on windows (0xc0000139 under load); ci-full/ci-race covers it in Linux" >&2
+  race_ok=0
+fi
+
 # 集成包共用同一套 MySQL（CI service / 本地 compose），包级并行会互相 reset 清表、
 # 争抢固定 bootstrap 账号（2026-11-07 假红）。run-integration-tests.sh 早已 -p 1。
-#
-# Windows + -race：包级默认并发会稳定触发 exit 0xc0000139（入口/DLL 加载失败），
-# 与被测代码无关；因此 Windows 上整树保持 -p 1，Linux/macOS 仅对非集成包放开并发。
+# Linux/macOS：非集成包默认并发；集成包 -p 1。Windows：整树 -p 1，降低文件锁争用。
 UNIT_PATTERNS=(./cmd/... ./internal/... ./pkg/... ./scripts/... ./tests/contract/... ./tests/e2e/...)
 INT_PATTERN=./tests/integration/...
 
@@ -55,7 +61,7 @@ if [[ "${race_ok}" -ne 1 && "$(go env GOOS)" != "windows" ]]; then
   exit 1
 fi
 if [[ "${race_ok}" -ne 1 ]]; then
-  echo "WARN: CGO toolchain missing; running without -race (GitHub/Gitee Linux CI still uses -race)" >&2
+  echo "WARN: running without -race on this host (GitHub/Gitee Linux CI still uses -race)" >&2
 fi
 
 race_flag=()
