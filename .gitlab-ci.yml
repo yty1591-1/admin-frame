@@ -46,13 +46,6 @@ variables:
 default:
   image: ubuntu:24.04
   interruptible: true
-  # 夜间 schedule 只跑 e2e；未自带 rules 的合并门禁 job 继承这里。
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule"
-      when: never
-    - if: $PIPELINE == "image" || $PIPELINE == "release" || $PIPELINE == "e2e"
-      when: never
-    - when: on_success
   before_script:
     # apt 偶发 Method http died / 超时：有限重试，避免整条流水线被网络抖动打红。
     - |
@@ -71,7 +64,17 @@ default:
     - export PATH="${GO_INSTALL_ROOT}/go/bin:$(${GO_INSTALL_ROOT}/go/bin/go env GOPATH)/bin:${PATH}"
     - go version
 
+# 本实例不支持 default.rules。合并门禁经此模板跳过 schedule 与手动专项流水线。
+.gate_rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $PIPELINE == "image" || $PIPELINE == "release" || $PIPELINE == "e2e"
+      when: never
+    - when: on_success
+
 .go_mod_cache:
+  extends: .gate_rules
   cache:
     key:
       files:
@@ -82,6 +85,7 @@ default:
     policy: pull-push
 
 .pnpm_cache:
+  extends: .gate_rules
   cache:
     key:
       files:
@@ -196,6 +200,7 @@ build:
       - bin/
 
 deploy:
+  extends: .gate_rules
   stage: gates
   timeout: 15m
   # deploy 门禁主要依赖 helm/promtool，不强制缓存 Go modules。
