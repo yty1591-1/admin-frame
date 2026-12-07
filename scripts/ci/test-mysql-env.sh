@@ -44,8 +44,8 @@ export_line() {
   if [[ -n "${GITLAB_CI:-}" ]]; then
     printf '%s=%s\n' "${k}" "${v}" >>"${CI_PROJECT_DIR:-.}/mysql.env"
   fi
-  # 仅这一路走 stdout，保证 eval 安全。
-  printf 'export %s=%s\n' "${k}" "${v}"
+  # 仅这一路走 stdout；%q 给含 @tcp(...) 的 DSN 加引号，避免 eval 语法错误。
+  printf 'export %s=%q\n' "${k}" "${v}"
 }
 
 # 调用方已显式指定时不做任何推断，避免覆盖生产/预发的真实配置。
