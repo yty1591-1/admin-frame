@@ -2,7 +2,7 @@
 # P1-5：IAM 变更行覆盖率门禁。
 #
 # 计算相对基线新增或修改的可执行行中，被 IAM 覆盖率档案命中的比例。
-# 基线由 GIT_BASE_REF 指定；未设置时回退 origin/main、gitea/main、main。
+# 基线由 GIT_BASE_REF 指定；未设置时回退 origin/<默认分支>、gitea/main、main。
 # 本地与远端判定等价（CI-17）：仍无可用基线则失败，不得静默跳过。
 #
 # 用法: bash scripts/ci/check-iam-diff-coverage.sh <coverage-profile>
@@ -14,13 +14,18 @@ cd "${ROOT}"
 PROFILE="${1:-}"
 MIN="${IAM_DIFF_COVERAGE_MIN:-70}"
 BASE="${GIT_BASE_REF:-}"
+DEFAULT_BRANCH="${CI_DEFAULT_BRANCH:-main}"
 
 if [[ -z "${PROFILE}" || ! -s "${PROFILE}" ]]; then
   echo "ERROR: diff coverage needs a coverage profile (P1-5)" >&2
   exit 1
 fi
 if [[ -z "${BASE}" ]]; then
-  for candidate in origin/main gitea/main main; do
+  for candidate in \
+    "origin/${DEFAULT_BRANCH}" \
+    origin/main origin/master \
+    gitlab/main gitea/main \
+    main master; do
     if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
       BASE="${candidate}"
       echo "==> GIT_BASE_REF defaulted to ${BASE}"
@@ -30,6 +35,7 @@ if [[ -z "${BASE}" ]]; then
 fi
 if [[ -z "${BASE}" ]]; then
   echo "ERROR: GIT_BASE_REF empty and no main ref found (P1-5)" >&2
+  echo "      GitLab 请确保存在默认分支，或在 MR/流水线中设置 GIT_BASE_REF。" >&2
   exit 1
 fi
 if ! git rev-parse --verify --quiet "${BASE}^{commit}" >/dev/null; then

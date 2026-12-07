@@ -78,13 +78,31 @@ case "${job}" in
         export GIT_BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA}"
         echo "==> GIT_BASE_REF defaulted to MR base ${GIT_BASE_REF}"
       else
-        for candidate in origin/main gitlab/main gitea/main main; do
+        # GitLab/Gitea 功能分支克隆常不含默认分支：先拉取再解析。
+        default_branch="${CI_DEFAULT_BRANCH:-main}"
+        if command -v git >/dev/null 2>&1; then
+          git fetch --no-tags --depth=1 origin "${default_branch}" 2>/dev/null || true
+          git fetch --no-tags --depth=1 origin main master 2>/dev/null || true
+        fi
+        for candidate in \
+          "origin/${default_branch}" \
+          origin/main origin/master \
+          gitlab/main gitea/main \
+          main master; do
           if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
             export GIT_BASE_REF="${candidate}"
             echo "==> GIT_BASE_REF defaulted to ${GIT_BASE_REF}"
             break
           fi
         done
+        # 仍无主干时：push 流水线用上一提交作差量基线（新建分支首次推送除外）。
+        zero_sha="0000000000000000000000000000000000000000"
+        if [[ -z "${GIT_BASE_REF:-}" \
+          && -n "${CI_COMMIT_BEFORE_SHA:-}" \
+          && "${CI_COMMIT_BEFORE_SHA}" != "${zero_sha}" ]]; then
+          export GIT_BASE_REF="${CI_COMMIT_BEFORE_SHA}"
+          echo "==> GIT_BASE_REF defaulted to push before SHA ${GIT_BASE_REF}"
+        fi
       fi
     fi
     bash scripts/ci/run-tests.sh
