@@ -643,7 +643,7 @@ onMounted(async () => {
       title="角色约束"
       @ok="saveConstraints"
     >
-      <Form layout="vertical">
+      <Form :model="constraints" layout="vertical">
         <FormItem
           label="单角色最大有效绑定数（留空表示不限）"
           name="max_bindings"

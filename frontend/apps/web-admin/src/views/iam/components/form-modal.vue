@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { FormField } from './types';
 
-import { reactive, watch } from 'vue';
+import { nextTick, reactive, ref, watch } from 'vue';
 
 import {
   DatePicker,
@@ -14,6 +14,11 @@ import {
   Select,
   Switch,
 } from 'ant-design-vue';
+
+type AntFormInstance = {
+  clearValidate: (name?: string | string[]) => void;
+  validate: () => Promise<unknown>;
+};
 
 interface Props {
   fields: FormField[];
@@ -39,6 +44,7 @@ const emit = defineEmits<{
 }>();
 
 const form = reactive<Record<string, any>>({});
+const formRef = ref<AntFormInstance>();
 
 // 只在弹窗打开时回填一次。父组件常以内联字面量传 modelValue，
 // 监听对象本身会在每次重渲染时生成新引用并清空用户正在输入的内容。
@@ -51,7 +57,12 @@ watch(
     for (const key of Object.keys(form)) {
       form[key] = undefined;
     }
+    // 先按 fields 占位，保证 Form.Item name 能命中 model；再回填 modelValue。
+    for (const field of props.fields) {
+      form[field.name] = undefined;
+    }
     Object.assign(form, JSON.parse(JSON.stringify(props.modelValue ?? {})));
+    void nextTick(() => formRef.value?.clearValidate());
   },
   { immediate: true },
 );
@@ -60,7 +71,13 @@ function close() {
   emit('update:open', false);
 }
 
-function handleOk() {
+async function handleOk() {
+  try {
+    await formRef.value?.validate();
+  } catch {
+    // 拒绝 Promise，阻止 Modal 在校验失败时关闭。
+    throw new Error('form-invalid');
+  }
   for (const field of props.fields) {
     const value = form[field.name];
     if (
@@ -71,7 +88,7 @@ function handleOk() {
         (Array.isArray(value) && value.length === 0))
     ) {
       message.error(`请填写${field.label}`);
-      return;
+      throw new Error('form-invalid');
     }
   }
   const payload = { ...form };
@@ -87,7 +104,7 @@ function handleOk() {
       payload[field.name] = JSON.parse(raw || '{}');
     } catch {
       message.error(`${field.label} 不是合法 JSON`);
-      return;
+      throw new Error('form-invalid');
     }
   }
   emit('submit', payload);
@@ -104,7 +121,7 @@ function handleOk() {
     @cancel="close"
     @ok="handleOk"
   >
-    <Form layout="vertical">
+    <Form ref="formRef" :model="form" layout="vertical">
       <div class="grid grid-cols-2 gap-x-4">
         <FormItem
           v-for="field in fields"
@@ -141,8 +158,17 @@ function handleOk() {
             v-else-if="field.component === 'select'"
             v-model:value="form[field.name]"
             :disabled="field.disabled"
+            :filter-option="
+              field.showSearch
+                ? (input, option) =>
+                    String(option?.label ?? '')
+                      .toLowerCase()
+                      .includes(String(input).toLowerCase())
+                : false
+            "
             :options="field.options"
             :placeholder="field.placeholder"
+            :show-search="field.showSearch"
             allow-clear
             class="w-full"
           />
