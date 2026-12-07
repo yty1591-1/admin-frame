@@ -79,6 +79,8 @@ type InstallLinkRepository interface {
 	Create(ctx context.Context, link InstallLink) error
 	GetByTokenHash(ctx context.Context, tokenHash string) (InstallLink, error)
 	MarkRedeemed(ctx context.Context, id int64, redeemedAt time.Time) error
+	// LatestByRobotID 返回该设备最近一条安装链接（按 created_at 降序）。
+	LatestByRobotID(ctx context.Context, robotID string) (InstallLink, error)
 }
 
 // NormalizeCertificateFingerprint 规范化 64 位十六进制指纹；空串表示未绑定。

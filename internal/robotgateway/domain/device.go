@@ -105,6 +105,8 @@ type DeviceFilter struct {
 	Status DeviceStatus
 	// Keyword 对 robot_id 做大小写不敏感包含匹配。
 	Keyword string
-	Limit   int
-	Offset  int
+	// ModelCode 非空时只返回 SN 型号段匹配的设备（16 位规范化 SN）。
+	ModelCode string
+	Limit     int
+	Offset    int
 }

@@ -61,9 +61,11 @@ type installLinkRequest struct {
 }
 
 type installLinkResponse struct {
-	RobotID    string    `json:"robot_id"`
-	InstallURL string    `json:"install_url"`
-	ExpiresAt  time.Time `json:"expires_at"`
+	RobotID         string    `json:"robot_id"`
+	InstallURL      string    `json:"install_url"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	Stage0Command   string    `json:"stage0_command,omitempty"`
+	Stage0Available bool      `json:"stage0_available"`
 }
 
 type stageKeysRequest struct {
@@ -158,11 +160,12 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	devices, total, err := h.devices.List(r.Context(), app.DeviceListQuery{
-		TenantID: query.Get("tenant_id"),
-		Status:   query.Get("status"),
-		Keyword:  query.Get("keyword"),
-		Limit:    pageSize,
-		Offset:   pageOffset(page, pageSize),
+		TenantID:  query.Get("tenant_id"),
+		Status:    query.Get("status"),
+		Keyword:   query.Get("keyword"),
+		ModelCode: query.Get("model_code"),
+		Limit:     pageSize,
+		Offset:    pageOffset(page, pageSize),
 	})
 	if err != nil {
 		apiresp.FromError(w, mapError(err), traceID)
@@ -253,9 +256,50 @@ func (h *Handler) CreateInstallLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.JSON(w, http.StatusCreated, 0, "ok", installLinkResponse{
-		RobotID:    issued.RobotID,
-		InstallURL: issued.InstallURL,
-		ExpiresAt:  issued.ExpiresAt.UTC(),
+		RobotID:         issued.RobotID,
+		InstallURL:      issued.InstallURL,
+		ExpiresAt:       issued.ExpiresAt.UTC(),
+		Stage0Command:   issued.Stage0Command,
+		Stage0Available: issued.Stage0Available,
+	}, traceID)
+}
+
+type installStatusResponse struct {
+	RobotID          string     `json:"robot_id"`
+	CertificateBound bool       `json:"certificate_bound"`
+	HasLink          bool       `json:"has_link"`
+	LinkExpiresAt    *time.Time `json:"link_expires_at,omitempty"`
+	LinkRedeemed     bool       `json:"link_redeemed"`
+	HasProgress      bool       `json:"has_progress"`
+	Stage            string     `json:"stage,omitempty"`
+	Status           string     `json:"status,omitempty"`
+	Detail           string     `json:"detail,omitempty"`
+	ReportedAt       *time.Time `json:"reported_at,omitempty"`
+}
+
+// GetInstallStatus 处理 GET /admin/v1/robots/devices/{robot_id}/install-status。
+func (h *Handler) GetInstallStatus(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	if h.install == nil {
+		apiresp.FromError(w, apperr.Unavailable("install status unavailable"), traceID)
+		return
+	}
+	view, err := h.install.InstallStatus(r.Context(), r.PathValue("robot_id"))
+	if err != nil {
+		apiresp.FromError(w, mapInstallError(err), traceID)
+		return
+	}
+	apiresp.OK(w, installStatusResponse{
+		RobotID:          view.RobotID,
+		CertificateBound: view.CertificateBound,
+		HasLink:          view.HasLink,
+		LinkExpiresAt:    view.LinkExpiresAt,
+		LinkRedeemed:     view.LinkRedeemed,
+		HasProgress:      view.HasProgress,
+		Stage:            view.Stage,
+		Status:           view.Status,
+		Detail:           view.Detail,
+		ReportedAt:       view.ReportedAt,
 	}, traceID)
 }
 

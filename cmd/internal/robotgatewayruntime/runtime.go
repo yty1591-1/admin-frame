@@ -47,6 +47,8 @@ type Options struct {
 	TunnelSessionRepository domain.TunnelSessionRepository
 	// InstallLinkRepository 覆盖安装链接仓储（默认按环境装配）。
 	InstallLinkRepository domain.InstallLinkRepository
+	// InstallProgressRepository 覆盖安装进度仓储（默认按环境装配）。
+	InstallProgressRepository domain.InstallProgressRepository
 	// IssuedTokenRepository 覆盖签发台账仓储（默认按环境装配）。
 	IssuedTokenRepository domain.IssuedTokenRepository
 	// JTIStore 覆盖 jti 防重放存储（默认按环境装配）。
@@ -57,6 +59,10 @@ type Options struct {
 	ModelCatalog domain.ModelCatalog
 	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
 	InstallPublicBaseURL string
+	// InstallMirrorBase 非空时改写 manifest.artifact_url（混合发版镜像）。
+	InstallMirrorBase string
+	// InstallArtifact 覆盖发版元数据（默认从环境变量装配）。
+	InstallArtifact *app.InstallArtifactConfig
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -169,6 +175,7 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	ledger := opts.DeviceLedgerRepository
 	sessionRepo := opts.TunnelSessionRepository
 	installLinks := opts.InstallLinkRepository
+	installProgress := opts.InstallProgressRepository
 	issuedTokens := opts.IssuedTokenRepository
 	jtiStore := opts.JTIStore
 	snAllocator := opts.SNAllocator
@@ -212,6 +219,13 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 			}
 			installLinks = repository
 		}
+		if installProgress == nil {
+			repository, err := persistence.NewInstallProgressRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			installProgress = repository
+		}
 		if issuedTokens == nil {
 			repository, err := persistence.NewIssuedTokenRepository(sqlDB)
 			if err != nil {
@@ -249,6 +263,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 		if installLinks == nil {
 			installLinks = memory.NewInstallLinkRepository()
 		}
+		if installProgress == nil {
+			installProgress = memory.NewInstallProgressRepository()
+		}
 		if issuedTokens == nil {
 			issuedTokens = memory.NewIssuedTokenRepository()
 		}
@@ -263,6 +280,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	}
 	if installLinks == nil {
 		installLinks = memory.NewInstallLinkRepository()
+	}
+	if installProgress == nil {
+		installProgress = memory.NewInstallProgressRepository()
 	}
 	if issuedTokens == nil {
 		issuedTokens = memory.NewIssuedTokenRepository()
@@ -307,11 +327,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	baseURL := strings.TrimSpace(opts.InstallPublicBaseURL)
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_PUBLIC_BASE_URL"))
-	}
-	install, err := app.NewInstallService(devices, installLinks, deps.IDs, baseURL)
+	installOpts := installOptionsFrom(*opts)
+	installOpts.Progress = installProgress
+	install, err := app.NewInstallService(devices, installLinks, deps.IDs, installOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -476,4 +494,51 @@ func buildSessionAffinity(repo domain.TunnelSessionRepository) (*app.SessionAffi
 		return nil, nil
 	}
 	return app.NewSessionAffinity(repo, podName, os.Getenv("POD_IP"))
+}
+
+func installOptionsFrom(opts Options) app.InstallOptions {
+	baseURL := strings.TrimSpace(opts.InstallPublicBaseURL)
+	if baseURL == "" {
+		baseURL = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_PUBLIC_BASE_URL"))
+	}
+	mirror := strings.TrimSpace(opts.InstallMirrorBase)
+	if mirror == "" {
+		mirror = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_MIRROR_BASE"))
+	}
+	artifact := app.InstallArtifactConfig{
+		Version:     strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_VERSION")),
+		ArtifactURL: strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_URL")),
+		SHA256:      strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_SHA256")),
+		Sig:         strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_SIG")),
+		MinVersion:  strings.TrimSpace(os.Getenv("ROBOT_INSTALL_MIN_VERSION")),
+		ForceUpdate: envTruthy(os.Getenv("ROBOT_INSTALL_FORCE_UPDATE")),
+		Arch:        strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_ARCH")),
+		OS:          strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_OS")),
+	}
+	if opts.InstallArtifact != nil {
+		artifact = *opts.InstallArtifact
+	}
+	stage0 := app.Stage0CommandConfig{
+		ScriptURL:        strings.TrimSpace(os.Getenv("ROBOT_INSTALL_STAGE0_SCRIPT_URL")),
+		ArtifactBase:     strings.TrimSpace(os.Getenv("ROBOT_INSTALL_BOOTSTRAP_BASE_URL")),
+		TunnelEndpoint:   strings.TrimSpace(os.Getenv("ROBOT_INSTALL_TUNNEL_ENDPOINT")),
+		TunnelServerName: strings.TrimSpace(os.Getenv("ROBOT_INSTALL_TUNNEL_SERVER_NAME")),
+		GatewayVersion:   strings.TrimSpace(os.Getenv("ROBOT_INSTALL_ARTIFACT_VERSION")),
+		FactoryCABase:    strings.TrimSpace(os.Getenv("ROBOT_INSTALL_FACTORY_CA_BASE")),
+	}
+	return app.InstallOptions{
+		PublicBaseURL: baseURL,
+		MirrorBase:    mirror,
+		Artifact:      artifact,
+		Stage0:        stage0,
+	}
+}
+
+func envTruthy(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
 }

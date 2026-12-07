@@ -73,3 +73,28 @@ func (r *InstallLinkRepository) MarkRedeemed(ctx context.Context, id int64, rede
 	r.byHash[hash] = link
 	return nil
 }
+
+// LatestByRobotID 返回该设备最近一条安装链接。
+func (r *InstallLinkRepository) LatestByRobotID(ctx context.Context, robotID string) (domain.InstallLink, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.InstallLink{}, err
+	}
+	robotID = strings.TrimSpace(robotID)
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var best domain.InstallLink
+	found := false
+	for _, link := range r.byHash {
+		if link.RobotID != robotID {
+			continue
+		}
+		if !found || link.CreatedAt.After(best.CreatedAt) {
+			best = link
+			found = true
+		}
+	}
+	if !found {
+		return domain.InstallLink{}, domain.ErrInstallLinkNotFound
+	}
+	return best, nil
+}

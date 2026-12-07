@@ -61,6 +61,20 @@ func TestParseSNAcceptsAndRejectsDocumentedExamples(t *testing.T) {
 	}
 }
 
+func TestModelCodeFromRobotID(t *testing.T) {
+	sn, err := BuildSN("Q31", "2647", 168)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := ModelCodeFromRobotID(sn)
+	if !ok || got != "Q31" {
+		t.Fatalf("ModelCodeFromRobotID(%s)=%q ok=%v", sn, got, ok)
+	}
+	if _, ok := ModelCodeFromRobotID("short"); ok {
+		t.Fatal("expected short id to fail")
+	}
+}
+
 func TestParseModelCodeAndBuildSN(t *testing.T) {
 	for _, code := range []string{"R31", "Q51", "A21", "H11", "M73"} {
 		if _, err := ParseModelCode(code); err != nil {

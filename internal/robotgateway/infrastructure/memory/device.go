@@ -140,6 +140,7 @@ func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter)
 	}
 	tenantID := strings.TrimSpace(filter.TenantID)
 	keyword := strings.ToLower(strings.TrimSpace(filter.Keyword))
+	modelCode := strings.TrimSpace(filter.ModelCode)
 
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -154,6 +155,12 @@ func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter)
 		}
 		if keyword != "" && !strings.Contains(strings.ToLower(device.RobotID), keyword) {
 			continue
+		}
+		if modelCode != "" {
+			got, ok := domain.ModelCodeFromRobotID(device.RobotID)
+			if !ok || got != modelCode {
+				continue
+			}
 		}
 		matched = append(matched, device)
 	}

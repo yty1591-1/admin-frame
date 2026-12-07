@@ -829,11 +829,39 @@ components:
           }
     RobotInstallLink:
       type: object
-      required: [robot_id, install_url, expires_at]
+      required: [robot_id, install_url, expires_at, stage0_available]
       properties:
         robot_id: { type: string }
-        install_url: { type: string, format: uri }
+        install_url:
+          type: string
+          format: uri
+          description: |
+            一次性 Bootstrap URL（`/install/v1/bootstrap?token=…`）。
+            明文 token 仅本响应出现；关闭后不可回看。
         expires_at: { type: string, format: date-time }
+        stage0_command:
+          type: string
+          description: |
+            推荐交付物：Stage-0 一键命令（curl|bash → 下载校验引导器 → exec）。
+            未配置 `ROBOT_INSTALL_STAGE0_SCRIPT_URL` / `ROBOT_INSTALL_BOOTSTRAP_BASE_URL`
+            等时为空；前端应降级为仅展示 install_url。命令含 token，勿写入审计。
+        stage0_available:
+          type: boolean
+          description: stage0_command 是否已成功组装
+    RobotInstallStatus:
+      type: object
+      required: [robot_id, certificate_bound, has_link, link_redeemed, has_progress]
+      properties:
+        robot_id: { type: string }
+        certificate_bound: { type: boolean }
+        has_link: { type: boolean }
+        link_expires_at: { type: string, format: date-time }
+        link_redeemed: { type: boolean }
+        has_progress: { type: boolean }
+        stage: { type: string }
+        status: { type: string, enum: [started, succeeded, failed] }
+        detail: { type: string, maxLength: 512 }
+        reported_at: { type: string, format: date-time }
     RobotControlActionName:
       type: string
       description: 封闭动作名；完整集合以服务端 ControlActions 目录为准
