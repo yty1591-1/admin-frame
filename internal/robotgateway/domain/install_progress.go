@@ -18,9 +18,12 @@ var (
 type InstallProgressStatus string
 
 const (
-	InstallProgressStarted   InstallProgressStatus = "started"
+	// InstallProgressStarted 表示该阶段已开始。
+	InstallProgressStarted InstallProgressStatus = "started"
+	// InstallProgressSucceeded 表示该阶段成功结束。
 	InstallProgressSucceeded InstallProgressStatus = "succeeded"
-	InstallProgressFailed    InstallProgressStatus = "failed"
+	// InstallProgressFailed 表示该阶段失败。
+	InstallProgressFailed InstallProgressStatus = "failed"
 )
 
 // ValidInstallProgressStage 校验引导阶段枚举。

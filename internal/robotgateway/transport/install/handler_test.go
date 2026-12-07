@@ -57,7 +57,7 @@ func TestBootstrapAcceptsQueryToken(t *testing.T) {
 	mux := http.NewServeMux()
 	Register(mux, handler)
 
-	req := httptest.NewRequest(http.MethodGet, "/install/v1/bootstrap?token=tok-1", nil)
+	req := httptest.NewRequest(http.MethodGet, "/install/v1/bootstrap?token=tok-1", http.NoBody)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -83,7 +83,7 @@ func TestManifestOK(t *testing.T) {
 	handler, _ := NewHandler(svc)
 	mux := http.NewServeMux()
 	Register(mux, handler)
-	req := httptest.NewRequest(http.MethodGet, "/install/v1/manifest?token=tok&arch=arm64&os=linux", nil)
+	req := httptest.NewRequest(http.MethodGet, "/install/v1/manifest?token=tok&arch=arm64&os=linux", http.NoBody)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

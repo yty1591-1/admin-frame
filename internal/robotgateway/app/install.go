@@ -405,9 +405,8 @@ func (s *InstallService) loadProgressLink(ctx context.Context, token string) (do
 		if err := link.Redeemable(now); err != nil {
 			return domain.InstallLink{}, domain.Device{}, err
 		}
-	} else if now.After(link.ExpiresAt) {
-		// 已兑换且过期：仍接受末环 progress，避免引导器成功路径被 TTL 卡死。
 	}
+	// 已兑换链接即使过期仍接受末环 progress，避免引导器成功路径被 TTL 卡死。
 	device, err := s.devices.Get(ctx, link.RobotID)
 	if err != nil {
 		return domain.InstallLink{}, domain.Device{}, err
