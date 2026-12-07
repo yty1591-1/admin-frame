@@ -83,24 +83,7 @@ release-assets:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
   script:
-    - python3 - <<'PY'
-import json, pathlib, sys
-expected = [
-    "admin-api", "biz-api", "c-api", "worker",
-    "robot-tunnel", "migrate", "web-admin", "web-biz",
-]
-root = pathlib.Path("dist/images")
-images = {}
-for name in expected:
-    path = root / f"{name}.digest"
-    digest = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
-    if len(digest) != 71 or not digest.startswith("sha256:"):
-        print(f"ERROR: {name} digest 缺失或非法", file=sys.stderr)
-        sys.exit(1)
-    images[name] = digest
-pathlib.Path("dist/images.json").write_text(json.dumps(images, indent=2) + "\n", encoding="utf-8")
-print(pathlib.Path("dist/images.json").read_text(encoding="utf-8"))
-PY
+    - python3 scripts/ci/gitlab-images-manifest.py
   artifacts:
     expire_in: 90 days
     paths:
