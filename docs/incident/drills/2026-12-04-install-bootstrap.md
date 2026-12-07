@@ -30,14 +30,22 @@
 
 补做方式：具备外仓制品与测试设备时，按本节清单执行，回填证据到 `docs/incident/drills/artifacts/`，并更新规划 §七 `IB-07` 证据栏。
 
-## 4. 证据
+## 4. 三段耗时（OC-05）
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| 检测用时 | **N/A** | 离线等价联调，未注入生产告警链路 |
+| 确认用时 | **N/A** | 无人工 ack；脚本与单测结果即确证 |
+| 缓解用时 | **N/A** | 非故障注入事故；缺口见「未覆盖」清单 |
+
+## 5. 证据
 
 - 产物：[`artifacts/2026-12-04-install-bootstrap.json`](./artifacts/2026-12-04-install-bootstrap.json)
 - 单测：`internal/robotgateway/app/install_test.go` → `TestInstallBootstrapDrillPath`
 - 脚本：[`robot-install-bootstrap-drill.sh`](../../../scripts/ops/robot-install-bootstrap-drill.sh)
 - 规划：[`install-bootstrap-contract-plan.md`](../../plans/robotgateway/install-bootstrap-contract-plan.md)
 
-## 5. 相关链接
+## 6. 相关链接
 
 - [platform-api-surfaces §2.1.3](../../design/robotgateway/platform-api-surfaces.md)
 - [robot-tunnel-install.yaml](../../../api/openapi/robot-tunnel-install.yaml)
