@@ -102,7 +102,7 @@
 | ENT-05/06 部署门禁 | `deploy` | — | `deploy` | `make check-deploy` + alerts/release |
 | CI-18 + FE-25～28 | `frontend` | `frontend` | `frontend` | `make frontend-check` |
 | CI-15 / CI-16 | 并入 `arch` | `arch` | `arch` | `make check-ci-paths` + `make check-ci-parity` |
-| RELS-01/03/06 + 镜像产物 | `image`（非合并门禁，见 §3.5） | —（Gitee 待接入） | `trivy-db` + `image` + `release-assets`（见 §3.5，非合并门禁） | `make image-scan`（构建 + Trivy）+ `make docker-push` + `make check-release` |
+| RELS-01/03/06 + 镜像产物 | `image`（非合并门禁，见 §3.5） | —（Gitee 待接入） | `trivy-db` + `image-build` + `release-assets`（见 §3.5，非合并门禁） | `make image-scan`（构建 + Trivy）+ `make docker-push` + `make check-release` |
 | CI-17（本地判定等价） | —（本地专用） | — | — | `make ci` / `make ci-full` |
 
 变更任一平台的检查命令时，**必须同 MR** 更新：其余平台 YAML、`gitee-job.sh`（若改逻辑）、`Makefile`（若改本地），并更新本表。

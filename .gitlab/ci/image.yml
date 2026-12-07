@@ -31,7 +31,7 @@ trivy-db:
       - .cache/trivy/
     policy: pull-push
 
-image:
+image-build:
   extends: .image_rules
   stage: image
   timeout: 45m
@@ -79,7 +79,7 @@ release-assets:
   extends: .image_rules
   stage: release-plan
   timeout: 15m
-  needs: ["image"]
+  needs: ["image-build"]
   rules:
     - if: $CI_COMMIT_TAG =~ /^v/
   script:
