@@ -262,7 +262,7 @@ jobs:
           password: ${{ steps.reg.outputs.password }}
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3.9.1
+        uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v2.4.1
 
@@ -334,7 +334,7 @@ jobs:
           password: ${{ steps.reg.outputs.password }}
 
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3.9.1
+        uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: v2.4.1
 
