@@ -124,7 +124,8 @@ func NewCapabilityNegotiator(sessions *TunnelSessionRegistry, policy CapabilityP
 // revision 一律取本次清单的值，不使用缓存：ack 回显旧摘要会让设备
 // 判为 internal 并保持旧授权，属于最难排查的一类错配。
 func (n *CapabilityNegotiator) Negotiate(ctx context.Context, session TunnelSessionContext, manifest protocol.Manifest) (CapabilityGrant, error) {
-	if strings.TrimSpace(session.RobotID) == "" || strings.TrimSpace(session.TenantID) == "" {
+	// tenant 可为空（与 SN 发号未绑商户一致）；仅 robot_id 为硬前置。
+	if strings.TrimSpace(session.RobotID) == "" {
 		return CapabilityGrant{}, ErrCapabilityDenied
 	}
 	grant := CapabilityGrant{Revision: manifest.Revision, Issues: manifest.Issues}

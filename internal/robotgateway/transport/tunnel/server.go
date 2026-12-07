@@ -370,9 +370,16 @@ func (s *Server) handle(ctx context.Context, raw net.Conn) {
 	}
 
 	version, keyFrame, err := s.provisioner.FrameForAuthenticatedSession(ctx, sc.session)
-	if err != nil || s.writeRaw(sc, keyFrame) != nil {
+	if err != nil {
 		// 无可用公钥集时主动断开：设备在 fail-closed 下本就无法验签，
 		// 保持连接只会让平台误判设备在线且可控。
+		s.logger.WarnContext(ctx, "tunnel closing after login_ack: key provision failed",
+			"robot_id", session.RobotID, "error", err)
+		return
+	}
+	if err := s.writeRaw(sc, keyFrame); err != nil {
+		s.logger.WarnContext(ctx, "tunnel closing after login_ack: auth.keys write failed",
+			"robot_id", session.RobotID, "error", err)
 		return
 	}
 	s.serveSession(ctx, sc, reader, version)

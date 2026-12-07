@@ -195,12 +195,16 @@ func TestNegotiateRequiresConnectedSession(t *testing.T) {
 	}
 }
 
-func TestNegotiateRequiresTenant(t *testing.T) {
+func TestNegotiateAllowsEmptyTenant(t *testing.T) {
 	registry := connectedRegistry("robot-1")
 	negotiator := mustNegotiator(t, registry, ScopePolicy{})
-	if _, err := negotiator.Negotiate(context.Background(),
-		TunnelSessionContext{RobotID: "robot-1"}, mustManifest(t, capabilityManifest)); !errors.Is(err, ErrCapabilityDenied) {
-		t.Fatalf("缺租户应拒绝授权，实际 %v", err)
+	grant, err := negotiator.Negotiate(context.Background(),
+		TunnelSessionContext{RobotID: "robot-1"}, mustManifest(t, capabilityManifest))
+	if err != nil {
+		t.Fatalf("无租户设备应可协商授权: %v", err)
+	}
+	if len(grant.Granted) == 0 {
+		t.Fatal("期望下发能力位")
 	}
 }
 

@@ -47,7 +47,8 @@ func NewKeySetProvisioner(devices domain.DeviceRepository, keys ProvisionableKey
 //
 //nolint:gocritic // unnamedResult: 调用点按 (frame, version) 位置解构
 func (p *KeySetProvisioner) FrameForAuthenticatedSession(ctx context.Context, session TunnelSessionContext) (string, string, error) {
-	if session.RobotID == "" || session.Fingerprint == "" || session.TenantID == "" {
+	// robot_id + 指纹是硬约束；tenant 允许为空（SN 发号可无商户），但仍须与设备台账一致。
+	if session.RobotID == "" || session.Fingerprint == "" {
 		return "", "", ErrProvisionDenied
 	}
 	device, err := p.devices.Get(ctx, session.RobotID)

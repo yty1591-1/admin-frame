@@ -78,6 +78,41 @@ func TestKeySetProvisionerOnlyProvidesCurrentPublicKeySet(t *testing.T) {
 	}
 }
 
+func TestKeySetProvisionerAllowsEmptyTenant(t *testing.T) {
+	devices := memory.NewDeviceRepository()
+	device, err := domain.NewDevice(2, "robot-empty-tenant", "", strings.Repeat("b", 64), "profile", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devices.Create(context.Background(), device); err != nil {
+		t.Fatal(err)
+	}
+	keys := memory.NewKeySetRepository()
+	jwks := `{"keys":[{"kid":"k1","kty":"EC","crv":"P-256","x":"x","y":"y"}]}`
+	set, err := NewKeySet("robot-empty-tenant", "set-v1", jwks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Put(set); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.ActivateAfterProvision(context.Background(), "robot-empty-tenant", "set-v1"); err != nil {
+		t.Fatal(err)
+	}
+	sessions := NewTunnelSessionRegistry()
+	sessions.Connected("robot-empty-tenant")
+	provisioner, err := NewKeySetProvisioner(devices, keys, sessions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := TunnelSessionContext{
+		RobotID: "robot-empty-tenant", Fingerprint: device.CertificateFingerprint, TenantID: "",
+	}
+	if _, _, err := provisioner.FrameForAuthenticatedSession(context.Background(), session); err != nil {
+		t.Fatalf("empty tenant should provision: %v", err)
+	}
+}
+
 func TestKeySetRejectsPrivateMaterial(t *testing.T) {
 	if _, err := NewKeySet("robot-1", "v1", `{"keys":[{"kty":"EC","d":"private"}]}`); !errors.Is(err, domain.ErrInvalidJWKS) {
 		t.Fatalf("private JWK error = %v", err)
