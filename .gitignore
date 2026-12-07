@@ -14,6 +14,9 @@ configs/**/*.env
 .env
 # 本地 Python 工具环境（make ci-deps 创建），不得入库
 /.venv/
+# GitLab / 自建 runner 工作区内的工具链与模块缓存，不得入库
+/.ci-tools/
+/.go/
 # 临时恢复 / 调试产物，不得入库（如 tmp_recovered/、tmp_*.json）
 /tmp*
 # 本地运行时缓存与调试产物（配置中心拉取缓存等）

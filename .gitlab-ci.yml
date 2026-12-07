@@ -165,7 +165,8 @@ deploy:
   # deploy 门禁主要依赖 helm/promtool，不强制缓存 Go modules。
   before_script:
     - apt-get update -qq
-    - apt-get install -y -qq curl ca-certificates git make tar gzip >/dev/null
+    # python3：check-deploy.sh 的 robot-tunnel 排他性断言需要。
+    - apt-get install -y -qq curl ca-certificates git make tar gzip python3 >/dev/null
     - |
       HELM_VERSION=v3.18.0
       curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz

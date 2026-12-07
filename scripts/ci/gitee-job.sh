@@ -30,14 +30,17 @@ echo "==> job: ${job}"
 
 case "${job}" in
   fmt)
-    out="$(gofmt -l .)"
+    # 与 Makefile GO_DIRS 对齐：只扫源码树，避开 CI 工作区内的工具链目录
+    # （如 GitLab 的 .ci-tools/go，否则会扫到 Go 发行版自带的 test/*.go）。
+    go_dirs=(./cmd ./internal ./pkg ./scripts ./tests)
+    out="$(gofmt -l "${go_dirs[@]}")"
     if [[ -n "${out}" ]]; then
       echo "gofmt needed on:" >&2
       echo "${out}" >&2
       exit 1
     fi
     go install "golang.org/x/tools/cmd/goimports@${GOIMPORTS_VERSION}"
-    out="$(goimports -local "${MODULE}" -l .)"
+    out="$(goimports -local "${MODULE}" -l "${go_dirs[@]}")"
     if [[ -n "${out}" ]]; then
       echo "goimports needed on:" >&2
       echo "${out}" >&2
@@ -59,8 +62,8 @@ case "${job}" in
     rm -rf "${tmp}"
     ;;
   lint)
-    curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
-      | sh -s -- -b "$(go env GOPATH)/bin" "${GOLANGCI_LINT_VERSION}"
+    # 走 GOPROXY 安装，避免自建 runner 直连 GitHub install.sh / releases 失败。
+    go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}"
     golangci-lint run ./...
     ;;
   test)
@@ -90,8 +93,8 @@ case "${job}" in
     bash scripts/ci/run-integration-tests.sh
     ;;
   vuln)
-    go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
-    govulncheck ./...
+    # 与 GitHub ci.yml 对齐：走 check-vuln.sh（含 allowlist 口径），再跑依赖规范。
+    bash scripts/ci/check-vuln.sh
     bash scripts/ci/check-deps.sh
     ;;
   arch)
