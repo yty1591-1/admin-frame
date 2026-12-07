@@ -1,0 +1,232 @@
+# GitLab CI — 对标 .github/workflows/ci.yml（CI_STANDARDS CI-01～CI-18）
+# 变更本文件须同步审查 docs/standards/ci-standards.md，并保持与
+# scripts/ci/gitee-job.sh / .workflow / .github/workflows/ci.yml 检查项一致。
+#
+# 本阶段只覆盖合并门禁与 openapi-docs 产物；image / release 流水线后续单独立项。
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_PIPELINE_SOURCE == "web"
+  auto_cancel:
+    on_new_commit: interruptible
+
+stages:
+  - gates
+  - artifacts
+
+variables:
+  GOLANGCI_LINT_VERSION: "v2.14.0"
+  GOPROXY: "https://goproxy.cn,direct"
+  GOSUMDB: "sum.golang.google.cn"
+  # 安装到工作区，避免非 root runner 无法写 /usr/local，并可缓存。
+  GO_INSTALL_ROOT: "$CI_PROJECT_DIR/.ci-tools"
+  NODE_INSTALL_ROOT: "$CI_PROJECT_DIR/.ci-tools/node-toolchain"
+  GOPATH: "$CI_PROJECT_DIR/.go"
+  GOCACHE: "$CI_PROJECT_DIR/.go/cache"
+  FF_NETWORK_PER_BUILD: "true"
+
+default:
+  image: ubuntu:24.04
+  interruptible: true
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git make python3 python3-venv build-essential xz-utils >/dev/null
+    - bash scripts/ci/install-go-toolchain.sh
+    - export PATH="${GO_INSTALL_ROOT}/go/bin:$(${GO_INSTALL_ROOT}/go/bin/go env GOPATH)/bin:${PATH}"
+    - go version
+
+.go_mod_cache:
+  cache:
+    key:
+      files:
+        - go.sum
+    paths:
+      - .go/pkg/mod/
+      - .ci-tools/
+    policy: pull-push
+
+.pnpm_cache:
+  cache:
+    key:
+      files:
+        - frontend/pnpm-lock.yaml
+    paths:
+      - .ci-tools/
+      - frontend/.pnpm-store/
+    policy: pull-push
+
+fmt:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 10m
+  script:
+    - bash scripts/ci/gitee-job.sh fmt
+
+mod:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 10m
+  script:
+    - bash scripts/ci/gitee-job.sh mod
+
+lint:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 15m
+  script:
+    - bash scripts/ci/gitee-job.sh lint
+
+test:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 20m
+  services:
+    - name: mysql:8.0
+      alias: mysql
+  variables:
+    MYSQL_ROOT_PASSWORD: root
+    MYSQL_DATABASE: iam_test
+    MYSQL_USER: iam
+    MYSQL_PASSWORD: iam
+    TEST_MYSQL_HOST: mysql
+    MYSQL_REQUIRED: "1"
+    GIT_DEPTH: "0"
+  script:
+    - eval "$(bash scripts/ci/test-mysql-env.sh)"
+    - bash scripts/ci/gitee-job.sh test
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - coverage.out
+
+integration:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 25m
+  # 需要可访问 Docker 的 runner（docker sock 或 DinD）；无 Docker 时本 job 失败。
+  script:
+    - bash scripts/ci/gitee-job.sh integration
+
+vuln:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 20m
+  script:
+    - bash scripts/ci/gitee-job.sh vuln
+
+arch:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 10m
+  script:
+    - bash scripts/ci/ci-deps.sh
+    - bash scripts/ci/gitee-job.sh arch
+
+secrets:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 15m
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - bash scripts/ci/gitee-job.sh secrets
+
+openapi:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 15m
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git fetch --no-tags --depth=1 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" || true
+        export OPENAPI_BASE_REF="origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+      fi
+    - bash scripts/ci/gitee-job.sh openapi
+
+build:
+  extends: .go_mod_cache
+  stage: gates
+  timeout: 15m
+  script:
+    - bash scripts/ci/gitee-job.sh build
+  artifacts:
+    expire_in: 7 days
+    paths:
+      - bin/
+
+deploy:
+  stage: gates
+  timeout: 15m
+  # deploy 门禁主要依赖 helm/promtool，不强制缓存 Go modules。
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git make tar gzip >/dev/null
+    - |
+      HELM_VERSION=v3.18.0
+      curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz
+      install -m 0755 linux-amd64/helm /usr/local/bin/helm
+      helm version
+    - |
+      curl -fsSL https://github.com/prometheus/prometheus/releases/download/v2.55.1/prometheus-2.55.1.linux-amd64.tar.gz | tar -xz
+      export PATH="${PWD}/prometheus-2.55.1.linux-amd64:${PATH}"
+      promtool --version
+  script:
+    - export PATH="${PWD}/prometheus-2.55.1.linux-amd64:${PATH}"
+    - bash scripts/ci/gitee-job.sh deploy
+
+frontend:
+  extends: .pnpm_cache
+  stage: gates
+  timeout: 25m
+  variables:
+    CI: "true"
+    PNPM_STORE_DIR: "$CI_PROJECT_DIR/frontend/.pnpm-store"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git make python3 tar gzip xz-utils >/dev/null
+    - bash scripts/ci/install-node-toolchain.sh
+    - export PATH="${NODE_INSTALL_ROOT}/bin:${PATH}"
+    - node --version
+    - corepack enable
+    - corepack prepare pnpm@11.16.0 --activate
+    - pnpm --version
+    - |
+      HELM_VERSION=v4.3.1
+      curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" | tar -xz
+      install -m 0755 linux-amd64/helm /usr/local/bin/helm
+  script:
+    - bash scripts/ci/gitee-job.sh frontend
+
+# 非合并门禁：契约文档 / TS 类型 / changelog。
+openapi-docs:
+  extends: .go_mod_cache
+  stage: artifacts
+  timeout: 15m
+  allow_failure: true
+  variables:
+    GIT_DEPTH: "0"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git make python3 tar gzip xz-utils >/dev/null
+    - bash scripts/ci/install-go-toolchain.sh
+    - export PATH="${GO_INSTALL_ROOT}/go/bin:$(${GO_INSTALL_ROOT}/go/bin/go env GOPATH)/bin:${PATH}"
+    - bash scripts/ci/install-node-toolchain.sh "20"
+    - export PATH="${NODE_INSTALL_ROOT}/bin:${PATH}"
+    - go version
+    - node --version
+  script:
+    - |
+      if [ -n "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-}" ]; then
+        git fetch --no-tags --depth=1 origin "${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}" || true
+        export OPENAPI_BASE_REF="origin/${CI_MERGE_REQUEST_TARGET_BRANCH_NAME}"
+      fi
+    - bash scripts/ci/gitee-job.sh openapi-docs
+  artifacts:
+    expire_in: 14 days
+    paths:
+      - dist/openapi/

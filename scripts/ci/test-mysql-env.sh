@@ -39,6 +39,10 @@ export_line() {
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     printf '%s=%s\n' "${k}" "${v}" >>"${GITHUB_ENV}"
   fi
+  # GitLab CI：写入 dotenv 制品文件，供同 job 后续步骤或 dotenv report 继承。
+  if [[ -n "${GITLAB_CI:-}" ]]; then
+    printf '%s=%s\n' "${k}" "${v}" >>"${CI_PROJECT_DIR:-.}/mysql.env"
+  fi
   printf 'export %s=%s\n' "${k}" "${v}"
 }
 

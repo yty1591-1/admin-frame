@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Gitee Go 与 GitHub Actions 共用的单 job 入口（对齐各 STANDARDS 门禁）。
-# 用法: bash scripts/ci/gitee-job.sh <fmt|mod|lint|test|vuln|arch|secrets|openapi|build|frontend>
+# 多平台单 job 入口（Gitee / GitLab / 自建 runner；对齐各 STANDARDS 门禁）。
+# 用法: bash scripts/ci/gitee-job.sh <fmt|mod|lint|test|integration|vuln|arch|secrets|openapi|openapi-docs|build|deploy|frontend>
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -19,7 +19,7 @@ fi
 
 job="${1:-}"
 if [[ -z "${job}" ]]; then
-  echo "usage: $0 <fmt|mod|lint|test|vuln|arch|secrets|openapi|build|frontend>" >&2
+  echo "usage: $0 <fmt|mod|lint|test|integration|vuln|arch|secrets|openapi|openapi-docs|build|deploy|frontend>" >&2
   exit 2
 fi
 
@@ -66,20 +66,28 @@ case "${job}" in
   test)
     # 与本地 / GitHub 判定等价：IAM 覆盖率门禁要求真实 MySQL，禁止空 DSN 静默跳过。
     if [[ -z "${IAM_TEST_MYSQL_DSN:-}" ]]; then
-      echo "ERROR: IAM_TEST_MYSQL_DSN is required for Gitee test job (P1-5 / CI-17)" >&2
-      echo "      在 Gitea/Gitee 控制台配置同名变量，指向 MySQL 8.0 测试库。" >&2
+      echo "ERROR: IAM_TEST_MYSQL_DSN is required for test job (P1-5 / CI-17)" >&2
+      echo "      GitLab 请声明 services.mysql 或配置变量；Gitee/Gitea 须在控制台配置同名变量。" >&2
       exit 1
     fi
     if [[ -z "${GIT_BASE_REF:-}" ]]; then
-      for candidate in origin/main gitea/main main; do
-        if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
-          export GIT_BASE_REF="${candidate}"
-          echo "==> GIT_BASE_REF defaulted to ${GIT_BASE_REF}"
-          break
-        fi
-      done
+      if [[ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]]; then
+        export GIT_BASE_REF="${CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+        echo "==> GIT_BASE_REF defaulted to MR base ${GIT_BASE_REF}"
+      else
+        for candidate in origin/main gitlab/main gitea/main main; do
+          if git rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null; then
+            export GIT_BASE_REF="${candidate}"
+            echo "==> GIT_BASE_REF defaulted to ${GIT_BASE_REF}"
+            break
+          fi
+        done
+      fi
     fi
     bash scripts/ci/run-tests.sh
+    ;;
+  integration)
+    bash scripts/ci/run-integration-tests.sh
     ;;
   vuln)
     go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
@@ -117,6 +125,9 @@ case "${job}" in
   openapi)
     bash scripts/ci/check-openapi.sh
     ;;
+  openapi-docs)
+    make openapi-artifacts
+    ;;
   build)
     mkdir -p bin
     go build -ldflags "-s -w" -o bin/admin-api ./cmd/admin-api
@@ -125,6 +136,12 @@ case "${job}" in
     go build -ldflags "-s -w" -o bin/worker ./cmd/worker
     go build -ldflags "-s -w" -o bin/robot-tunnel ./cmd/robot-tunnel
     go build -ldflags "-s -w" -o bin/migrate ./cmd/migrate
+    ;;
+  deploy)
+    bash scripts/ci/check-deploy.sh
+    bash scripts/ci/check-alerts.sh
+    # check-release 的金丝雀渲染断言需要 helm；无 helm 时该段 SKIP。
+    bash scripts/ci/check-release.sh
     ;;
   frontend)
     bash scripts/ci/frontend-check.sh
