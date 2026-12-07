@@ -72,14 +72,25 @@
   "robot": {
     "title": "Robot Gateway",
     "menu": {
-      "device": "Devices",
+      "device": "Device ledger",
       "deviceDetail": "Device detail",
-      "control": "Robot monitoring",
-      "versions": "Firmware ledger"
+      "control": "Control console",
+      "versions": "Version canary"
     },
     "status": {
-      "active": "Active",
+      "active": "Enabled",
       "disabled": "Disabled"
+    },
+    "lifecycle": {
+      "pending_install": "Pending install",
+      "online": "Online",
+      "disabled": "Disabled"
+    },
+    "disconnect": {
+      "sent": "Disconnected",
+      "offline": "Already offline",
+      "unconfigured": "Tunnel not configured",
+      "failed": "Disconnect failed"
     },
     "common": {
       "total": "{total} in total",
@@ -93,39 +104,53 @@
       "copyFailed": "Copy failed; select the text and copy manually"
     },
     "device": {
-      "register": "Register device",
-      "registerSuccess": "Device registered",
+      "register": "Issue SN",
+      "registerSubmit": "Generate SN",
+      "registerSuccess": "Issued SN: {id}",
+      "snPermanent": "Platform issued · permanent",
+      "tenantUnassigned": "Unassigned; B-side tokens forbidden",
+      "installLink": "Install link",
+      "emptyTitle": "No devices yet",
+      "emptyHint": "Issue an SN first, then create a one-time install URL. Certificate fingerprints are bound on-device at redeem; the registration form does not collect fingerprints.",
       "listHint": "Disabling only blocks tunnel login and token issuing; the record and keys stay and can be restored. Devices cannot be deleted.",
       "disable": "Disable",
       "enable": "Enable",
       "disableTitle": "Disable device {id}?",
-      "disableHint": "After disabling, tunnel login and token issuing are both rejected. Provisioned keys are kept; no re-provisioning is needed on recovery.",
+      "disableHint": "Disabling will: 1) persist disabled status; 2) kick online sessions via internal; 3) reject later tunnel_hello and B-side tokens. Keys are kept. tunnel_disconnect: sent / offline / unconfigured / failed.",
       "enableTitle": "Enable device {id}?",
       "enableHint": "The device can log in immediately; existing keys stay valid.",
       "disableSuccess": "Device {id} disabled",
+      "disableDisconnect": "Disconnect result: {result}",
       "enableSuccess": "Device {id} enabled",
       "filter": {
-        "keyword": "Device ID",
-        "tenant": "Tenant ID",
-        "status": "Status"
+        "keyword": "SN / keyword",
+        "tenant": "Tenant ID (optional)",
+        "model": "Model code",
+        "status": "Registration status"
       },
       "col": {
-        "id": "Device ID",
+        "id": "robot_id (SN)",
+        "model": "Model",
         "tenant": "Tenant",
-        "status": "Status",
+        "lifecycle": "Lifecycle",
+        "status": "Registration",
         "fingerprint": "Certificate fingerprint (SHA-256)",
-        "updatedAt": "Updated"
+        "observedAt": "Last reported",
+        "updatedAt": "Updated",
+        "updatedNotOnline": "Updated time, not online"
       },
       "form": {
+        "modelCode": "Model code",
+        "modelCodeHint": "Select a registered model (GET /models)",
+        "tenant": "Tenant (optional)",
+        "tenantHint": "Search by name or ID; leave empty if unassigned",
+        "tenantManual": "Enter tenant ID (manual when tenant read is missing; optional)",
         "robotId": "Device ID",
-        "robotIdHint": "The robot_id reported by the device; must match the device side",
-        "tenant": "Tenant",
-        "tenantHint": "Select the tenant owning this device",
-        "tenantManual": "Enter tenant ID (manual entry when tenant read permission is missing)",
+        "robotIdHint": "Legacy explicit SN; mutually exclusive with model_code",
         "fingerprint": "Certificate fingerprint",
-        "fingerprintHint": "SHA-256 of the device certificate DER, 64 hex chars; uppercase is lowercased",
-        "profile": "Device profile",
-        "profileHint": "e.g. spike / rk3588"
+        "fingerprintHint": "Target flow binds via install redeem; not collected here",
+        "profile": "Profile",
+        "profileHint": "Defaults to the model catalog default_profile"
       },
       "fingerprintIssue": {
         "empty": "Certificate fingerprint is required",
@@ -136,12 +161,65 @@
       "missingId": "Missing device ID",
       "createdAt": "Registered",
       "updatedAt": "Updated",
+      "model": "Model",
       "tabKeys": "Verification keys",
-      "tabLedger": "Firmware ledger"
+      "tabLedger": "Firmware ledger",
+      "tabInstall": "Install & identity",
+      "fingerprintUnbound": "Certificate not bound yet (redeem after Bootstrap)",
+      "fingerprintBound": "Fingerprint bound",
+      "openControl": "Control console"
+    },
+    "install": {
+      "issue": "Issue install link",
+      "reissue": "Re-issue one-time link",
+      "issueSuccess": "Install payload issued (shown once); raw material cannot be viewed again after close",
+      "issueTitle": "Install payload (shown once)",
+      "copyUrl": "Copy URL",
+      "copyCommand": "Copy command",
+      "stage0Label": "Recommended: Stage-0 one-liner",
+      "stage0Hint": "Downloads and verifies ros-gateway-bootstrap, then execs the installer. Replace CA path placeholders with factory mounts.",
+      "stage0Unavailable": "Stage-0 artifact base is not configured (ROBOT_INSTALL_STAGE0_SCRIPT_URL / ROBOT_INSTALL_BOOTSTRAP_BASE_URL); use the Bootstrap URL below or ask ops to set env.",
+      "urlLabel": "Fallback: Bootstrap URL",
+      "urlHint": "Use when ros-gateway-bootstrap is already on the device.",
+      "onceWarning": "Cannot view again after close. Do not screenshot into tickets. History never stores the token.",
+      "refreshStatus": "Refresh status",
+      "bound": "Redeemed and bound",
+      "unbound": "Not bound",
+      "hasLink": "Latest link",
+      "linkRedeemed": "Redeemed",
+      "linkOpen": "Open",
+      "expiresAt": "Link expires",
+      "noLink": "No install link issued yet",
+      "stage": "Stage",
+      "status": "Stage status",
+      "detail": "Detail",
+      "reportedAt": "Reported at",
+      "noProgress": "No bootstrap progress yet",
+      "stageLegend": "Stages: preflight → probe → fetch → write → reach → redeem (failed on error). Progress is reported by the installer; Stage-0 does not report.",
+      "identityHint": "Install & identity (mTLS) answers which device; verification keys answer which business JWT.",
+      "hint": "Prefer the Stage-0 command; redeem only after checks, download, and local config/cert write."
     },
     "control": {
-      "title": "Robot monitoring",
-      "refresh": "Refresh status",
+      "title": "Control console",
+      "refresh": "Refresh session",
+      "catalogTitle": "Closed action catalog",
+      "streamTitle": "A-stream velocity",
+      "streamPlaceholder": "Browser WS is not wired in this wave; use lease actions on the left. Release the lease on hide/unmount.",
+      "leaseHint": "Leases can be preempted; release and zero velocity when the page is hidden or unmounted.",
+      "group": {
+        "motion": "Motion",
+        "navigation": "Navigation",
+        "charge": "Charge",
+        "body": "Body / mode",
+        "safety": "Safety / voice",
+        "other": "Other"
+      },
+      "unavailable": {
+        "device_disabled": "Device disabled",
+        "session_unavailable": "Session unavailable",
+        "scope_denied": "Missing required scope"
+      },
+      "availability": "Tunnel status",
       "availability": "Tunnel status",
       "availabilityState": {
         "disabled": "Device disabled",
@@ -168,12 +246,9 @@
       "telemetryFailed": "Telemetry could not be loaded; the data may be stale.",
       "actions": {
         "title": "Approved actions",
-        "motionStop": "Stop motion",
-        "navigationPause": "Pause navigation",
-        "navigationCancel": "Cancel navigation",
         "success": "The device confirmed the action",
-        "confirm": "Confirm action",
-        "confirmHint": "This action will be sent to the robot. Verify the device and site state, then enter a reason.",
+        "confirm": "Confirm",
+        "confirmHint": "This action will be sent to the robot. Verify the device and site state, then enter a reason. Outcomes may be unknown (tri-state).",
         "reasonLabel": "Reason (required)",
         "reasonPlaceholder": "Reason for this operation",
         "reasonRequired": "Enter a reason with at least 3 characters",
@@ -183,7 +258,9 @@
       },
       "firmwareUnknown": "Unknown",
       "notReported": "Not reported",
-      "loadFailed": "Unable to load robot session status. Check permissions or tunnel service status."
+      "loadFailed": "Unable to load robot session status. Check permissions or tunnel service status.",
+      "online": "Online",
+      "scopeHint": "Buttons are generated from granted_scopes ∩ RBAC ∩ catalog ∩ manifest; do not hard-filter by ROS names in the browser."
     },
     "keys": {
       "stage": "Provision key set",
@@ -240,7 +317,12 @@
       "notReported": "This device has never reported its version (the ledger is written by the tunnel on first login)",
       "loadFailed": "Failed to load the ledger; try again later",
       "observedHint": "\"Last reported\" only means the device connected at some point; it does not mean it is online now.",
-      "summaryTitle": "Firmware distribution",
+      "summaryTitle": "Distribution (table + share bars)",
+      "cardTotal": "Ledger devices",
+      "cardUnknown": "Unknown firmware",
+      "cardPrimary": "Primary version",
+      "usageHint": "Canary flow: read summary → filter old firmware → open detail for install/keys.",
+      "clickDetail": "Click robot_id for detail; observed_at is last login report, not online.",
       "deviceCount": "Devices",
       "share": "Share",
       "filter": {

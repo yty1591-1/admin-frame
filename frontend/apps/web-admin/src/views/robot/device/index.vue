@@ -3,7 +3,14 @@ import type { TableColumnsType, TablePaginationConfig } from 'ant-design-vue';
 
 import type { FormField } from '../../iam/components/types';
 
-import type { RobotDevice, RobotDeviceStatus } from '#/api';
+import type {
+  RobotDevice,
+  RobotDeviceModel,
+  RobotDeviceStatus,
+  RobotInstallLink,
+  RobotLifecycle,
+  RobotTunnelDispatch,
+} from '#/api';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -12,16 +19,17 @@ import { useVbenForm } from '@vben/app-kernel/adapter/form';
 import { Page } from '@vben/common-ui';
 import { $t } from '@vben/locales';
 
-import { Button, message, Modal, Tag, Tooltip } from 'ant-design-vue';
+import { Button, Empty, Input, message, Modal, Tag } from 'ant-design-vue';
 
 import {
+  createRobotInstallLinkApi,
+  deriveLifecycle,
+  extractModelCode,
   listRobotDevicesApi,
+  listRobotModelsApi,
   listTenantsApi,
-  normalizeFingerprint,
   registerRobotDeviceApi,
   setRobotDeviceStatusApi,
-  shortenFingerprint,
-  validateFingerprint,
 } from '#/api';
 import { AdminListTable } from '#/components/admin-list-table';
 import { listQueryCardClass, withListQueryForm } from '#/utils/list-query-form';
@@ -31,6 +39,23 @@ import FormModal from '../../iam/components/form-modal.vue';
 defineOptions({ name: 'RobotDeviceList' });
 
 const router = useRouter();
+
+const models = ref<RobotDeviceModel[]>([]);
+const modelOptions = computed(() =>
+  models.value
+    .filter((m) => m.status === 'active')
+    .map((m) => ({
+      label: `${m.model_code} · ${m.name}`,
+      value: m.model_code,
+    })),
+);
+const modelNameByCode = computed(() => {
+  const map = new Map<string, string>();
+  for (const m of models.value) {
+    map.set(m.model_code, m.name);
+  }
+  return map;
+});
 
 const [QueryForm, queryFormApi] = useVbenForm(
   withListQueryForm({
@@ -64,6 +89,16 @@ const [QueryForm, queryFormApi] = useVbenForm(
         component: 'Select',
         componentProps: {
           allowClear: true,
+          options: [] as Array<{ label: string; value: string }>,
+          placeholder: $t('page.robot.device.filter.model'),
+        },
+        fieldName: 'model_code',
+        label: $t('page.robot.device.filter.model'),
+      },
+      {
+        component: 'Select',
+        componentProps: {
+          allowClear: true,
           options: [
             { label: $t('page.robot.status.active'), value: 'active' },
             { label: $t('page.robot.status.disabled'), value: 'disabled' },
@@ -92,7 +127,12 @@ const columns: TableColumnsType = [
     dataIndex: 'robot_id',
     key: 'robot_id',
     title: $t('page.robot.device.col.id'),
-    width: 220,
+    width: 200,
+  },
+  {
+    key: 'model',
+    title: $t('page.robot.device.col.model'),
+    width: 140,
   },
   {
     dataIndex: 'tenant_id',
@@ -101,32 +141,41 @@ const columns: TableColumnsType = [
     width: 180,
   },
   {
+    key: 'lifecycle',
+    title: $t('page.robot.device.col.lifecycle'),
+    width: 120,
+  },
+  {
     dataIndex: 'status',
     key: 'status',
     title: $t('page.robot.device.col.status'),
     width: 110,
   },
   {
-    dataIndex: 'certificate_fingerprint',
-    key: 'certificate_fingerprint',
-    title: $t('page.robot.device.col.fingerprint'),
-    width: 190,
-  },
-  {
-    dataIndex: 'updated_at',
-    key: 'updated_at',
-    title: $t('page.robot.device.col.updatedAt'),
+    key: 'observedAt',
+    title: $t('page.robot.device.col.observedAt'),
     width: 180,
   },
-  { key: 'actions', title: $t('page.robot.common.actions'), width: 170 },
+  { key: 'actions', title: $t('page.robot.common.actions'), width: 220 },
 ];
 
 const statusMap: Record<RobotDeviceStatus, { color: string; label: string }> = {
   active: { color: 'success', label: $t('page.robot.status.active') },
-  disabled: { color: 'default', label: $t('page.robot.status.disabled') },
+  disabled: { color: 'warning', label: $t('page.robot.status.disabled') },
 };
 
-/** 状态兜底：后端新增状态时仍能显示原文，而不是空白单元格。 */
+const lifecycleMap: Record<RobotLifecycle, { color: string; label: string }> = {
+  disabled: {
+    color: 'default',
+    label: $t('page.robot.lifecycle.disabled'),
+  },
+  online: { color: 'success', label: $t('page.robot.lifecycle.online') },
+  pending_install: {
+    color: 'warning',
+    label: $t('page.robot.lifecycle.pending_install'),
+  },
+};
+
 function statusMeta(status: string) {
   return (
     statusMap[status as RobotDeviceStatus] ?? {
@@ -136,19 +185,34 @@ function statusMeta(status: string) {
   );
 }
 
-// 租户下拉是「有就用、没有就退回手输」：拉取需要 tenant:read，平台运维账号
-// 不一定持有该权限，而登记设备本身只要求 robot:device:write。
+function lifecycleOf(record: RobotDevice) {
+  return lifecycleMap[deriveLifecycle(record.status, record.certificate_fingerprint)];
+}
+
+function modelOf(record: RobotDevice) {
+  const code = extractModelCode(record.robot_id);
+  if (!code) {
+    return { code: record.profile || '—', name: '' };
+  }
+  return { code, name: modelNameByCode.value.get(code) ?? '' };
+}
+
 const tenantOptions = ref<Array<{ label: string; value: string }>>([]);
 
 const registerOpen = ref(false);
 const registerSubmitting = ref(false);
 
+const issuedLink = ref<RobotInstallLink>();
+const issueModalOpen = ref(false);
+const issueSubmitting = ref(false);
+
 const registerFields = computed<FormField[]>(() => [
   {
-    component: 'input',
-    label: $t('page.robot.device.form.robotId'),
-    name: 'robot_id',
-    placeholder: $t('page.robot.device.form.robotIdHint'),
+    component: 'select',
+    label: $t('page.robot.device.form.modelCode'),
+    name: 'model_code',
+    options: modelOptions.value,
+    placeholder: $t('page.robot.device.form.modelCodeHint'),
     required: true,
     span: 2,
   },
@@ -159,7 +223,8 @@ const registerFields = computed<FormField[]>(() => [
         name: 'tenant_id',
         options: tenantOptions.value,
         placeholder: $t('page.robot.device.form.tenantHint'),
-        required: true,
+        required: false,
+        showSearch: true,
         span: 2,
       }
     : {
@@ -167,27 +232,14 @@ const registerFields = computed<FormField[]>(() => [
         label: $t('page.robot.device.form.tenant'),
         name: 'tenant_id',
         placeholder: $t('page.robot.device.form.tenantManual'),
-        required: true,
+        required: false,
         span: 2,
       },
-  {
-    component: 'textarea',
-    label: $t('page.robot.device.form.fingerprint'),
-    name: 'certificate_fingerprint',
-    placeholder: $t('page.robot.device.form.fingerprintHint'),
-    required: true,
-    rows: 2,
-    span: 2,
-  },
-  {
-    component: 'input',
-    label: $t('page.robot.device.form.profile'),
-    name: 'profile',
-    placeholder: $t('page.robot.device.form.profileHint'),
-    required: true,
-    span: 2,
-  },
 ]);
+
+const showEmpty = computed(
+  () => !loading.value && rows.value.length === 0 && pagination.total === 0,
+);
 
 async function fetchList() {
   loading.value = true;
@@ -195,6 +247,7 @@ async function fetchList() {
     const values = await queryFormApi.getValues();
     const result = await listRobotDevicesApi({
       keyword: values.keyword || undefined,
+      model_code: values.model_code || undefined,
       page: pagination.current,
       pageSize: pagination.pageSize,
       status: values.status || undefined,
@@ -207,6 +260,25 @@ async function fetchList() {
   }
 }
 
+async function loadModels() {
+  try {
+    const result = await listRobotModelsApi();
+    models.value = result.items ?? [];
+  } catch {
+    models.value = [];
+  }
+  queryFormApi.updateSchema([
+    {
+      componentProps: {
+        allowClear: true,
+        options: modelOptions.value,
+        placeholder: $t('page.robot.device.filter.model'),
+      },
+      fieldName: 'model_code',
+    },
+  ]);
+}
+
 async function loadTenantOptions() {
   try {
     const result = await listTenantsApi({ pageSize: 50 });
@@ -215,7 +287,6 @@ async function loadTenantOptions() {
       value: tenant.id,
     }));
   } catch {
-    // 无 tenant:read 时保持手输，不阻断设备登记。
     tenantOptions.value = [];
   }
 }
@@ -232,32 +303,32 @@ function handleTableChange(page: TablePaginationConfig) {
 }
 
 async function handleRegister(payload: Record<string, any>) {
-  // 后端会 trim + ToLower，这里先归一化并把非法输入挡在请求之前，
-  // 避免「提交成功但指纹被拒」这种需要看服务端错误才知道的往返。
-  const fingerprint = normalizeFingerprint(
-    payload.certificate_fingerprint ?? '',
-  );
-  const issue = validateFingerprint(fingerprint);
-  if (issue) {
-    message.error($t(`page.robot.device.fingerprintIssue.${issue}`));
-    return;
-  }
   registerSubmitting.value = true;
   try {
-    await registerRobotDeviceApi({
-      certificate_fingerprint: fingerprint,
-      profile: String(payload.profile).trim(),
-      robot_id: String(payload.robot_id).trim(),
-      tenant_id: String(payload.tenant_id).trim(),
+    const created = await registerRobotDeviceApi({
+      model_code: String(payload.model_code ?? '')
+        .trim()
+        .toUpperCase(),
+      tenant_id: String(payload.tenant_id ?? '').trim() || undefined,
     });
-    message.success($t('page.robot.device.registerSuccess'));
+    message.success(
+      $t('page.robot.device.registerSuccess', { id: created.robot_id }),
+    );
     registerOpen.value = false;
     await fetchList();
   } catch {
-    // 错误已由全局请求拦截器提示
+    // 全局拦截器已提示
   } finally {
     registerSubmitting.value = false;
   }
+}
+
+function disconnectLabel(value: RobotTunnelDispatch | undefined) {
+  if (!value) {
+    return '';
+  }
+  const key = `page.robot.disconnect.${value}` as const;
+  return $t(key);
 }
 
 function toggleStatus(record: RobotDevice) {
@@ -269,9 +340,13 @@ function toggleStatus(record: RobotDevice) {
       next === 'disabled'
         ? $t('page.robot.device.disableHint')
         : $t('page.robot.device.enableHint'),
-    okText: $t('page.robot.common.confirm'),
+    okText:
+      next === 'disabled'
+        ? $t('page.robot.device.disable')
+        : $t('page.robot.common.confirm'),
+    okType: next === 'disabled' ? 'danger' : 'primary',
     onOk: async () => {
-      await setRobotDeviceStatusApi(record.robot_id, next);
+      const result = await setRobotDeviceStatusApi(record.robot_id, next);
       message.success(
         $t(
           next === 'disabled'
@@ -280,6 +355,13 @@ function toggleStatus(record: RobotDevice) {
           { id: record.robot_id },
         ),
       );
+      if (next === 'disabled' && result.tunnel_disconnect) {
+        message.info(
+          $t('page.robot.device.disableDisconnect', {
+            result: disconnectLabel(result.tunnel_disconnect),
+          }),
+        );
+      }
       await fetchList();
     },
     title: $t(
@@ -292,13 +374,43 @@ function toggleStatus(record: RobotDevice) {
 }
 
 function openDetail(record: RobotDevice) {
-  // 走前端路由而不是 location.assign：后者会整页重载、丢掉当前筛选条件。
   router.push(`/robot/device/${encodeURIComponent(record.robot_id)}`);
 }
 
+async function issueInstallLink(record: RobotDevice) {
+  issueSubmitting.value = true;
+  try {
+    issuedLink.value = await createRobotInstallLinkApi(record.robot_id);
+    issueModalOpen.value = true;
+    message.success($t('page.robot.install.issueSuccess'));
+  } catch {
+    // 全局拦截器已提示
+  } finally {
+    issueSubmitting.value = false;
+  }
+}
+
+function copyText(value: string | undefined) {
+  if (!value) {
+    return;
+  }
+  navigator.clipboard
+    .writeText(value)
+    .then(() => message.success($t('page.robot.common.copied')))
+    .catch(() => message.error($t('page.robot.common.copyFailed')));
+}
+
+function copyInstallUrl() {
+  copyText(issuedLink.value?.install_url);
+}
+
+function copyStage0Command() {
+  copyText(issuedLink.value?.stage0_command);
+}
+
 onMounted(async () => {
+  await Promise.all([loadModels(), loadTenantOptions()]);
   await fetchList();
-  await loadTenantOptions();
 });
 </script>
 
@@ -316,7 +428,25 @@ onMounted(async () => {
         </Button>
       </div>
 
+      <div
+        v-if="showEmpty"
+        class="flex flex-col items-center justify-center gap-3 py-16"
+      >
+        <Empty :description="$t('page.robot.device.emptyTitle')" />
+        <p class="text-muted-foreground max-w-lg text-center text-sm">
+          {{ $t('page.robot.device.emptyHint') }}
+        </p>
+        <Button
+          v-access:code="'robot:device:write'"
+          type="primary"
+          @click="registerOpen = true"
+        >
+          {{ $t('page.robot.device.register') }}
+        </Button>
+      </div>
+
       <AdminListTable
+        v-else
         :columns="columns"
         :data-source="rows"
         :loading="loading"
@@ -328,20 +458,47 @@ onMounted(async () => {
           <template v-if="column.key === 'robot_id'">
             <div class="font-medium">{{ record.robot_id }}</div>
             <div class="text-muted-foreground text-xs">
-              {{ record.profile }}
+              {{ $t('page.robot.device.snPermanent') }}
             </div>
+          </template>
+          <template v-else-if="column.key === 'model'">
+            <div class="font-medium">{{ modelOf(record as RobotDevice).code }}</div>
+            <div
+              v-if="modelOf(record as RobotDevice).name"
+              class="text-muted-foreground text-xs"
+            >
+              {{ modelOf(record as RobotDevice).name }}
+            </div>
+          </template>
+          <template v-else-if="column.key === 'tenant_id'">
+            <template v-if="record.tenant_id">
+              <div>{{ record.tenant_id }}</div>
+            </template>
+            <template v-else>
+              <div>—</div>
+              <div class="text-muted-foreground text-xs">
+                {{ $t('page.robot.device.tenantUnassigned') }}
+              </div>
+            </template>
+          </template>
+          <template v-else-if="column.key === 'lifecycle'">
+            <Tag :color="lifecycleOf(record as RobotDevice).color">
+              {{ lifecycleOf(record as RobotDevice).label }}
+            </Tag>
           </template>
           <template v-else-if="column.key === 'status'">
             <Tag :color="statusMeta(record.status).color">
               {{ statusMeta(record.status).label }}
             </Tag>
           </template>
-          <template v-else-if="column.key === 'certificate_fingerprint'">
-            <Tooltip :title="record.certificate_fingerprint">
-              <span class="font-mono text-xs">
-                {{ shortenFingerprint(record.certificate_fingerprint) }}
-              </span>
-            </Tooltip>
+          <template v-else-if="column.key === 'observedAt'">
+            <template v-if="record.certificate_fingerprint">
+              <div>{{ record.updated_at }}</div>
+              <div class="text-muted-foreground text-xs">
+                {{ $t('page.robot.device.col.updatedNotOnline') }}
+              </div>
+            </template>
+            <span v-else class="text-muted-foreground">—</span>
           </template>
           <template v-else-if="column.key === 'actions'">
             <Button
@@ -352,8 +509,23 @@ onMounted(async () => {
               {{ $t('page.robot.common.detail') }}
             </Button>
             <Button
+              v-if="
+                deriveLifecycle(
+                  record.status,
+                  record.certificate_fingerprint,
+                ) === 'pending_install'
+              "
               v-access:code="'robot:device:write'"
-              danger
+              :loading="issueSubmitting"
+              size="small"
+              type="link"
+              @click="issueInstallLink(record as RobotDevice)"
+            >
+              {{ $t('page.robot.device.installLink') }}
+            </Button>
+            <Button
+              v-access:code="'robot:device:write'"
+              :danger="record.status === 'active'"
               size="small"
               type="link"
               @click="toggleStatus(record as RobotDevice)"
@@ -368,7 +540,7 @@ onMounted(async () => {
         </template>
       </AdminListTable>
 
-      <p class="text-muted-foreground mt-3 text-xs">
+      <p v-if="!showEmpty" class="text-muted-foreground mt-3 text-xs">
         {{ $t('page.robot.device.listHint') }}
       </p>
     </div>
@@ -377,9 +549,68 @@ onMounted(async () => {
       v-model:open="registerOpen"
       :fields="registerFields"
       :loading="registerSubmitting"
-      :submit-text="$t('page.robot.device.register')"
+      :submit-text="$t('page.robot.device.registerSubmit')"
       :title="$t('page.robot.device.register')"
       @submit="handleRegister"
     />
+
+    <Modal
+      v-model:open="issueModalOpen"
+      :footer="null"
+      :title="$t('page.robot.install.issueTitle')"
+      :width="720"
+      destroy-on-close
+    >
+      <p class="text-muted-foreground mb-2 text-xs">
+        {{ $t('page.robot.install.issueSuccess') }}
+      </p>
+      <p class="mb-3 text-xs text-amber-700 dark:text-amber-400">
+        {{ $t('page.robot.install.onceWarning') }}
+      </p>
+
+      <template v-if="issuedLink?.stage0_available && issuedLink.stage0_command">
+        <p class="mb-1 text-sm font-medium">
+          {{ $t('page.robot.install.stage0Label') }}
+        </p>
+        <p class="text-muted-foreground mb-2 text-xs">
+          {{ $t('page.robot.install.stage0Hint') }}
+        </p>
+        <Input.TextArea
+          :rows="8"
+          :value="issuedLink.stage0_command"
+          class="font-mono text-xs"
+          readonly
+        />
+        <div class="mt-2 mb-4 flex justify-end">
+          <Button type="primary" @click="copyStage0Command">
+            {{ $t('page.robot.install.copyCommand') }}
+          </Button>
+        </div>
+      </template>
+      <p v-else class="text-muted-foreground mb-4 text-xs">
+        {{ $t('page.robot.install.stage0Unavailable') }}
+      </p>
+
+      <p class="mb-1 text-sm font-medium">
+        {{ $t('page.robot.install.urlLabel') }}
+      </p>
+      <p class="text-muted-foreground mb-2 text-xs">
+        {{ $t('page.robot.install.urlHint') }}
+      </p>
+      <Input.TextArea
+        :rows="3"
+        :value="issuedLink?.install_url"
+        class="font-mono text-xs"
+        readonly
+      />
+      <div class="mt-3 flex justify-end gap-2">
+        <Button @click="copyInstallUrl">
+          {{ $t('page.robot.install.copyUrl') }}
+        </Button>
+        <Button type="primary" @click="issueModalOpen = false">
+          {{ $t('page.robot.common.confirm') }}
+        </Button>
+      </div>
+    </Modal>
   </Page>
 </template>

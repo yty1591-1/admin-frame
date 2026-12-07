@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type {
-  RobotControlAction,
+  RobotControlActionCatalogItem,
   RobotControlAvailability,
   RobotControlSession,
   RobotTelemetrySample,
@@ -28,12 +28,14 @@ import {
   Modal,
   Select,
   Tag,
+  Tooltip,
 } from 'ant-design-vue';
 
 import {
   executeRobotControlActionApi,
   getRobotControlSessionApi,
   getRobotControlTelemetryApi,
+  listRobotControlActionsApi,
   releaseRobotControlTelemetryApi,
 } from '#/api';
 import { listQueryCardClass } from '#/utils/list-query-form';
@@ -48,12 +50,14 @@ const telemetryError = ref(false);
 const telemetryLoading = ref(false);
 const actionSubmitting = ref(false);
 const session = ref<RobotControlSession>();
+const catalog = ref<RobotControlActionCatalogItem[]>([]);
+const catalogLoading = ref(false);
 const selectedTopics = ref<string[]>([]);
 const samples = ref<RobotTelemetrySample[]>([]);
 const topicsChosen = ref(false);
 const pageActive = ref(true);
-const selectedAction = ref<RobotControlAction>();
-const unknownAction = ref<RobotControlAction>();
+const selectedAction = ref<RobotControlActionCatalogItem>();
+const unknownAction = ref<string>();
 const actionReason = ref('');
 const actionError = ref(false);
 const outcomeUnknown = ref(false);
@@ -121,11 +125,100 @@ const status = computed(() =>
     : availabilityMeta.offline,
 );
 
-const actionLabels: Record<RobotControlAction, string> = {
-  'motion.stop': $t('page.robot.control.actions.motionStop'),
-  'navigation.cancel': $t('page.robot.control.actions.navigationCancel'),
-  'navigation.pause': $t('page.robot.control.actions.navigationPause'),
-};
+type ActionGroupKey =
+  | 'body'
+  | 'charge'
+  | 'motion'
+  | 'navigation'
+  | 'other'
+  | 'safety';
+
+const groupOrder: ActionGroupKey[] = [
+  'motion',
+  'navigation',
+  'charge',
+  'body',
+  'safety',
+  'other',
+];
+
+function groupOf(action: string): ActionGroupKey {
+  if (action.startsWith('motion.')) {
+    return 'motion';
+  }
+  if (action.startsWith('nav.charge') || action.startsWith('nav.charge_')) {
+    return 'charge';
+  }
+  if (action.startsWith('navigation.') || action.startsWith('nav.') || action.startsWith('localization.')) {
+    return 'navigation';
+  }
+  if (action.startsWith('body.')) {
+    return 'body';
+  }
+  if (
+    action.startsWith('safety.') ||
+    action.startsWith('voice.') ||
+    action.startsWith('hmi.')
+  ) {
+    return 'safety';
+  }
+  return 'other';
+}
+
+const leaseActions = computed(() =>
+  catalog.value.filter((item) => item.action.startsWith('motion.lease_')),
+)
+
+const panelActions = computed(() =>
+  catalog.value.filter((item) => !item.action.startsWith('motion.lease_')),
+);
+
+const panelGrouped = computed(() => {
+  const map = new Map<ActionGroupKey, RobotControlActionCatalogItem[]>();
+  for (const key of groupOrder) {
+    map.set(key, []);
+  }
+  for (const item of panelActions.value) {
+    const key = groupOf(item.action);
+    map.get(key)?.push(item);
+  }
+  return groupOrder
+    .map((key) => ({
+      items: map.get(key) ?? [],
+      key,
+      title: $t(`page.robot.control.group.${key}`),
+    }))
+    .filter((g) => g.items.length > 0);
+});
+
+function actionLabel(action: string) {
+  return action;
+}
+
+function unavailableLabel(reason: string | undefined) {
+  if (!reason) {
+    return '';
+  }
+  const key = `page.robot.control.unavailable.${reason}`;
+  const translated = $t(key);
+  return translated === key ? reason : translated;
+}
+
+async function fetchCatalog() {
+  if (!robotId.value) {
+    catalog.value = [];
+    return;
+  }
+  catalogLoading.value = true;
+  try {
+    const result = await listRobotControlActionsApi(robotId.value);
+    catalog.value = result.items ?? [];
+  } catch {
+    catalog.value = [];
+  } finally {
+    catalogLoading.value = false;
+  }
+}
 
 async function refresh(silent = false) {
   if (!robotId.value) {
@@ -139,6 +232,7 @@ async function refresh(silent = false) {
   error.value = false;
   try {
     session.value = await getRobotControlSessionApi(robotId.value);
+    await fetchCatalog();
     if (session.value.availability !== 'ready') {
       if (selectedTopics.value.length > 0) {
         void releaseTopics(robotId.value, selectedTopics.value);
@@ -268,8 +362,11 @@ async function updateTopics(value: unknown) {
   startPolling();
 }
 
-function openAction(action: RobotControlAction) {
-  selectedAction.value = action;
+function openAction(item: RobotControlActionCatalogItem) {
+  if (!item.available || outcomeUnknown.value) {
+    return;
+  }
+  selectedAction.value = item;
   actionReason.value = '';
   actionError.value = false;
 }
@@ -283,9 +380,9 @@ function closeAction() {
   actionError.value = false;
 }
 
-function isOutcomeUnknown(error: unknown): boolean {
+function isOutcomeUnknown(err: unknown): boolean {
   return (
-    (error as { response?: { data?: { code?: number } } })?.response?.data
+    (err as { response?: { data?: { code?: number } } })?.response?.data
       ?.code === 50_300
   );
 }
@@ -295,11 +392,12 @@ async function submitAction() {
     actionError.value = true;
     return;
   }
+  const action = selectedAction.value;
   actionSubmitting.value = true;
   actionError.value = false;
   try {
     await executeRobotControlActionApi(robotId.value, {
-      action: selectedAction.value,
+      action: action.action,
       reason: actionReason.value.trim(),
     });
     message.success($t('page.robot.control.actions.success'));
@@ -309,10 +407,10 @@ async function submitAction() {
     if (pageActive.value) {
       await refresh();
     }
-  } catch (error) {
-    if (isOutcomeUnknown(error)) {
+  } catch (err) {
+    if (isOutcomeUnknown(err)) {
       outcomeUnknown.value = true;
-      unknownAction.value = selectedAction.value;
+      unknownAction.value = action.action;
       selectedAction.value = undefined;
       actionReason.value = '';
     }
@@ -335,6 +433,7 @@ watch(
     selectedTopics.value = [];
     topicsChosen.value = false;
     samples.value = [];
+    catalog.value = [];
     stopPolling();
     if (pageActive.value) {
       await refresh();
@@ -380,13 +479,27 @@ onBeforeUnmount(() => {
           <Button size="small" @click="router.push('/robot/device')">
             {{ $t('page.robot.common.back') }}
           </Button>
-          <span class="text-base font-medium">{{ robotId }}</span>
-          <Tag v-if="session" :color="status.color">{{ status.label }}</Tag>
+          <span class="text-base font-medium">
+            {{ $t('page.robot.control.title') }} · {{ robotId }}
+          </span>
+          <Tag v-if="session" :color="status.color">
+            {{
+              session.availability === 'ready'
+                ? $t('page.robot.control.online')
+                : status.label
+            }}
+          </Tag>
+          <Tag v-if="session?.keys_ready">keys_ready</Tag>
+          <Tag v-if="session?.routable">routable</Tag>
         </div>
-        <Button :loading="loading" @click="refresh()">
+        <Button :loading="loading || catalogLoading" @click="refresh()">
           {{ $t('page.robot.control.refresh') }}
         </Button>
       </div>
+
+      <p class="text-muted-foreground mb-4 text-xs">
+        {{ $t('page.robot.control.scopeHint') }}
+      </p>
 
       <Alert
         v-if="error"
@@ -396,188 +509,199 @@ onBeforeUnmount(() => {
         type="error"
       />
 
-      <Descriptions
+      <div
         v-if="session"
-        :column="2"
-        :loading="loading"
-        bordered
-        size="small"
+        class="grid gap-4 lg:grid-cols-[minmax(280px,360px)_1fr]"
       >
-        <Descriptions.Item :label="$t('page.robot.control.tenant')">
-          {{ session.tenant_id }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.deviceStatus')">
-          {{ session.device_status }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.profile')">
-          {{ session.profile }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.firmware')">
-          {{
-            session.firmware_known
-              ? session.firmware_version
-              : $t('page.robot.control.firmwareUnknown')
-          }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.rosProfile')">
-          {{
-            session.profile_known
-              ? session.ros_profile
-              : $t('page.robot.control.notReported')
-          }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.rosDistro')">
-          {{ session.ros_distro || $t('page.robot.control.notReported') }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.keysetVersion')">
-          {{ session.keyset_version || $t('page.robot.control.notReported') }}
-        </Descriptions.Item>
-        <Descriptions.Item :label="$t('page.robot.control.capabilityRevision')">
-          {{
-            session.capability_revision || $t('page.robot.control.notReported')
-          }}
-        </Descriptions.Item>
-        <Descriptions.Item
-          :label="$t('page.robot.control.updatedAt')"
-          :span="2"
-        >
-          {{ session.updated_at || $t('page.robot.control.notReported') }}
-        </Descriptions.Item>
-      </Descriptions>
+        <section class="rounded border p-3">
+          <h2 class="mb-3 text-sm font-medium">
+            {{ $t('page.robot.control.catalogTitle') }}
+          </h2>
+          <div
+            v-for="group in panelGrouped"
+            :key="group.key"
+            class="mb-4 last:mb-0"
+          >
+            <div class="text-muted-foreground mb-2 text-xs">
+              {{ group.title }}
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <Tooltip
+                v-for="item in group.items"
+                :key="item.action"
+                :title="
+                  item.available
+                    ? item.action
+                    : unavailableLabel(item.unavailable_reason)
+                "
+              >
+                <Button
+                  v-access:code="'robot:control:operate'"
+                  :danger="item.danger_level === 'high'"
+                  :disabled="!item.available || outcomeUnknown || !sessionReady"
+                  size="small"
+                  @click="openAction(item)"
+                >
+                  {{ actionLabel(item.action) }}
+                </Button>
+              </Tooltip>
+            </div>
+          </div>
+          <Alert
+            v-if="outcomeUnknown"
+            class="mt-2"
+            :message="
+              $t('page.robot.control.actions.outcomeUnknown', {
+                action: unknownAction ?? '',
+              })
+            "
+            show-icon
+            type="warning"
+          >
+            <template #description>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span>{{ $t('page.robot.control.actions.verifyFirst') }}</span>
+                <Button size="small" @click="acknowledgeUnknownOutcome">
+                  {{ $t('page.robot.control.actions.verified') }}
+                </Button>
+              </div>
+            </template>
+          </Alert>
+        </section>
 
-      <section v-if="session" class="mt-5">
-        <h2 class="mb-3 text-sm font-medium">
-          {{ $t('page.robot.control.grantedScopes') }}
-        </h2>
-        <div v-if="session.granted_scopes.length" class="flex flex-wrap gap-2">
-          <Tag v-for="scope in session.granted_scopes" :key="scope">
-            {{ scope }}
-          </Tag>
-        </div>
-        <span v-else class="text-sm text-gray-500">
-          {{ $t('page.robot.control.emptyScopes') }}
-        </span>
-      </section>
+        <div class="space-y-4">
+          <section class="rounded border p-3">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-medium">
+                {{ $t('page.robot.control.streamTitle') }}
+              </h2>
+              <div class="flex flex-wrap gap-2">
+                <Tooltip
+                  v-for="item in leaseActions"
+                  :key="item.action"
+                  :title="
+                    item.available
+                      ? item.action
+                      : unavailableLabel(item.unavailable_reason)
+                  "
+                >
+                  <Button
+                    v-access:code="'robot:control:operate'"
+                    :disabled="!item.available || outcomeUnknown || !sessionReady"
+                    size="small"
+                    @click="openAction(item)"
+                  >
+                    {{ actionLabel(item.action) }}
+                  </Button>
+                </Tooltip>
+              </div>
+            </div>
+            <p class="text-muted-foreground text-xs">
+              {{ $t('page.robot.control.streamPlaceholder') }}
+            </p>
+            <p class="text-muted-foreground mt-2 text-xs">
+              {{ $t('page.robot.control.leaseHint') }}
+            </p>
+          </section>
 
-      <section v-if="session" class="mt-6">
-        <h2 class="mb-3 text-sm font-medium">
-          {{ $t('page.robot.control.actions.title') }}
-        </h2>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            v-access:code="'robot:control:operate'"
-            danger
-            :disabled="
-              !sessionReady ||
-              !session.granted_scopes.includes('motion.command') ||
-              outcomeUnknown
-            "
-            @click="openAction('motion.stop')"
-          >
-            {{ actionLabels['motion.stop'] }}
-          </Button>
-          <Button
-            v-access:code="'robot:control:operate'"
-            :disabled="
-              !sessionReady ||
-              !session.granted_scopes.includes('nav.mission') ||
-              outcomeUnknown
-            "
-            @click="openAction('navigation.pause')"
-          >
-            {{ actionLabels['navigation.pause'] }}
-          </Button>
-          <Button
-            v-access:code="'robot:control:operate'"
-            danger
-            :disabled="
-              !sessionReady ||
-              !session.granted_scopes.includes('nav.mission') ||
-              outcomeUnknown
-            "
-            @click="openAction('navigation.cancel')"
-          >
-            {{ actionLabels['navigation.cancel'] }}
-          </Button>
-        </div>
-        <Alert
-          v-if="outcomeUnknown"
-          class="mt-4"
-          :message="
-            $t('page.robot.control.actions.outcomeUnknown', {
-              action: unknownAction ? actionLabels[unknownAction] : '',
-            })
-          "
-          show-icon
-          type="warning"
-        >
-          <template #description>
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <span>{{ $t('page.robot.control.actions.verifyFirst') }}</span>
-              <Button size="small" @click="acknowledgeUnknownOutcome">
-                {{ $t('page.robot.control.actions.verified') }}
+          <section class="rounded border p-3">
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 class="text-sm font-medium">
+                {{ $t('page.robot.control.telemetry') }}
+              </h2>
+              <Button :loading="telemetryLoading" @click="refreshTelemetry()">
+                {{ $t('page.robot.control.refresh') }}
               </Button>
             </div>
-          </template>
-        </Alert>
-      </section>
-
-      <section v-if="session" class="mt-6">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h2 class="text-sm font-medium">
-            {{ $t('page.robot.control.telemetry') }}
-          </h2>
-          <Button :loading="telemetryLoading" @click="refreshTelemetry()">
-            {{ $t('page.robot.control.refresh') }}
-          </Button>
-        </div>
-        <Select
-          class="w-full max-w-2xl"
-          :disabled="!canReadTelemetry || session.read_topics.length === 0"
-          :allow-clear="false"
-          :max-tag-count="4"
-          mode="multiple"
-          :options="topicOptions"
-          :placeholder="$t('page.robot.control.topicsPlaceholder')"
-          :value="selectedTopics"
-          @change="updateTopics"
-        />
-        <Alert
-          v-if="telemetryError"
-          class="mt-4"
-          :message="$t('page.robot.control.telemetryFailed')"
-          show-icon
-          type="error"
-        />
-        <div v-else-if="samples.length" class="mt-4 divide-y">
-          <div
-            v-for="sample in samples"
-            :key="sample.topic"
-            class="flex flex-wrap items-start justify-between gap-3 py-3"
-          >
-            <div class="min-w-0">
-              <div class="font-mono text-sm">{{ sample.topic }}</div>
-              <pre class="mt-2 whitespace-pre-wrap break-all text-xs">{{
-                JSON.stringify(sample.msg, null, 2)
-              }}</pre>
+            <Select
+              class="w-full"
+              :disabled="!canReadTelemetry || session.read_topics.length === 0"
+              :allow-clear="false"
+              :max-tag-count="4"
+              mode="multiple"
+              :options="topicOptions"
+              :placeholder="$t('page.robot.control.topicsPlaceholder')"
+              :value="selectedTopics"
+              @change="updateTopics"
+            />
+            <Alert
+              v-if="telemetryError"
+              class="mt-4"
+              :message="$t('page.robot.control.telemetryFailed')"
+              show-icon
+              type="error"
+            />
+            <div v-else-if="samples.length" class="mt-4 divide-y">
+              <div
+                v-for="sample in samples"
+                :key="sample.topic"
+                class="flex flex-wrap items-start justify-between gap-3 py-3"
+              >
+                <div class="min-w-0">
+                  <div class="font-mono text-sm">{{ sample.topic }}</div>
+                  <pre class="mt-2 whitespace-pre-wrap break-all text-xs">{{
+                    JSON.stringify(sample.msg, null, 2)
+                  }}</pre>
+                </div>
+                <Tag
+                  :color="
+                    sample.received_age_ms > 15_000 ? 'warning' : 'default'
+                  "
+                >
+                  {{ sample.received_age_ms }} ms
+                </Tag>
+              </div>
             </div>
-            <Tag
-              :color="sample.received_age_ms > 15_000 ? 'warning' : 'default'"
+            <span v-else class="text-muted-foreground mt-4 block text-sm">
+              {{ $t('page.robot.control.telemetryEmpty') }}
+            </span>
+          </section>
+
+          <Descriptions :column="2" bordered size="small">
+            <Descriptions.Item :label="$t('page.robot.control.tenant')">
+              {{ session.tenant_id }}
+            </Descriptions.Item>
+            <Descriptions.Item :label="$t('page.robot.control.deviceStatus')">
+              {{ session.device_status }}
+            </Descriptions.Item>
+            <Descriptions.Item :label="$t('page.robot.control.firmware')">
+              {{
+                session.firmware_known
+                  ? session.firmware_version
+                  : $t('page.robot.control.firmwareUnknown')
+              }}
+            </Descriptions.Item>
+            <Descriptions.Item :label="$t('page.robot.control.keysetVersion')">
+              {{
+                session.keyset_version || $t('page.robot.control.notReported')
+              }}
+            </Descriptions.Item>
+            <Descriptions.Item
+              :label="$t('page.robot.control.grantedScopes')"
+              :span="2"
             >
-              {{ sample.received_age_ms }} ms
-            </Tag>
-          </div>
+              <div
+                v-if="session.granted_scopes.length"
+                class="flex flex-wrap gap-2"
+              >
+                <Tag v-for="scope in session.granted_scopes" :key="scope">
+                  {{ scope }}
+                </Tag>
+              </div>
+              <span v-else class="text-muted-foreground text-xs">
+                {{ $t('page.robot.control.emptyScopes') }}
+              </span>
+            </Descriptions.Item>
+          </Descriptions>
         </div>
-        <span v-else class="mt-4 block text-sm text-gray-500">
-          {{ $t('page.robot.control.telemetryEmpty') }}
-        </span>
-      </section>
+      </div>
 
       <Modal
         :open="Boolean(selectedAction)"
-        :title="selectedAction ? actionLabels[selectedAction] : ''"
+        :title="selectedAction ? actionLabel(selectedAction.action) : ''"
         :confirm-loading="actionSubmitting"
         :ok-button-props="{
+          danger: selectedAction?.danger_level === 'high',
           disabled: actionReason.trim().length < 3 || outcomeUnknown,
         }"
         :ok-text="$t('page.robot.control.actions.confirm')"

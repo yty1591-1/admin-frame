@@ -72,14 +72,25 @@
   "robot": {
     "title": "机器人网关",
     "menu": {
-      "device": "设备管理",
+      "device": "设备台账",
       "deviceDetail": "设备详情",
-      "control": "机器人监控",
-      "versions": "版本台账"
+      "control": "监控控制台",
+      "versions": "版本灰度"
     },
     "status": {
-      "active": "已启用",
+      "active": "启用",
+      "disabled": "停用"
+    },
+    "lifecycle": {
+      "pending_install": "待安装",
+      "online": "已上线",
       "disabled": "已停用"
+    },
+    "disconnect": {
+      "sent": "已踢线",
+      "offline": "本就离线",
+      "unconfigured": "未配隧道",
+      "failed": "踢线失败"
     },
     "common": {
       "total": "共 {total} 条",
@@ -93,39 +104,53 @@
       "copyFailed": "复制失败，请手动选中文本后复制"
     },
     "device": {
-      "register": "登记设备",
-      "registerSuccess": "设备已登记",
+      "register": "发号登记",
+      "registerSubmit": "生成 SN",
+      "registerSuccess": "已发号：{id}",
+      "snPermanent": "平台发号 · 终身不变",
+      "tenantUnassigned": "未分配；禁止 B 端发 token",
+      "installLink": "安装链接",
+      "emptyTitle": "还没有登记设备",
+      "emptyHint": "设备须先发号建台账，再签发一次性安装 URL；证书指纹在机端 redeem 时绑定，登记表单不收指纹。",
       "listHint": "停用只切断隧道登录与令牌签发，记录与公钥保留、可随时恢复；平台不提供删除设备。",
       "disable": "停用",
       "enable": "启用",
       "disableTitle": "停用设备 {id}？",
-      "disableHint": "停用后该设备的隧道登录与令牌签发都会被拒绝；已预置公钥保留，恢复时无需重新预置。",
+      "disableHint": "停用将：1) 持久禁用设备；2) 经 internal 踢掉在线会话；3) 拒绝后续 tunnel_hello 与 B 端发 token。已预置公钥保留。踢线结果 tunnel_disconnect：sent=已踢线 / offline=本就离线 / unconfigured=未配隧道 / failed=踢线失败。",
       "enableTitle": "启用设备 {id}？",
       "enableHint": "启用后设备可立即登录，已预置公钥继续有效。",
       "disableSuccess": "设备 {id} 已停用",
+      "disableDisconnect": "踢线结果：{result}",
       "enableSuccess": "设备 {id} 已启用",
       "filter": {
-        "keyword": "设备 ID",
-        "tenant": "租户 ID",
-        "status": "状态"
+        "keyword": "SN / 关键词",
+        "tenant": "租户 ID（可选）",
+        "model": "型号段",
+        "status": "登记状态"
       },
       "col": {
-        "id": "设备 ID",
+        "id": "robot_id (SN)",
+        "model": "型号",
         "tenant": "租户",
-        "status": "状态",
+        "lifecycle": "生命周期",
+        "status": "登记状态",
         "fingerprint": "证书指纹（SHA-256）",
-        "updatedAt": "更新于"
+        "observedAt": "最近上报",
+        "updatedAt": "更新于",
+        "updatedNotOnline": "更新时间，非在线"
       },
       "form": {
+        "modelCode": "型号段",
+        "modelCodeHint": "选择已登记型号（GET /models）",
+        "tenant": "租户（可选）",
+        "tenantHint": "可搜索租户名或 ID；留空表示未分配",
+        "tenantManual": "输入租户 ID（无租户读取权限时手工填写；可留空）",
         "robotId": "设备 ID",
-        "robotIdHint": "设备登录时上报的 robot_id，须与设备侧一致",
-        "tenant": "所属租户",
-        "tenantHint": "选择设备归属的租户",
-        "tenantManual": "输入租户 ID（无租户读取权限时手工填写）",
+        "robotIdHint": "过渡期显式 SN；与型号段二选一",
         "fingerprint": "证书指纹",
-        "fingerprintHint": "设备证书 DER 的 SHA-256，64 位十六进制；大写会自动转小写",
-        "profile": "设备型号",
-        "profileHint": "如 spike / rk3588"
+        "fingerprintHint": "目标态改走 install redeem，登记表单不收指纹",
+        "profile": "能力档",
+        "profileHint": "缺省使用型号目录 default_profile"
       },
       "fingerprintIssue": {
         "empty": "请填写证书指纹",
@@ -136,12 +161,65 @@
       "missingId": "缺少设备 ID",
       "createdAt": "登记时间",
       "updatedAt": "更新时间",
+      "model": "型号",
       "tabKeys": "验签公钥",
-      "tabLedger": "版本台账"
+      "tabLedger": "版本台账",
+      "tabInstall": "安装与身份",
+      "fingerprintUnbound": "尚未绑证（需机端完成 Bootstrap 后 redeem）",
+      "fingerprintBound": "指纹已绑定",
+      "openControl": "监控控制台"
+    },
+    "install": {
+      "issue": "签发安装链接",
+      "reissue": "再签发一次性链接",
+      "issueSuccess": "安装交付物签发成功（只展示一次）；关闭后无法再查看原文",
+      "issueTitle": "安装交付物（只展示一次）",
+      "copyUrl": "复制 URL",
+      "copyCommand": "复制命令",
+      "stage0Label": "推荐：Stage-0 一键命令",
+      "stage0Hint": "现场执行后将下载并校验 ros-gateway-bootstrap，再进入引导。CA 路径为产线占位，请替换工装挂载。",
+      "stage0Unavailable": "未配置 Stage-0 制品基址（ROBOT_INSTALL_STAGE0_SCRIPT_URL / ROBOT_INSTALL_BOOTSTRAP_BASE_URL）；请使用下方 Bootstrap URL，或联系运维补齐配置。",
+      "urlLabel": "备选：Bootstrap URL",
+      "urlHint": "机端已预装 ros-gateway-bootstrap 时，可直接把 URL 交给引导器。",
+      "onceWarning": "关闭后无法再查看。勿截图入库。历史区不存 token。",
+      "refreshStatus": "刷新进度",
+      "bound": "已兑换绑定",
+      "unbound": "尚未绑定",
+      "hasLink": "最近链接",
+      "linkRedeemed": "已兑换",
+      "linkOpen": "未兑换",
+      "expiresAt": "链接过期",
+      "noLink": "尚未签发安装链接",
+      "stage": "当前阶段",
+      "status": "阶段状态",
+      "detail": "详情",
+      "reportedAt": "上报时间",
+      "noProgress": "尚无引导进度上报",
+      "stageLegend": "阶段：preflight → probe → fetch → write → reach → redeem（失败为 failed）。进度由引导器上报；Stage-0 本身不上报。",
+      "identityHint": "安装与身份（mTLS）只回答「哪台设备」；验签公钥回答「哪把业务 JWT」。",
+      "hint": "优先复制 Stage-0 一键命令；引导器完成检查/下载/写配置后再 redeem 绑证。"
     },
     "control": {
-      "title": "机器人监控",
-      "refresh": "刷新状态",
+      "title": "监控控制台",
+      "refresh": "刷新会话",
+      "catalogTitle": "封闭动作目录",
+      "streamTitle": "速度流 A-stream",
+      "streamPlaceholder": "本波未接浏览器 WS；可用左侧租约相关动作。页面隐藏/卸载须释放租约。",
+      "leaseHint": "租约可被抢占；隐藏或卸载页面时应释放租约并置零速度。",
+      "group": {
+        "motion": "运动",
+        "navigation": "导航",
+        "charge": "回充",
+        "body": "本体/模式",
+        "safety": "安全/语音",
+        "other": "其他"
+      },
+      "unavailable": {
+        "device_disabled": "设备已停用",
+        "session_unavailable": "会话不可用",
+        "scope_denied": "缺少对应 scope"
+      },
+      "availability": "隧道状态",
       "availability": "隧道状态",
       "availabilityState": {
         "disabled": "设备已停用",
@@ -168,12 +246,9 @@
       "telemetryFailed": "遥测读取失败，状态可能已过期。",
       "actions": {
         "title": "受控操作",
-        "motionStop": "停止运动",
-        "navigationPause": "暂停导航",
-        "navigationCancel": "取消导航",
         "success": "设备已确认执行",
-        "confirm": "确认执行",
-        "confirmHint": "此操作将发送到机器人。请确认设备和现场状态，并填写操作原因。",
+        "confirm": "确认下发",
+        "confirmHint": "此操作将发送到机器人。请确认设备和现场状态，并填写操作原因。结果可能为未知（三态）。",
         "reasonLabel": "操作原因（必填）",
         "reasonPlaceholder": "操作原因",
         "reasonRequired": "请填写至少 3 个字符的原因",
@@ -183,7 +258,9 @@
       },
       "firmwareUnknown": "未知",
       "notReported": "未上报",
-      "loadFailed": "无法获取机器人会话状态，请检查权限或隧道服务状态。"
+      "loadFailed": "无法获取机器人会话状态，请检查权限或隧道服务状态。",
+      "online": "在线",
+      "scopeHint": "按钮由 granted_scopes ∩ RBAC ∩ catalog ∩ manifest 动态生成；禁止前端按 ROS 名硬过滤。"
     },
     "keys": {
       "stage": "预置公钥",
@@ -240,7 +317,12 @@
       "notReported": "该设备还没有登录上报过版本（台账由隧道在首次登录时写入）",
       "loadFailed": "台账读取失败，请稍后重试",
       "observedHint": "「最近一次上报」只说明设备曾在某个时间点连上过，不等于当前在线。",
-      "summaryTitle": "固件版本分布",
+      "summaryTitle": "分布（表格+占比条）",
+      "cardTotal": "台账设备",
+      "cardUnknown": "未知固件",
+      "cardPrimary": "主版本档",
+      "usageHint": "灰度用法：先看 summary 分布 → 过滤旧 firmware → 从清单进详情做安装/密钥治理。",
+      "clickDetail": "点击 robot_id 进入详情；observed_at = 最近登录上报 ≠ 在线。",
       "deviceCount": "设备数",
       "share": "占比",
       "filter": {

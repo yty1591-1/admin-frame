@@ -1,4 +1,5 @@
 import type {
+  RobotControlActionCatalogData,
   RobotControlActionPayload,
   RobotControlActionResult,
   RobotControlSession,
@@ -6,12 +7,16 @@ import type {
   RobotDevice,
   RobotDeviceListData,
   RobotDeviceListParams,
+  RobotDeviceModelListData,
   RobotDeviceRegisterPayload,
   RobotDeviceStatus,
+  RobotDeviceStatusResult,
   RobotDeviceVersion,
   RobotDeviceVersionListData,
   RobotDeviceVersionListParams,
   RobotDeviceVersionSummaryData,
+  RobotInstallLink,
+  RobotInstallStatus,
   RobotKeySetRevokeResult,
   RobotKeySetStagePayload,
   RobotKeySetVersion,
@@ -23,6 +28,11 @@ import { requestClient } from '../request';
 
 const BASE = '/robots';
 
+/** 查询型号目录（发号用，只读）。 */
+export async function listRobotModelsApi(): Promise<RobotDeviceModelListData> {
+  return requestClient.get<RobotDeviceModelListData>(`${BASE}/models`);
+}
+
 /** 查询设备列表。 */
 export async function listRobotDevicesApi(
   params: RobotDeviceListParams = {},
@@ -32,7 +42,7 @@ export async function listRobotDevicesApi(
   });
 }
 
-/** 注册设备：绑定 robot_id、租户与证书指纹；重复登记返回 409。 */
+/** 发号登记（model_code）或过渡期显式 SN 登记。 */
 export async function registerRobotDeviceApi(
   payload: RobotDeviceRegisterPayload,
 ): Promise<RobotDevice> {
@@ -46,14 +56,34 @@ export async function getRobotDeviceApi(robotId: string): Promise<RobotDevice> {
   );
 }
 
-/** 停用或启用设备。停用不删除记录、不清空公钥。 */
+/** 停用或启用设备。停用不删除记录、不清空公钥；停用时返回 tunnel_disconnect。 */
 export async function setRobotDeviceStatusApi(
   robotId: string,
   status: RobotDeviceStatus,
-): Promise<RobotDevice> {
-  return requestClient.post<RobotDevice>(
+): Promise<RobotDeviceStatusResult> {
+  return requestClient.post<RobotDeviceStatusResult>(
     `${BASE}/devices/${encodeURIComponent(robotId)}/status`,
     { status },
+  );
+}
+
+/** 签发一次性安装链接；返回的 URL 含明文 token，仅展示一次。 */
+export async function createRobotInstallLinkApi(
+  robotId: string,
+  ttlSeconds?: number,
+): Promise<RobotInstallLink> {
+  return requestClient.post<RobotInstallLink>(
+    `${BASE}/devices/${encodeURIComponent(robotId)}/install-links`,
+    ttlSeconds ? { ttl_seconds: ttlSeconds } : {},
+  );
+}
+
+/** 查询安装引导状态（绑证、最近链接、最近进度；无 token）。 */
+export async function getRobotInstallStatusApi(
+  robotId: string,
+): Promise<RobotInstallStatus> {
+  return requestClient.get<RobotInstallStatus>(
+    `${BASE}/devices/${encodeURIComponent(robotId)}/install-status`,
   );
 }
 
@@ -125,6 +155,15 @@ export async function getRobotControlSessionApi(
   );
 }
 
+/** 查询封闭动作目录（含 available / danger_level）。 */
+export async function listRobotControlActionsApi(
+  robotId: string,
+): Promise<RobotControlActionCatalogData> {
+  return requestClient.get<RobotControlActionCatalogData>(
+    `${BASE}/${encodeURIComponent(robotId)}/control/actions`,
+  );
+}
+
 /** 读取会话当前声明的白名单遥测并续订本登录会话的短租约。 */
 export async function getRobotControlTelemetryApi(
   robotId: string,
@@ -161,4 +200,5 @@ export async function executeRobotControlActionApi(
 }
 
 export * from './errors';
+export * from './sn';
 export * from './types';
