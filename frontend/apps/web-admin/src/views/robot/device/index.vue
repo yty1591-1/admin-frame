@@ -186,7 +186,9 @@ function statusMeta(status: string) {
 }
 
 function lifecycleOf(record: RobotDevice) {
-  return lifecycleMap[deriveLifecycle(record.status, record.certificate_fingerprint)];
+  return lifecycleMap[
+    deriveLifecycle(record.status, record.certificate_fingerprint)
+  ];
 }
 
 function modelOf(record: RobotDevice) {
@@ -462,7 +464,9 @@ onMounted(async () => {
             </div>
           </template>
           <template v-else-if="column.key === 'model'">
-            <div class="font-medium">{{ modelOf(record as RobotDevice).code }}</div>
+            <div class="font-medium">
+              {{ modelOf(record as RobotDevice).code }}
+            </div>
             <div
               v-if="modelOf(record as RobotDevice).name"
               class="text-muted-foreground text-xs"
@@ -568,7 +572,9 @@ onMounted(async () => {
         {{ $t('page.robot.install.onceWarning') }}
       </p>
 
-      <template v-if="issuedLink?.stage0_available && issuedLink.stage0_command">
+      <template
+        v-if="issuedLink?.stage0_available && issuedLink.stage0_command"
+      >
         <p class="mb-1 text-sm font-medium">
           {{ $t('page.robot.install.stage0Label') }}
         </p>

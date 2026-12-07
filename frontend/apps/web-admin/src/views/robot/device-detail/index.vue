@@ -462,9 +462,7 @@ onMounted(async () => {
           </p>
           <div class="mb-3 flex flex-wrap items-center gap-3">
             <Tag
-              :color="
-                installStatus?.certificate_bound ? 'success' : 'default'
-              "
+              :color="installStatus?.certificate_bound ? 'success' : 'default'"
             >
               {{
                 installStatus?.certificate_bound
@@ -494,7 +492,9 @@ onMounted(async () => {
             <Descriptions.Item :label="$t('page.robot.install.hasLink')">
               <template v-if="installStatus?.has_link">
                 <Tag
-                  :color="installStatus.link_redeemed ? 'default' : 'processing'"
+                  :color="
+                    installStatus.link_redeemed ? 'default' : 'processing'
+                  "
                 >
                   {{
                     installStatus.link_redeemed
@@ -663,7 +663,9 @@ onMounted(async () => {
         {{ $t('page.robot.install.onceWarning') }}
       </p>
 
-      <template v-if="issuedLink?.stage0_available && issuedLink.stage0_command">
+      <template
+        v-if="issuedLink?.stage0_available && issuedLink.stage0_command"
+      >
         <p class="mb-1 text-sm font-medium">
           {{ $t('page.robot.install.stage0Label') }}
         </p>

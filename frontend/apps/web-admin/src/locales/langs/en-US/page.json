@@ -220,7 +220,6 @@
         "scope_denied": "Missing required scope"
       },
       "availability": "Tunnel status",
-      "availability": "Tunnel status",
       "availabilityState": {
         "disabled": "Device disabled",
         "offline": "Device offline",

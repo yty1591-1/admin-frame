@@ -149,7 +149,11 @@ function groupOf(action: string): ActionGroupKey {
   if (action.startsWith('nav.charge') || action.startsWith('nav.charge_')) {
     return 'charge';
   }
-  if (action.startsWith('navigation.') || action.startsWith('nav.') || action.startsWith('localization.')) {
+  if (
+    action.startsWith('navigation.') ||
+    action.startsWith('nav.') ||
+    action.startsWith('localization.')
+  ) {
     return 'navigation';
   }
   if (action.startsWith('body.')) {
@@ -167,7 +171,7 @@ function groupOf(action: string): ActionGroupKey {
 
 const leaseActions = computed(() =>
   catalog.value.filter((item) => item.action.startsWith('motion.lease_')),
-)
+);
 
 const panelActions = computed(() =>
   catalog.value.filter((item) => !item.action.startsWith('motion.lease_')),
@@ -407,8 +411,8 @@ async function submitAction() {
     if (pageActive.value) {
       await refresh();
     }
-  } catch (err) {
-    if (isOutcomeUnknown(err)) {
+  } catch (error) {
+    if (isOutcomeUnknown(error)) {
       outcomeUnknown.value = true;
       unknownAction.value = action.action;
       selectedAction.value = undefined;
@@ -587,7 +591,9 @@ onBeforeUnmount(() => {
                 >
                   <Button
                     v-access:code="'robot:control:operate'"
-                    :disabled="!item.available || outcomeUnknown || !sessionReady"
+                    :disabled="
+                      !item.available || outcomeUnknown || !sessionReady
+                    "
                     size="small"
                     @click="openAction(item)"
                   >

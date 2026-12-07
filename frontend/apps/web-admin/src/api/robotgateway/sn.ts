@@ -5,7 +5,7 @@ export function extractModelCode(robotId: string): string {
     .toUpperCase()
     .replaceAll(/[-_:\s]/g, '')
     .replaceAll(/[IL]/g, '1')
-    .replaceAll(/O/g, '0');
+    .replaceAll('O', '0');
   if (normalized.length !== 16) {
     return '';
   }
@@ -13,7 +13,9 @@ export function extractModelCode(robotId: string): string {
 }
 
 /** 设备是否已绑证（非空指纹）。 */
-export function isCertificateBound(fingerprint: string | undefined | null): boolean {
+export function isCertificateBound(
+  fingerprint: null | string | undefined,
+): boolean {
   return Boolean(fingerprint && String(fingerprint).trim());
 }
 
@@ -22,7 +24,7 @@ export type RobotLifecycle = 'disabled' | 'online' | 'pending_install';
 
 export function deriveLifecycle(
   status: string,
-  fingerprint: string | undefined | null,
+  fingerprint: null | string | undefined,
 ): RobotLifecycle {
   if (status === 'disabled') {
     return 'disabled';

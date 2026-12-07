@@ -220,7 +220,6 @@
         "scope_denied": "缺少对应 scope"
       },
       "availability": "隧道状态",
-      "availability": "隧道状态",
       "availabilityState": {
         "disabled": "设备已停用",
         "offline": "设备离线",
