@@ -1,20 +1,36 @@
-# GitLab CI — 对标 .github/workflows/ci.yml（CI_STANDARDS CI-01～CI-18）
-# 变更本文件须同步审查 docs/standards/ci-standards.md，并保持与
-# scripts/ci/gitee-job.sh / .workflow / .github/workflows/ci.yml 检查项一致。
-#
-# 本阶段只覆盖合并门禁与 openapi-docs 产物；image / release 流水线后续单独立项。
+# GitLab CI — 对标 GitHub CI / Image / Release / frontend-e2e。
+# 变更本文件须同步审查 docs/standards/ci-standards.md。
+# 镜像与发布的具体 job 在 .gitlab/ci/ 下 include。
 
 workflow:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_PIPELINE_SOURCE == "push"
     - if: $CI_PIPELINE_SOURCE == "web"
+    - if: $CI_PIPELINE_SOURCE == "api"
+    - if: $CI_PIPELINE_SOURCE == "schedule"
   auto_cancel:
     on_new_commit: interruptible
 
 stages:
   - gates
   - artifacts
+  - image-db
+  - image
+  - release-plan
+  - release-preflight
+  - release-digests
+  - release-verify
+  - release-staging
+  - release-promote
+  - release-canary
+  - release-rollout
+  - release-rollback
+
+include:
+  - local: .gitlab/ci/image.yml
+  - local: .gitlab/ci/release.yml
+  - local: .gitlab/ci/e2e.yml
 
 variables:
   GOLANGCI_LINT_VERSION: "v2.14.0"
@@ -30,6 +46,13 @@ variables:
 default:
   image: ubuntu:24.04
   interruptible: true
+  # 夜间 schedule 只跑 e2e；未自带 rules 的合并门禁 job 继承这里。
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $PIPELINE == "image" || $PIPELINE == "release" || $PIPELINE == "e2e"
+      when: never
+    - when: on_success
   before_script:
     # apt 偶发 Method http died / 超时：有限重试，避免整条流水线被网络抖动打红。
     - |

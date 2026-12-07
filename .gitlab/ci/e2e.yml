@@ -1,0 +1,41 @@
+# 对标 .github/workflows/frontend-e2e.yml（FE-T-04，不进合并门禁）。
+# GitHub cron `17 3 * * *` 是 03:17 UTC（上海 11:17）。
+# GitLab 计划任务的时区若选 UTC，cron 填 `17 3 * * *`；若选 Asia/Shanghai，填 `17 11 * * *`。
+# 手动：Run pipeline 时设 PIPELINE=e2e。
+
+frontend-e2e:
+  stage: gates
+  timeout: 30m
+  interruptible: false
+  variables:
+    CI: "true"
+    PNPM_STORE_DIR: "$CI_PROJECT_DIR/frontend/.pnpm-store"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "e2e"
+  cache:
+    key:
+      files:
+        - frontend/pnpm-lock.yaml
+    paths:
+      - .ci-tools/
+      - frontend/.pnpm-store/
+    policy: pull-push
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git python3 xz-utils >/dev/null
+    - bash scripts/ci/install-node-toolchain.sh
+    - export PATH="${NODE_INSTALL_ROOT}/bin:${PATH}"
+    - corepack enable
+    - corepack prepare pnpm@11.16.0 --activate
+  script:
+    - cd frontend
+    - pnpm install --frozen-lockfile
+    - pnpm exec playwright install --with-deps chromium
+    - pnpm build:admin
+    - pnpm test:e2e
+  artifacts:
+    when: on_failure
+    expire_in: 7 days
+    paths:
+      - frontend/test-results/

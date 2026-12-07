@@ -63,7 +63,7 @@
 
 **许可证 / 代码生成 / 性能门禁（LIC / GEN / PERF，并入 job `arch`）：** `check-license.sh` + `check-codegen.sh` + `check-perf.sh`（微基准抽检）+ `check-load-baseline.sh`（ENT-16：压测登记表 ↔ 执行器 ↔ 产物对账，**不重跑压测**；全链路压测本身按 PERF-06 仍为手动 / nightly）。
 
-**发布流水线（ENT-17，`.github/workflows/release.yml`）**：tag `v*` 或手动触发；`preflight` 先跑迁移门禁（`check-migration-gate.sh` 的 expand-only / append-only / dirty 检查），`staging` 与 `production` 均为 GitHub Environment（required reviewers），金丝雀阶段由 `release-canary-gate.sh` 校验流量下限与 5xx/p95，失败由 `rollback` job 自动卸载金丝雀并 `helm rollback`。缺凭据时显式失败，`RELEASE_ENABLED` 未开启时由 `notice` job 写明未部署原因。
+**发布流水线（ENT-17，`.github/workflows/release.yml`，GitLab 见 `.gitlab/ci/release.yml`）**：tag `v*` 或手动触发；`preflight` 先跑迁移门禁（`check-migration-gate.sh` 的 expand-only / append-only / dirty 检查），`staging` 与 `production` 均为环境保护（GitHub Environment / GitLab Environment），金丝雀阶段由 `release-canary-gate.sh` 校验流量下限与 5xx/p95，失败由 `rollback` job 自动卸载金丝雀并 `helm rollback`。缺凭据时显式失败，`RELEASE_ENABLED` 未开启时由 `notice` job 写明未部署原因。
 
 **发版镜像（不在 PR 必跑，见 §3.5）**：`image` job 在 push `main`/`master` 与 `v*` tag 时构建多架构镜像、推送并用 Trivy 扫描；命中 `CRITICAL/HIGH` 即失败，该 digest 不得上生产。
 
@@ -81,7 +81,7 @@
 |------|----------|------|----------|
 | **GitHub** | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | GitHub Actions | 各 job 内联 / Action |
 | **Gitee** | [`.workflow/`](../../.workflow/)（`PRPipeline.yml` / `MasterPipeline.yml` / `BranchPipeline.yml`） | Gitee Go | [`scripts/ci/gitee-job.sh`](../../scripts/ci/gitee-job.sh) |
-| **GitLab** | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) | GitLab CI/CD | [`scripts/ci/gitee-job.sh`](../../scripts/ci/gitee-job.sh) |
+| **GitLab** | [`.gitlab-ci.yml`](../../.gitlab-ci.yml) 与 [`.gitlab/ci/`](../../.gitlab/ci/) | GitLab CI/CD | [`scripts/ci/gitee-job.sh`](../../scripts/ci/gitee-job.sh)；镜像/发布见 `gitlab-image.sh` / `gitlab-release.sh` |
 | **本地** | `Makefile` | 开发者机器 | `make ci` |
 
 ### 3.1 检查项映射（必须保持同步）
@@ -102,7 +102,7 @@
 | ENT-05/06 部署门禁 | `deploy` | — | `deploy` | `make check-deploy` + alerts/release |
 | CI-18 + FE-25～28 | `frontend` | `frontend` | `frontend` | `make frontend-check` |
 | CI-15 / CI-16 | 并入 `arch` | `arch` | `arch` | `make check-ci-paths` + `make check-ci-parity` |
-| RELS-01/03/06 + 镜像产物 | `image`（非合并门禁，见 §3.5） | —（Gitee / GitLab 待接入） | —（待接入） | `make image-scan`（构建 + Trivy）+ `make docker-push` + `make check-release` |
+| RELS-01/03/06 + 镜像产物 | `image`（非合并门禁，见 §3.5） | —（Gitee 待接入） | `trivy-db` + `image` + `release-assets`（见 §3.5，非合并门禁） | `make image-scan`（构建 + Trivy）+ `make docker-push` + `make check-release` |
 | CI-17（本地判定等价） | —（本地专用） | — | — | `make ci` / `make ci-full` |
 
 变更任一平台的检查命令时，**必须同 MR** 更新：其余平台 YAML、`gitee-job.sh`（若改逻辑）、`Makefile`（若改本地），并更新本表。
@@ -149,21 +149,25 @@
 
 ### 3.3.1 GitLab CI/CD
 
-- 配置：仓库根目录 [`.gitlab-ci.yml`](../../.gitlab-ci.yml)
-- 触发：MR 事件、任意分支 push、以及 Web 手动跑（功能分支 push 即可验证，不必先合入主干）
-- 取消旧流水线：`workflow.auto_cancel.on_new_commit: interruptible`（CI-11）
-- 命令入口：统一 `bash scripts/ci/gitee-job.sh <job>`；Go/Node 工具链走 `install-*-toolchain.sh`（CI-19/20）
+- 配置：仓库根目录 [`.gitlab-ci.yml`](../../.gitlab-ci.yml)，镜像/发布/E2E 在 [`.gitlab/ci/`](../../.gitlab/ci/)
+- 触发：MR 事件、任意分支 push、Web 或 API 手动跑、以及 schedule（只跑 `frontend-e2e`）
+- 手动变量：`PIPELINE=image` 只跑镜像，`PIPELINE=release` 只跑发布，`PIPELINE=e2e` 只跑前端 E2E；功能分支普通 push 仍只跑合并门禁
+- 取消旧流水线：`workflow.auto_cancel.on_new_commit: interruptible`（CI-11）。镜像与发布 job 设 `interruptible: false`
+- 命令入口：合并门禁统一 `bash scripts/ci/gitee-job.sh <job>`；镜像 `gitlab-image.sh`；发布 `gitlab-release.sh`
 - `test`：`services.mysql` + `TEST_MYSQL_HOST=mysql` + `MYSQL_REQUIRED=1`
-- `integration`：要求 Runner 可访问 Docker（sock 或 DinD）
+- `integration` / `image`：要求 Runner 可访问 Docker（sock 或 DinD）
 - `openapi-docs`：非合并门禁，`allow_failure: true`
-- **尚未纳入**：`image` / `release` 流水线（与 Gitee 相同，见 §3.5）
+- 镜像与发布已接入，规则见 §3.5。GitHub 的 `.github/workflows/image.yml` 与 `release.yml` 仍保留，静态检查会解析它们
+- `frontend-e2e`：对标 `.github/workflows/frontend-e2e.yml`，不进合并门禁。在 CI/CD → Schedules 建每天 03:17 UTC（`17 3 * * *`）的计划任务；手动跑时设 `PIPELINE=e2e`
 
 开通清单：
 
-1. 项目启用 CI/CD，注册可跑 `ubuntu` 镜像的 Runner（`integration` 另需 Docker）
-2. 确认 `.gitlab-ci.yml` 被识别；首次可在 CI/CD → Pipelines 手动跑
+1. 项目启用 CI/CD，注册可跑 `ubuntu` 镜像的 Runner（`integration` 与 `image` 另需 Docker）
+2. 确认 `.gitlab-ci.yml` 被识别；功能分支 push 只跑合并门禁
 3. 在 Settings → Merge requests 开启「Pipelines must succeed」类保护
-4. 如需镜像加速，保持仓库变量/本文件内 `GOPROXY` / 工具链脚本镜像列表即可
+4. 镜像推送需要 CI 变量 `IMAGE_REGISTRY`、`IMAGE_REGISTRY_USERNAME`、`IMAGE_REGISTRY_PASSWORD`（密码 Masked）。不要用 GHCR 默认令牌
+5. 正式发布另需 `RELEASE_ENABLED=true`，以及 `KUBE_CONFIG_STAGING` / `KUBE_CONFIG_PRODUCTION`（base64）、`STAGING_BASE_URL`、`CANARY_BASE_URL`、`PROD_BASE_URL`、`PROM_URL`、`PROM_TOKEN`。签名用 `COSIGN_KEY_SIGNING=true` 与 `COSIGN_PRIVATE_KEY`（无 OIDC，`--tlog-upload=false`）
+6. 将 `staging`、`production` 环境设为受保护，需要人工批准后再部署。手动发布：Web 流水线变量 `PIPELINE=release`，默认 `DRY_RUN=true`；真正部署再加 `DRY_RUN=false` 与 `RELEASE_VERSION`
 
 ### 3.4 双托管 / 仅单边
 
@@ -649,7 +653,8 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 
 - 镜像推送**不是**合并门禁；但 `arch` job 内的 `check-release.sh` 会静态校验该文件（无 `:latest`、已禁用隐式 `latest`、扫描与版本注入齐备），`check-sbom.sh` 校验 SBOM/签名/验签结构（SB-01～SB-11）。
 - 供应链门禁是**静态**的：`make check-sbom` 不联网、不需要 cosign，因此可在合并门禁里跑；真实密码学链路由 `release.yml` 首跑与 `scripts/ci/supply-chain-rehearsal.sh` 覆盖。
-- Gitee 端暂未接入（需组织 registry 凭据）；接入前镜像只由 GitHub 流水线产出，Gitee 只跑质量门禁。
+- Gitee 端暂未接入（需组织 registry 凭据）；接入前 Gitee 只跑质量门禁。
+- GitLab 对标在 [`.gitlab/ci/image.yml`](../../.gitlab/ci/image.yml) 与 [`.gitlab/ci/release.yml`](../../.gitlab/ci/release.yml)：同样先按 digest 推送再扫描再打标，禁止 `latest`。注册表必须显式配置 `IMAGE_REGISTRY`（不用 GHCR 令牌）。签名只有密钥模式。`v*` tag 的 digest 清单写入 GitLab Release 产物 `dist/images.json`，不调用 `gh release`。发布图与 GitHub 相同（plan → preflight → digests → verify → staging → promote → canary → rollout），回滚只在金丝雀、全量或 promote 已开始后失败时执行。功能分支 push 不构建、不部署。
 
 #### 3.5.1 多架构构建必须固定 BUILDPLATFORM（CI-22）
 
@@ -927,7 +932,10 @@ make ci
 | 工具 / 文件 | 作用 |
 |-------------|------|
 | `.github/workflows/ci.yml` | GitHub 强制执行 |
-| `.github/workflows/image.yml` | 发版镜像构建 / 推送 / Trivy 扫描（§3.5） |
+| `.github/workflows/image.yml` | 发版镜像构建 / 推送 / Trivy 扫描（§3.5）；静态检查仍解析此文件 |
+| `.gitlab-ci.yml` 与 `.gitlab/ci/` | GitLab 合并门禁、镜像、发布与夜间 E2E |
+| `scripts/ci/gitlab-image.sh` | GitLab 单镜像构建（digest、Trivy、SBOM、打标、密钥签名） |
+| `scripts/ci/gitlab-release.sh` | GitLab 发布阶段（plan 至 rollback） |
 | `.workflow/*.yml` | Gitee Go 强制执行 |
 | `scripts/ci/gitee-job.sh` | Gitee 与本地可复用的 job 实现 |
 | `scripts/ci/check-vuln.sh` | `vuln` job：govulncheck + `deps/vuln-allowlist.txt` 受控例外（带到期日）；漏洞库传输层抖动有界重试（`VULN_FETCH_RETRIES` / `VULN_FETCH_DELAY` / `GOVULNDB`） |

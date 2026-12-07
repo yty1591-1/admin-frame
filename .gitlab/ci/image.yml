@@ -1,0 +1,112 @@
+# 对标 .github/workflows/image.yml。只在主干、v* tag、或手动 PIPELINE=image 时跑。
+# 不取消进行中的构建。需要 Runner 可访问 Docker。
+
+.image_rules:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "image"
+  interruptible: false
+
+trivy-db:
+  extends: .image_rules
+  stage: image-db
+  timeout: 15m
+  variables:
+    TRIVY_VERSION: "0.70.0"
+    TRIVY_INSTALL_ROOT: "$CI_PROJECT_DIR/.ci-tools/trivy"
+    TRIVY_CACHE_DIR: "$CI_PROJECT_DIR/.cache/trivy"
+  script:
+    - bash scripts/ci/install-trivy.sh "${TRIVY_VERSION}"
+    - export PATH="${TRIVY_INSTALL_ROOT}/bin:${PATH}"
+    - trivy --version
+    - mkdir -p "${TRIVY_CACHE_DIR}"
+    - trivy image --download-db-only --cache-dir "${TRIVY_CACHE_DIR}"
+    - trivy image --download-java-db-only --cache-dir "${TRIVY_CACHE_DIR}"
+  cache:
+    key: trivy-db-$CI_COMMIT_REF_SLUG
+    paths:
+      - .cache/trivy/
+    policy: pull-push
+
+image:
+  extends: .image_rules
+  stage: image
+  timeout: 45m
+  needs: ["trivy-db"]
+  cache:
+    key: trivy-db-$CI_COMMIT_REF_SLUG
+    paths:
+      - .cache/trivy/
+    policy: pull
+  parallel:
+    matrix:
+      - CMD: admin-api
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: biz-api
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: c-api
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: worker
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: robot-tunnel
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: migrate
+        CONTEXT: "."
+        DOCKERFILE: deploy/docker/Dockerfile
+      - CMD: web-admin
+        CONTEXT: frontend
+        DOCKERFILE: frontend/scripts/deploy/Dockerfile
+      - CMD: web-biz
+        CONTEXT: frontend
+        DOCKERFILE: frontend/scripts/deploy/Dockerfile
+  script:
+    - bash scripts/ci/gitlab-image.sh
+  artifacts:
+    expire_in: 90 days
+    paths:
+      - dist/images/
+      - dist/sbom/
+
+release-assets:
+  extends: .image_rules
+  stage: release-plan
+  timeout: 15m
+  needs: ["image"]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - python3 - <<'PY'
+import json, pathlib, sys
+expected = [
+    "admin-api", "biz-api", "c-api", "worker",
+    "robot-tunnel", "migrate", "web-admin", "web-biz",
+]
+root = pathlib.Path("dist/images")
+images = {}
+for name in expected:
+    path = root / f"{name}.digest"
+    digest = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    if len(digest) != 71 or not digest.startswith("sha256:"):
+        print(f"ERROR: {name} digest 缺失或非法", file=sys.stderr)
+        sys.exit(1)
+    images[name] = digest
+pathlib.Path("dist/images.json").write_text(json.dumps(images, indent=2) + "\n", encoding="utf-8")
+print(pathlib.Path("dist/images.json").read_text(encoding="utf-8"))
+PY
+  artifacts:
+    expire_in: 90 days
+    paths:
+      - dist/images.json
+      - dist/sbom/
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: "Release $CI_COMMIT_TAG"
+    description: "镜像 digest 与 SBOM 见本 job 产物 dist/images.json、dist/sbom/。"
