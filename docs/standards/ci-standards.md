@@ -155,14 +155,15 @@
 - 取消旧流水线：`workflow.auto_cancel.on_new_commit: interruptible`（CI-11）。镜像与发布 job 设 `interruptible: false`
 - 命令入口：合并门禁统一 `bash scripts/ci/gitee-job.sh <job>`；镜像 `gitlab-image.sh`；发布 `gitlab-release.sh`
 - `test`：`services.mysql` + `TEST_MYSQL_HOST=mysql` + `MYSQL_REQUIRED=1`
-- `integration` / `image`：要求 Runner 可访问 Docker（sock 或 DinD）
+- `integration` / `image`：要求 Runner 挂载宿主 `docker.sock`（推荐；不要为 image job 再加 `docker:dind`）
+- `image-build`：使用 `docker:27-cli`（模板 `.docker_sock_cli`），**不要**改合并门禁里的 `build` job
 - `openapi-docs`：非合并门禁，`allow_failure: true`
 - 镜像与发布已接入，规则见 §3.5。GitHub 的 `.github/workflows/image.yml` 与 `release.yml` 仍保留，静态检查会解析它们
 - `frontend-e2e`：对标 `.github/workflows/frontend-e2e.yml`，不进合并门禁。在 CI/CD → Schedules 建每天 03:17 UTC（`17 3 * * *`）的计划任务；手动跑时设 `PIPELINE=e2e`
 
 开通清单：
 
-1. 项目启用 CI/CD，注册可跑 `ubuntu` 镜像的 Runner（`integration` 与 `image` 另需 Docker）
+1. 项目启用 CI/CD，注册可跑 `ubuntu` 镜像的 Runner；`image-build` / `integration` 所用 Runner 须挂载 `/var/run/docker.sock`
 2. 确认 `.gitlab-ci.yml` 被识别；功能分支 push 只跑合并门禁
 3. 在 Settings → Merge requests 开启「Pipelines must succeed」类保护
 4. 镜像推送需要 CI 变量 `IMAGE_REGISTRY`、`IMAGE_REGISTRY_USERNAME`、`IMAGE_REGISTRY_PASSWORD`（密码 Masked）。不要用 GHCR 默认令牌
