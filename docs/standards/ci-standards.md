@@ -167,8 +167,9 @@
 2. 确认 `.gitlab-ci.yml` 被识别；功能分支 push 只跑合并门禁
 3. 在 Settings → Merge requests 开启「Pipelines must succeed」类保护
 4. 镜像推送需要 CI 变量 `IMAGE_REGISTRY`、`IMAGE_REGISTRY_USERNAME`、`IMAGE_REGISTRY_PASSWORD`（密码 Masked）。不要用 GHCR 默认令牌
-5. 正式发布另需 `RELEASE_ENABLED=true`，以及 `KUBE_CONFIG_STAGING` / `KUBE_CONFIG_PRODUCTION`（base64）、`STAGING_BASE_URL`、`CANARY_BASE_URL`、`PROD_BASE_URL`、`PROM_URL`、`PROM_TOKEN`。签名用 `COSIGN_KEY_SIGNING=true` 与 `COSIGN_PRIVATE_KEY`（无 OIDC，`--tlog-upload=false`）
-6. 将 `staging`、`production` 环境设为受保护，需要人工批准后再部署。手动发布：Web 流水线变量 `PIPELINE=release`，默认 `DRY_RUN=true`；真正部署再加 `DRY_RUN=false` 与 `RELEASE_VERSION`
+5. **同机 Runner 与 Harbor**：禁止 CI 推 `https://harbor.xiaosu.org.cn`（会绕公网 OpenResty→FRP 回环，大层易 502）。应设内网直推，例如 `IMAGE_REGISTRY=172.16.120.97:18081` 与 `IMAGE_REGISTRY_INSECURE=true`；宿主 `dockerd` 的 `insecure-registries` 须包含该地址。公网域名只给外网客户端；公网入口另补大超时并加固 FRP
+6. 正式发布另需 `RELEASE_ENABLED=true`，以及 `KUBE_CONFIG_STAGING` / `KUBE_CONFIG_PRODUCTION`（base64）、`STAGING_BASE_URL`、`CANARY_BASE_URL`、`PROD_BASE_URL`、`PROM_URL`、`PROM_TOKEN`。签名用 `COSIGN_KEY_SIGNING=true` 与 `COSIGN_PRIVATE_KEY`（无 OIDC，`--tlog-upload=false`）
+7. 将 `staging`、`production` 环境设为受保护，需要人工批准后再部署。手动发布：Web 流水线变量 `PIPELINE=release`，默认 `DRY_RUN=true`；真正部署再加 `DRY_RUN=false` 与 `RELEASE_VERSION`
 
 ### 3.4 双托管 / 仅单边
 

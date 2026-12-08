@@ -105,7 +105,10 @@ case "${cmd}" in
       image="${REGISTRY}/${IMAGE_NAMESPACE}/${name}:${RELEASE_VERSION}"
       digest=""
       for attempt in 1 2 3 4 5; do
-        digest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"')"
+        digest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' | tr -d '\r' | tr -d '[:space:]')"
+        if ! printf '%s' "${digest}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+          digest="$(docker buildx imagetools inspect "${image}" 2>/dev/null | awk '/^Digest:/{print $2; exit}' | tr -d '\r')"
+        fi
         if printf '%s' "${digest}" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
           break
         fi
