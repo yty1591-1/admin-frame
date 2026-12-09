@@ -92,7 +92,7 @@ catalog:
   '@tiptap/pm': ^3.32.0
   '@tiptap/starter-kit': ^3.32.0
   '@tiptap/vue-3': ^3.32.0
-  '@tsdown/css': ^0.23.1
+  '@tsdown/css': ^0.23.8
   '@types/archiver': ^8.0.0
   '@types/html-minifier-terser': ^7.0.2
   '@types/json-bigint': ^1.0.4
