@@ -1,0 +1,149 @@
+# 对标 .github/workflows/release.yml。
+# tag v* 为正式发布；手动时设 PIPELINE=release，默认 DRY_RUN=true。
+# staging / production 环境请在项目里设为受保护并要求批准。
+
+.release_rules:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "release"
+  interruptible: false
+  resource_group: release-$CI_COMMIT_REF_SLUG
+
+.deploy_rules:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/ && $RELEASE_ENABLED == "true"
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "release" && $DRY_RUN == "false" && $RELEASE_ENABLED == "true"
+  interruptible: false
+  resource_group: release-$CI_COMMIT_REF_SLUG
+
+release-plan:
+  extends: .release_rules
+  stage: release-plan
+  timeout: 10m
+  script:
+    - bash scripts/ci/gitlab-release.sh plan
+  artifacts:
+    paths:
+      - release.env
+    reports:
+      dotenv: release.env
+
+release-preflight:
+  extends: .release_rules
+  stage: release-preflight
+  timeout: 20m
+  needs: ["release-plan"]
+  variables:
+    GIT_DEPTH: "0"
+    GIT_FETCH_EXTRA_FLAGS: "--tags"
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y -qq curl ca-certificates git make tar gzip python3 >/dev/null
+  script:
+    - bash scripts/ci/gitlab-release.sh preflight
+
+release-notice:
+  extends: .release_rules
+  stage: release-preflight
+  timeout: 10m
+  needs: ["release-plan"]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/ && $RELEASE_ENABLED != "true"
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "release" && $DRY_RUN != "false"
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "release" && $RELEASE_ENABLED != "true"
+  script:
+    - bash scripts/ci/gitlab-release.sh notice
+
+release-digests:
+  extends: .deploy_rules
+  stage: release-digests
+  timeout: 20m
+  needs: ["release-plan", "release-preflight"]
+  script:
+    - bash scripts/ci/gitlab-release.sh digests
+  artifacts:
+    paths:
+      - digests.env
+    reports:
+      dotenv: digests.env
+
+release-verify:
+  extends: .deploy_rules
+  stage: release-verify
+  timeout: 20m
+  needs: ["release-plan", "release-digests"]
+  script:
+    - bash scripts/ci/gitlab-release.sh verify
+
+release-staging:
+  extends: .deploy_rules
+  stage: release-staging
+  timeout: 40m
+  needs: ["release-plan", "release-digests", "release-verify"]
+  environment:
+    name: staging
+  script:
+    - bash scripts/ci/gitlab-release.sh staging
+
+release-promote-image:
+  extends: .deploy_rules
+  stage: release-promote
+  timeout: 30m
+  needs: ["release-plan", "release-digests", "release-verify", "release-staging"]
+  script:
+    - bash scripts/ci/gitlab-release.sh promote
+  artifacts:
+    when: always
+    paths:
+      - release-attempted
+
+release-canary:
+  extends: .deploy_rules
+  stage: release-canary
+  timeout: 45m
+  needs: ["release-plan", "release-digests", "release-staging", "release-promote-image"]
+  environment:
+    name: production
+  script:
+    - bash scripts/ci/gitlab-release.sh canary
+  artifacts:
+    when: always
+    paths:
+      - release-attempted
+
+release-rollout:
+  extends: .deploy_rules
+  stage: release-rollout
+  timeout: 40m
+  needs: ["release-plan", "release-digests", "release-canary"]
+  environment:
+    name: production
+  script:
+    - bash scripts/ci/gitlab-release.sh rollout
+  artifacts:
+    when: always
+    paths:
+      - release-attempted
+
+release-rollback:
+  extends: .deploy_rules
+  stage: release-rollback
+  timeout: 30m
+  needs:
+    - job: release-plan
+    - job: release-digests
+    - job: release-promote-image
+      optional: true
+    - job: release-canary
+      optional: true
+    - job: release-rollout
+      optional: true
+  environment:
+    name: production
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/ && $RELEASE_ENABLED == "true"
+      when: on_failure
+    - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $PIPELINE == "release" && $DRY_RUN == "false" && $RELEASE_ENABLED == "true"
+      when: on_failure
+  script:
+    - bash scripts/ci/gitlab-release.sh rollback

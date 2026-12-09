@@ -50,6 +50,10 @@ make local-install  # 单独重跑安装向导（ready 时为空操作）
 make local-tunnel   # = local-certs + --profile tunnel 启动 robot-tunnel
 ```
 
+机端裸机获客入口（Stage-0，只拉引导器）：见 [robot-stage0-install.md](./robot-stage0-install.md)。
+联调时把 `ROBOT_INSTALL_PUBLIC_BASE_URL` / `ROBOT_INSTALL_BOOTSTRAP_BASE_URL` 配成机端可达地址。
+
+
 等价 Compose：
 
 ```bash

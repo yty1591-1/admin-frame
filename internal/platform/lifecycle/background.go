@@ -1,4 +1,3 @@
-// Package lifecycle 提供进程级后台任务的收集与启动。
 package lifecycle
 
 import (

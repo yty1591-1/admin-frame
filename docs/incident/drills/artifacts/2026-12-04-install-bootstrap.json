@@ -1,0 +1,19 @@
+{
+  "generated_by": "scripts/ops/robot-install-bootstrap-drill.sh",
+  "mode": "offline",
+  "generated_at": "2026-12-04T10:17:26Z",
+  "verdict": "PASS",
+  "elapsed_ms": 1512,
+  "checks": [
+    {
+      "check": "install_bootstrap_drill_test",
+      "status": "pass",
+      "detail": "go test PASS; packages=internal/robotgateway/app; tests=TestInstallBootstrapDrillPath(+gates)"
+    }
+  ],
+  "coverage": {
+    "platform_path": "issue→bootstrap→manifest(mirror)→progress→version_gate→redeem→install-status→tunnel_auth",
+    "bare_metal_download": "not_covered",
+    "tunnel_hello_live": "not_covered"
+  }
+}

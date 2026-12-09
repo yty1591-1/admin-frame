@@ -24,5 +24,7 @@ export interface FormField {
   placeholder?: string;
   required?: boolean;
   rows?: number;
+  /** Select：允许搜索过滤选项（租户名称/ID）。 */
+  showSearch?: boolean;
   span?: 1 | 2;
 }

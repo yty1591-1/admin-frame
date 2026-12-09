@@ -10,16 +10,11 @@
 package robotgatewayruntime
 
 import (
-	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/admin-frame/admin-frame/internal/platform"
@@ -27,7 +22,6 @@ import (
 	"github.com/admin-frame/admin-frame/internal/robotgateway/domain"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/memory"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/persistence"
-	"github.com/admin-frame/admin-frame/internal/robotgateway/infrastructure/signing"
 	"github.com/admin-frame/admin-frame/internal/robotgateway/transport/tunnel"
 )
 
@@ -47,6 +41,8 @@ type Options struct {
 	TunnelSessionRepository domain.TunnelSessionRepository
 	// InstallLinkRepository 覆盖安装链接仓储（默认按环境装配）。
 	InstallLinkRepository domain.InstallLinkRepository
+	// InstallProgressRepository 覆盖安装进度仓储（默认按环境装配）。
+	InstallProgressRepository domain.InstallProgressRepository
 	// IssuedTokenRepository 覆盖签发台账仓储（默认按环境装配）。
 	IssuedTokenRepository domain.IssuedTokenRepository
 	// JTIStore 覆盖 jti 防重放存储（默认按环境装配）。
@@ -57,6 +53,10 @@ type Options struct {
 	ModelCatalog domain.ModelCatalog
 	// InstallPublicBaseURL 是机端可访问的安装基址（如 https://tunnel:8091）。
 	InstallPublicBaseURL string
+	// InstallMirrorBase 非空时改写 manifest.artifact_url（混合发版镜像）。
+	InstallMirrorBase string
+	// InstallArtifact 覆盖发版元数据（默认从环境变量装配）。
+	InstallArtifact *app.InstallArtifactConfig
 	// Tunnel 非零时装配 mTLS 隧道服务（通常只由隧道专属进程启用）。
 	Tunnel TunnelOptions
 }
@@ -169,6 +169,7 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	ledger := opts.DeviceLedgerRepository
 	sessionRepo := opts.TunnelSessionRepository
 	installLinks := opts.InstallLinkRepository
+	installProgress := opts.InstallProgressRepository
 	issuedTokens := opts.IssuedTokenRepository
 	jtiStore := opts.JTIStore
 	snAllocator := opts.SNAllocator
@@ -212,6 +213,13 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 			}
 			installLinks = repository
 		}
+		if installProgress == nil {
+			repository, err := persistence.NewInstallProgressRepository(sqlDB)
+			if err != nil {
+				return nil, err
+			}
+			installProgress = repository
+		}
 		if issuedTokens == nil {
 			repository, err := persistence.NewIssuedTokenRepository(sqlDB)
 			if err != nil {
@@ -249,6 +257,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 		if installLinks == nil {
 			installLinks = memory.NewInstallLinkRepository()
 		}
+		if installProgress == nil {
+			installProgress = memory.NewInstallProgressRepository()
+		}
 		if issuedTokens == nil {
 			issuedTokens = memory.NewIssuedTokenRepository()
 		}
@@ -263,6 +274,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	}
 	if installLinks == nil {
 		installLinks = memory.NewInstallLinkRepository()
+	}
+	if installProgress == nil {
+		installProgress = memory.NewInstallProgressRepository()
 	}
 	if issuedTokens == nil {
 		issuedTokens = memory.NewIssuedTokenRepository()
@@ -307,11 +321,9 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	baseURL := strings.TrimSpace(opts.InstallPublicBaseURL)
-	if baseURL == "" {
-		baseURL = strings.TrimSpace(os.Getenv("ROBOT_INSTALL_PUBLIC_BASE_URL"))
-	}
-	install, err := app.NewInstallService(devices, installLinks, deps.IDs, baseURL)
+	installOpts := installOptionsFrom(*opts)
+	installOpts.Progress = installProgress
+	install, err := app.NewInstallService(devices, installLinks, deps.IDs, installOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -329,151 +341,4 @@ func newBase(deps *platform.Deps, opts *Options) (*Runtime, error) {
 		rt.Sessions = sessions
 	}
 	return rt, nil
-}
-
-// newTunnelServer 装配 mTLS 隧道监听。
-//
-// 三项依赖缺一不可：验证客户端证书的 CA、把证书身份映射到设备的认证器、
-// 以及在 auth.keys.ack 后才激活公钥的 provisioner。
-func newTunnelServer(
-	devices domain.DeviceRepository,
-	keys app.ProvisionableKeySetProvider,
-	ledger domain.DeviceLedgerRepository,
-	sessionRepo domain.TunnelSessionRepository,
-	opts TunnelOptions,
-) (*tunnel.Server, *app.TunnelSessionRegistry, error) {
-	if !certPoolNonEmpty(opts.ClientCA) {
-		return nil, nil, errors.New("robotgateway tunnel requires a non-empty client CA pool")
-	}
-	if len(opts.ServerCertificate.Certificate) == 0 {
-		return nil, nil, errors.New("robotgateway tunnel requires a server certificate")
-	}
-	authenticator, err := app.NewTunnelAuthenticator(devices)
-	if err != nil {
-		return nil, nil, err
-	}
-	sessions := app.NewTunnelSessionRegistry()
-	provisioner, err := app.NewKeySetProvisioner(devices, keys, sessions)
-	if err != nil {
-		return nil, nil, err
-	}
-	deviceLedger, err := app.NewDeviceFirmwareLedgerWithRepository(ledger)
-	if err != nil {
-		return nil, nil, err
-	}
-	affinity, err := buildSessionAffinity(sessionRepo)
-	if err != nil {
-		return nil, nil, err
-	}
-	server, err := tunnel.NewServer(tunnel.Options{
-		TLSConfig: &tls.Config{
-			Certificates: []tls.Certificate{opts.ServerCertificate},
-			ClientAuth:   tls.RequireAndVerifyClientCert,
-			ClientCAs:    opts.ClientCA,
-			MinVersion:   tls.VersionTLS13,
-		},
-		Authenticator: authenticator,
-		Provisioner:   provisioner,
-		Sessions:      sessions,
-		Ledger:        deviceLedger,
-		Affinity:      affinity,
-		Logger:        opts.Logger,
-		ReadTimeout:   opts.ReadTimeout,
-		WriteTimeout:  opts.WriteTimeout,
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return server, sessions, nil
-}
-
-// resolveSigner 优先使用注入的 Signer（KMS/HSM），否则从 PEM 解析 ES256 私钥。
-func resolveSigner(opts Options) (app.TokenSigner, error) {
-	if opts.Signer != nil {
-		return opts.Signer, nil
-	}
-	if strings.TrimSpace(opts.PrivateKeyPEM) == "" {
-		return nil, errors.New("robotgateway runtime requires an explicit KMS/HSM-backed signer or resolved private key")
-	}
-	block, _ := pem.Decode([]byte(opts.PrivateKeyPEM))
-	if block == nil {
-		return nil, errors.New("robotgateway runtime: signing key is not PEM encoded")
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		parsed, err = x509.ParseECPrivateKey(block.Bytes)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("robotgateway runtime: parse signing key: %w", err)
-	}
-	key, ok := parsed.(*ecdsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("robotgateway runtime: configured signing key must be ES256 P-256")
-	}
-	kid := strings.TrimSpace(opts.KID)
-	if kid == "" {
-		kid = "v1"
-	}
-	return signing.NewES256Signer(key, kid)
-}
-
-// devEnv 判断是否允许退回内存仓储。
-//
-// 与既有装配口径一致：显式 memory 驱动，或本地 / 测试 / 开发环境；
-// 其余环境必须拿到持久化数据库，否则密钥版本会随进程重启丢失。
-func devEnv(env, driver string) bool {
-	switch env {
-	case "local", "test", "dev":
-		return true
-	}
-	return driver == "memory"
-}
-
-// certPoolNonEmpty 探测自定义 CA 池是否非空。
-//
-//nolint:staticcheck // SA1019: 自定义 CertPool 尚无 Subjects 替代 API，仅作非空校验
-func certPoolNonEmpty(pool *x509.CertPool) bool {
-	return pool != nil && len(pool.Subjects()) > 0
-}
-
-// AffinityEnv 是会话亲和的开关变量（on/off，缺省 off）。
-//
-// 只控制「读路径是否按注册表直连 pod」：注册表写入始终进行，否则扩容
-// 那一刻表是空的，要等一轮重连才生效（ADR-0023 迁移第 1 条）。
-const AffinityEnv = "ROBOT_TUNNEL_AFFINITY"
-
-// affinityRequested 表示部署显式要求路由亲和。
-func affinityRequested() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv(AffinityEnv)), "on")
-}
-
-// buildSessionAffinity 构造会话位置登记服务。
-//
-// pod 名优先取 downward API 注入的 POD_NAME，缺失时退回 os.Hostname()
-// （k8s 里 hostname 默认就是 pod 名）。两者都拿不到时：
-//   - 显式开启亲和 → 启动失败。否则会写出一批没有 pod 身份、永远路由不到的记录；
-//   - 未开启 → 返回 nil，本副本只服务设备连接，不参与平台主动调用路由。
-func buildSessionAffinity(repo domain.TunnelSessionRepository) (*app.SessionAffinity, error) {
-	if repo == nil {
-		return nil, nil
-	}
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv(AffinityEnv)))
-	if mode != "" && mode != "on" && mode != "off" {
-		return nil, fmt.Errorf("robotgateway: %s must be on or off", AffinityEnv)
-	}
-	podName := strings.TrimSpace(os.Getenv("POD_NAME"))
-	podIP := strings.TrimSpace(os.Getenv("POD_IP"))
-	if affinityRequested() && (podName == "" || net.ParseIP(podIP) == nil) {
-		return nil, fmt.Errorf("robotgateway: %s=on requires POD_NAME and a valid POD_IP from downward API", AffinityEnv)
-	}
-	if podName == "" {
-		podName, _ = os.Hostname()
-	}
-	if podName == "" {
-		if affinityRequested() {
-			return nil, fmt.Errorf("robotgateway: %s=on requires POD_NAME or a hostname", AffinityEnv)
-		}
-		return nil, nil
-	}
-	return app.NewSessionAffinity(repo, podName, os.Getenv("POD_IP"))
 }

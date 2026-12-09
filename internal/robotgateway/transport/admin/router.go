@@ -40,6 +40,7 @@ func Register(mux *http.ServeMux, h *Handler, authMW func(http.Handler) http.Han
 	// 启停走 POST 动作而非 PATCH：它是有审计语义的状态迁移，不是字段编辑。
 	mux.Handle("POST /admin/v1/robots/devices/{robot_id}/status", authMW(deviceWrite(http.HandlerFunc(h.SetStatus))))
 	mux.Handle("POST /admin/v1/robots/devices/{robot_id}/install-links", authMW(deviceWrite(http.HandlerFunc(h.CreateInstallLink))))
+	mux.Handle("GET /admin/v1/robots/devices/{robot_id}/install-status", authMW(deviceRead(http.HandlerFunc(h.GetInstallStatus))))
 
 	// 公钥挂在设备实体之下（/devices/{robot_id}/keys），而不是 /robots/{robot_id}/keys：
 	// 后者会与 /robots/devices/{robot_id} 在 /robots/devices/keys 上产生模式歧义，

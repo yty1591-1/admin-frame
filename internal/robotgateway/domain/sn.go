@@ -189,6 +189,24 @@ func validateSNBody(body string, allowDev bool) error {
 	return nil
 }
 
+// ModelCodeFromRobotID 从 robot_id / SN 提取型号段（归一化后第 3～5 位）。
+// 不校验校验位；长度不是 16 或型号段非法时返回 false。
+func ModelCodeFromRobotID(robotID string) (string, bool) {
+	sn := NormalizeSN(robotID)
+	if len(sn) != SNLength {
+		return "", false
+	}
+	code := sn[2:5]
+	if code == DevModelCode {
+		return code, true
+	}
+	parsed, err := ParseModelCode(code)
+	if err != nil {
+		return "", false
+	}
+	return parsed, true
+}
+
 // BuildSN 按品牌/型号/年周/流水组装完整 SN。
 func BuildSN(modelCode, yearWeek string, serial int) (string, error) {
 	model, err := ParseModelCode(modelCode)

@@ -34,11 +34,12 @@ type DeviceRegistration struct {
 
 // DeviceListQuery 是设备列表查询条件。
 type DeviceListQuery struct {
-	TenantID string
-	Status   string
-	Keyword  string
-	Limit    int
-	Offset   int
+	TenantID  string
+	Status    string
+	Keyword   string
+	ModelCode string
+	Limit     int
+	Offset    int
 }
 
 // DeviceService 是设备注册表的管理用例。
@@ -190,12 +191,21 @@ func (s *DeviceService) List(ctx context.Context, query DeviceListQuery) ([]doma
 	if status != "" && status != domain.DeviceActive && status != domain.DeviceDisabled {
 		return nil, 0, ErrInvalidDeviceRequest
 	}
+	modelCode := strings.TrimSpace(query.ModelCode)
+	if modelCode != "" {
+		parsed, err := domain.ParseModelCode(modelCode)
+		if err != nil {
+			return nil, 0, ErrInvalidDeviceRequest
+		}
+		modelCode = parsed
+	}
 	return s.devices.List(ctx, domain.DeviceFilter{
-		TenantID: strings.TrimSpace(query.TenantID),
-		Status:   status,
-		Keyword:  query.Keyword,
-		Limit:    query.Limit,
-		Offset:   query.Offset,
+		TenantID:  strings.TrimSpace(query.TenantID),
+		Status:    status,
+		Keyword:   query.Keyword,
+		ModelCode: modelCode,
+		Limit:     query.Limit,
+		Offset:    query.Offset,
 	})
 }
 

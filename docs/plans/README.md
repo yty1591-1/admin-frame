@@ -27,4 +27,5 @@
 - [机器人网关契约对齐开发规划](./robotgateway/contract-alignment-plan.md)承接上游 `ros-gateway` 0.1.0 契约，把 `RW-10`～`RW-17` 落成按序执行的 `GA-01`～`GA-13`；平台侧契约收口见 [后端接入要求](../design/robotgateway/backend-integration-requirements.md) 与 [四层接口目标态](../design/robotgateway/platform-api-surfaces.md)。
 - [GA-12/GA-13 任务清单](./robotgateway/ga12-ga13-task-list.md)把隧道多副本会话亲和（ADR-0023）展开为 `T1`～`T13`，含动手前 5 条裁决、注册表数据契约与验收矩阵。
 - [机器人 Admin 监控与控制台规划](./robotgateway/admin-control-console-plan.md)规划 A 端用户经 admin-api 安全调用 robot-tunnel 的监控、命令式操作与后续受限运动控制，含权限、安全、审计和灰度验收。
+- [安装 Bootstrap 契约规划与技术选型](./robotgateway/install-bootstrap-contract-plan.md)纠正「已有 ros_gateway 直接 redeem」叙事：混合发版与引导阶段机；`IB-01`～`IB-07` 已完成（`IB-07` 离线联调，真机下载挂账）。
 - [管理页面（A 端）前端规划](./frontend/robotgateway-admin-pages-plan.md)是上述后端能力的界面侧落地：设备列表/详情、验签公钥治理与版本台账三页，前置修 3 条契约偏差。

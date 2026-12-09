@@ -75,3 +75,24 @@ func (r *InstallLinkRepository) MarkRedeemed(ctx context.Context, id int64, rede
 	}
 	return nil
 }
+
+// LatestByRobotID 返回该设备最近一条安装链接。
+func (r *InstallLinkRepository) LatestByRobotID(ctx context.Context, robotID string) (domain.InstallLink, error) {
+	var link domain.InstallLink
+	var redeemed sql.NullTime
+	err := r.db.QueryRowContext(ctx, `SELECT id, robot_id, token_hash, expires_at, redeemed_at, created_at
+		FROM robot_gateway_install_link WHERE robot_id = ?
+		ORDER BY created_at DESC LIMIT 1`, strings.TrimSpace(robotID)).
+		Scan(&link.ID, &link.RobotID, &link.TokenHash, &link.ExpiresAt, &redeemed, &link.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.InstallLink{}, domain.ErrInstallLinkNotFound
+	}
+	if err != nil {
+		return domain.InstallLink{}, err
+	}
+	if redeemed.Valid {
+		t := redeemed.Time.UTC()
+		link.RedeemedAt = &t
+	}
+	return link, nil
+}

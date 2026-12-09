@@ -75,15 +75,15 @@ async function handleSubmit() {
 <template>
   <Page>
     <div class="bg-card mb-4 rounded-lg p-4">
-      <Form layout="vertical">
+      <Form :model="form" layout="vertical">
         <div class="grid grid-cols-2 gap-x-4">
-          <FormItem label="主体 ID（staff）" required>
+          <FormItem label="主体 ID（staff）" name="subject_id" required>
             <Input
               v-model:value="form.subject_id"
               placeholder="账号 ID / 主体标识"
             />
           </FormItem>
-          <FormItem label="权限点" required>
+          <FormItem label="权限点" name="permission" required>
             <Select
               v-model:value="form.permission"
               :options="permissionOptions"
@@ -93,16 +93,16 @@ async function handleSubmit() {
               show-search
             />
           </FormItem>
-          <FormItem label="资源类型（可选）">
+          <FormItem label="资源类型（可选）" name="resource_type">
             <Input
               v-model:value="form.resource_type"
               placeholder="如 role / order"
             />
           </FormItem>
-          <FormItem label="资源 ID（可选）">
+          <FormItem label="资源 ID（可选）" name="resource_id">
             <Input v-model:value="form.resource_id" />
           </FormItem>
-          <FormItem label="商户 ID（可选）">
+          <FormItem label="商户 ID（可选）" name="merchant_id">
             <Input v-model:value="form.merchant_id" />
           </FormItem>
         </div>

@@ -14,7 +14,7 @@ export type RobotKeySetStatus =
   /** 已全量吊销。 */
   | 'revoked';
 
-/** 吊销指令向隧道进程的下发结果，与后端 tunnel_dispatch 一致。 */
+/** 吊销 / 踢线指令向隧道进程的下发结果。 */
 export type RobotTunnelDispatch =
   | 'failed'
   | 'offline'
@@ -31,6 +31,47 @@ export interface RobotDevice {
   updated_at: string;
 }
 
+/** 启停响应；停用时附带 tunnel_disconnect。 */
+export interface RobotDeviceStatusResult extends RobotDevice {
+  tunnel_disconnect?: RobotTunnelDispatch;
+}
+
+/** 型号目录条目（发号用）。 */
+export interface RobotDeviceModel {
+  default_profile: string;
+  model_code: string;
+  name: string;
+  status: 'active' | 'retired';
+}
+
+export interface RobotDeviceModelListData {
+  items: RobotDeviceModel[];
+}
+
+/** 一次性安装链接签发结果；install_url / stage0_command 仅此响应出现明文 token。 */
+export interface RobotInstallLink {
+  expires_at: string;
+  install_url: string;
+  robot_id: string;
+  /** 服务端组装的 Stage-0 一键命令；未配置制品基址时为空。 */
+  stage0_available?: boolean;
+  stage0_command?: string;
+}
+
+/** 设备安装引导聚合状态（不含 token）。 */
+export interface RobotInstallStatus {
+  certificate_bound: boolean;
+  detail?: string;
+  has_link: boolean;
+  has_progress: boolean;
+  link_expires_at?: string;
+  link_redeemed: boolean;
+  reported_at?: string;
+  robot_id: string;
+  stage?: string;
+  status?: 'failed' | 'started' | 'succeeded';
+}
+
 export interface RobotDeviceListData {
   items: RobotDevice[];
   page: number;
@@ -40,15 +81,21 @@ export interface RobotDeviceListData {
 
 export interface RobotDeviceListParams extends PageQuery {
   keyword?: string;
+  model_code?: string;
   status?: RobotDeviceStatus;
   tenant_id?: string;
 }
 
+/**
+ * 发号 / 过渡登记请求。
+ * 目标态：`model_code`（+ 可选 tenant_id）；指纹改走 install redeem。
+ */
 export interface RobotDeviceRegisterPayload {
-  certificate_fingerprint: string;
-  profile: string;
-  robot_id: string;
-  tenant_id: string;
+  certificate_fingerprint?: string;
+  model_code?: string;
+  profile?: string;
+  robot_id?: string;
+  tenant_id?: string;
 }
 
 export interface RobotKeySetVersion {
@@ -154,19 +201,30 @@ export interface RobotControlTelemetry {
   samples: RobotTelemetrySample[];
 }
 
-export type RobotControlAction =
-  | 'motion.stop'
-  | 'navigation.cancel'
-  | 'navigation.pause';
+/** 封闭动作目录项（GET control/actions）。 */
+export interface RobotControlActionCatalogItem {
+  action: string;
+  available: boolean;
+  danger_level: 'high' | 'low' | 'medium';
+  kind: string;
+  motion_restricted: boolean;
+  scope: string;
+  unavailable_reason?: string;
+}
+
+export interface RobotControlActionCatalogData {
+  items: RobotControlActionCatalogItem[];
+  robot_id: string;
+}
 
 export interface RobotControlActionPayload {
-  action: RobotControlAction;
+  action: string;
   reason: string;
 }
 
 export interface RobotControlActionResult {
   accepted: true;
-  action: RobotControlAction;
+  action: string;
   executed_at: string;
   robot_id: string;
 }

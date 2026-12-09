@@ -440,6 +440,8 @@ paths:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-status'
   /admin/v1/robots/devices/{robot_id}/install-links:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-install-links'
+  /admin/v1/robots/devices/{robot_id}/install-status:
+    $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-device-install-status'
   /admin/v1/robots/devices/{robot_id}/keys:
     $ref: './paths/admin/robotgateway.yaml#/admin-v1-robots-keys'
   /admin/v1/robots/devices/{robot_id}/version:

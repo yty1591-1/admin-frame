@@ -327,7 +327,7 @@ onMounted(fetchList);
       width="720"
       @ok="saveForm"
     >
-      <Form layout="vertical">
+      <Form :model="form" layout="vertical">
         <div class="grid grid-cols-2 gap-x-4">
           <FormItem label="编码" name="code" required>
             <Input v-model:value="form.code" :disabled="!!editing" />

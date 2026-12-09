@@ -19,7 +19,8 @@
 #
 # 用法: bash scripts/ci/test-mysql-env.sh
 #   在有 $GITHUB_ENV 的环境（Actions / Act）写入该文件供后续 step 继承；
-#   在本地无 $GITHUB_ENV 时仅打印，供 eval 使用。
+#   在本地 / GitLab：stdout 仅输出 `export KEY=...`，供 `eval "$(...)"`；
+#   人类可读日志一律走 stderr，避免被 eval 当成命令（曾导致 `==: command not found`）。
 set -euo pipefail
 
 MYSQL_HOST="${TEST_MYSQL_HOST:-127.0.0.1}"
@@ -33,13 +34,18 @@ MYSQL_REQUIRED="${MYSQL_REQUIRED:-}"
 # 因此按固定间隔重试；总等待 30s 覆盖 GitHub service 常见启动时间。
 MYSQL_PROBE_ATTEMPTS="${MYSQL_PROBE_ATTEMPTS:-30}"
 
-report() { echo "$1"; }
+report() { echo "$1" >&2; }
 export_line() {
   local k="$1" v="$2"
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     printf '%s=%s\n' "${k}" "${v}" >>"${GITHUB_ENV}"
   fi
-  printf 'export %s=%s\n' "${k}" "${v}"
+  # GitLab CI：写入 dotenv 制品文件，供同 job 后续步骤或 dotenv report 继承。
+  if [[ -n "${GITLAB_CI:-}" ]]; then
+    printf '%s=%s\n' "${k}" "${v}" >>"${CI_PROJECT_DIR:-.}/mysql.env"
+  fi
+  # 仅这一路走 stdout；%q 给含 @tcp(...) 的 DSN 加引号，避免 eval 语法错误。
+  printf 'export %s=%q\n' "${k}" "${v}"
 }
 
 # 调用方已显式指定时不做任何推断，避免覆盖生产/预发的真实配置。

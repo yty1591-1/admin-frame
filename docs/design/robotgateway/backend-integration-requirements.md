@@ -296,12 +296,13 @@ scope 与资源的对应关系如下。最终授权仍由设备实际启用的 p
 本仓库只覆盖平台侧实现，网关（设备端）的能力清单、ROS 2 话题/服务目录与网关总体架构由网关仓库维护，不在本仓库内。平台侧对接所需的落地文档如下：
 
 - [平台四层接口目标态](./platform-api-surfaces.md) — admin / biz / tunnel / internal 边界与封闭动作目录
+- [安装 Bootstrap 契约规划](../../plans/robotgateway/install-bootstrap-contract-plan.md) — 引导器全流程、混合发版选型与目标态 API（bootstrap/manifest/progress/redeem）
 - [机器人网关接入实施规划](../../archive/robotgateway/robot-gateway-implementation-plan.md) — 差距清单（GAP-01～09）与任务包（RG-01～09）、验收命令与状态跟踪
 - [IAM 权限点目录](../../iam/PERMISSIONS.md) — `robot:*` 权限码（含 B 端 scope 授权码与 A 端治理码；与 19 scopes 对齐）
 - [B 端签发接口契约](../../../api/openapi/paths/biz/robotgateway.yaml) — token 签发 / jti 吊销 / capabilities
 - [A 端设备与控制面契约](../../../api/openapi/paths/admin/robotgateway.yaml) — 设备生命周期、install-links、控制动作与 A-stream
 - [隧道 internal 契约](../../../api/openapi/internal-robotgateway.yaml) — 含 `session:disconnect`
-- [隧道 install 契约](../../../api/openapi/robot-tunnel-install.yaml) — `POST /install/v1/redeem`
+- [隧道 install 契约](../../../api/openapi/robot-tunnel-install.yaml) — bootstrap / manifest / progress（目标态）+ redeem 末环
 - [审计事件目录](../../audit/EVENTS.md) — `robot.token.issue`、`robot.device.*`、`robot.keys.*`
 
 > 平台侧的 scope 白名单与资源映射以 [`internal/robotgateway/domain/capability.go`](../../../internal/robotgateway/domain/capability.go) 为唯一真相；本文档 §3～§6 与代码不一致时以代码与单测为准并同步修订本文。

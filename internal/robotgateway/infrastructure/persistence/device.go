@@ -172,8 +172,8 @@ func (r *DeviceRepository) SetStatus(ctx context.Context, robotID string, status
 
 // List 按过滤条件分页查询设备列表及总数。
 func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter) ([]domain.Device, int, error) {
-	where := make([]string, 0, 3)
-	args := make([]any, 0, 3)
+	where := make([]string, 0, 4)
+	args := make([]any, 0, 4)
 	if tenantID := strings.TrimSpace(filter.TenantID); tenantID != "" {
 		where = append(where, "tenant_id = ?")
 		args = append(args, tenantID)
@@ -185,6 +185,11 @@ func (r *DeviceRepository) List(ctx context.Context, filter domain.DeviceFilter)
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
 		where = append(where, "robot_id LIKE ?")
 		args = append(args, "%"+escapeLike(keyword)+"%")
+	}
+	if modelCode := strings.TrimSpace(filter.ModelCode); modelCode != "" {
+		// 16 位 SN：品牌(2)+型号(3)+…；库内 robot_id 已按发号规范大写存储。
+		where = append(where, "CHAR_LENGTH(robot_id) = 16 AND UPPER(SUBSTRING(robot_id, 3, 3)) = ?")
+		args = append(args, strings.ToUpper(modelCode))
 	}
 	clause := ""
 	if len(where) > 0 {

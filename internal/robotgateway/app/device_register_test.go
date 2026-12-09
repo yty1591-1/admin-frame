@@ -114,3 +114,29 @@ func TestDeviceServiceRegisterNormalizesExplicitSN(t *testing.T) {
 		t.Fatalf("device=%+v err=%v", device, err)
 	}
 }
+
+func TestDeviceServiceListFiltersByModelCode(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newTestDeviceService(t)
+	service.now = func() time.Time { return time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC) }
+	if _, err := service.Register(ctx, DeviceRegistration{ModelCode: "Q21"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Register(ctx, DeviceRegistration{ModelCode: "Q31"}); err != nil {
+		t.Fatal(err)
+	}
+	items, total, err := service.List(ctx, DeviceListQuery{ModelCode: "q31", Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("filtered=%d total=%d items=%+v", len(items), total, items)
+	}
+	code, ok := domain.ModelCodeFromRobotID(items[0].RobotID)
+	if !ok || code != "Q31" {
+		t.Fatalf("robot_id=%s code=%s", items[0].RobotID, code)
+	}
+	if _, _, err := service.List(ctx, DeviceListQuery{ModelCode: "ZZZ", Limit: 20}); !errors.Is(err, ErrInvalidDeviceRequest) {
+		t.Fatalf("bad model_code err=%v", err)
+	}
+}

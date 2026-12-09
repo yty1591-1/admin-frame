@@ -1,30 +1,192 @@
 openapi: 3.0.3
 info:
   title: Robot Tunnel Install API
-  version: 1.0.0
+  version: 1.1.0
   description: |
-    机器人隧道进程的安装兑换面（与 `/internal/v1` 服务身份面分离）。
+    机器人隧道进程的安装面（与 `/internal/v1` 服务身份面分离）。
 
     边界与鉴权：
     - 挂在 tunnel install HTTP 口；鉴权靠一次性安装 token（admin 签发的 install-link），
       **不**使用 `X-Service-Identity`。
-    - 设备口 `:9443` 只承载 mTLS 行帧；本面只做证书/指纹绑定兑换。
+    - 设备口 `:9443` 只承载 mTLS 行帧；本面承载 Bootstrap 引导与证书/指纹绑定。
     - 禁止通过本面下发 JWT 签发私钥或业务控制能力。
-    - 详见 `docs/design/robotgateway/platform-api-surfaces.md` §2.1.3。
+    - 详见 `docs/design/robotgateway/platform-api-surfaces.md` §2.1.3 与
+      `docs/plans/robotgateway/install-bootstrap-contract-plan.md`。
 
-    错误码约定与 internal 信封一致：`40100` 安装凭证无效、`40300` 已兑换或机器人停用、
-    `40400` 链接不存在、`40900` 指纹冲突、`50000` 内部错误。
+    流程：
+    1. Admin 签发 URL → `/install/v1/bootstrap?token=…`（不是直接 redeem）
+    2. 引导器拉取 bootstrap / manifest，完成本地前置检查、ros_gateway 安装或强制更新、
+       写配置与证书、连通性检查
+    3. `POST /install/v1/redeem` 作为末环绑证；成功后 token 作废，方可 `tunnel_hello`
+
+    `bootstrap` / `manifest` / `progress` / `redeem` 已接线（`IB-03`～`IB-05`）。
+    发版元数据默认外仓 URL，可用 `ROBOT_INSTALL_ARTIFACT_MIRROR_BASE` 镜像改写。
+    联调：`scripts/ops/robot-install-bootstrap-drill.sh`（离线主路径）；真机下载见 IB-07 演练记录。
+
+    成功响应体为对应 schema 的**扁平 JSON**（不包 `{code,message,data}` 信封）；
+    错误响应使用 `ErrorEnvelope`，业务码与 internal 面一致：`40100` 安装凭证无效、
+    `40300` 已兑换/停用/版本过低、`40400` 链接或制品不存在、`40900` 指纹冲突、`50000` 内部错误。
 servers:
   - url: http://localhost:8092
     description: 隧道进程 install HTTP（示例；部署以配置为准）
 paths:
+  /install/v1/bootstrap:
+    get:
+      tags: [install]
+      summary: 获取 Bootstrap 引导清单
+      description: |
+        机端打开一次性安装链接后首先调用本接口。
+        校验安装 token 未过期且未兑换，返回 robot_id、期望阶段、manifest 摘要与 TTL 剩余。
+        不消耗（不废）token。详见 install-bootstrap-contract-plan DD-1。
+      operationId: getInstallBootstrap
+      security:
+        - installToken: []
+      parameters:
+        - $ref: '#/components/parameters/TokenQuery'
+      responses:
+        "200":
+          description: 引导清单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallBootstrapResponse'
+        "401":
+          description: 安装凭证缺失或无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: 已兑换、过期或设备停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: 安装链接不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "500":
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /install/v1/manifest:
+    get:
+      tags: [install]
+      summary: 获取发版元数据（可镜像改写 artifact_url）
+      description: |
+        返回适用于当前 arch/os 的 ros_gateway 发版元数据。
+        `artifact_url` 默认外仓/CDN；若配置了 `ROBOT_INSTALL_ARTIFACT_MIRROR_BASE`（混合发版 1C），
+        服务端改写为镜像地址。引导器必须校验 `sha256` 与 `sig`（Ed25519）。
+        低于 `min_version` 或 `force_update=true` 时必须更新后才允许 redeem。
+      operationId: getInstallManifest
+      security:
+        - installToken: []
+      parameters:
+        - $ref: '#/components/parameters/TokenQuery'
+        - in: query
+          name: arch
+          schema:
+            type: string
+            example: arm64
+          description: 机器架构（引导器上报）
+        - in: query
+          name: os
+          schema:
+            type: string
+            example: linux
+          description: 操作系统标识
+      responses:
+        "200":
+          description: 发版清单
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InstallManifest'
+        "401":
+          description: 安装凭证缺失或无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: 已兑换、过期或设备停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: 无匹配 arch/os 的制品
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "500":
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
+  /install/v1/progress:
+    post:
+      tags: [install]
+      summary: 上报引导阶段进度
+      description: |
+        引导器在各阶段成功或失败时上报；不延长 token TTL；引导中失败默认不废票。
+        只持久化 robot_id / link_id / stage，不落 token 原文。阶段枚举见 InstallProgressStage。
+      operationId: postInstallProgress
+      security:
+        - installToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstallProgressRequest'
+      responses:
+        "204":
+          description: 已接受
+        "401":
+          description: 安装凭证缺失或无效
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "403":
+          description: 已兑换、过期或设备停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "404":
+          description: 安装链接不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        "500":
+          description: 内部错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+
   /install/v1/redeem:
     post:
       tags: [install]
-      summary: 兑换一次性安装链接并绑定设备指纹
+      summary: 兑换一次性安装链接并绑定设备指纹（引导末环）
       description: |
-        机端持 admin 签发的一次性 URL/token 调用本接口，提交证书指纹（或 CSR 证明材料）。
-        成功后该链接作废；设备方可进入正式 `tunnel_hello` 登录流程。
+        机端在 Bootstrap 引导完成（写配置、证书与连通性检查通过）后调用本接口，
+        提交证书指纹（或 CSR 证明材料）。成功后该链接作废；设备方可进入正式
+        `tunnel_hello` 登录流程。
+
+        本接口是安装流程的**末环**，不是首跳入口；首跳见 `/install/v1/bootstrap`。
       operationId: redeemInstallLink
       security:
         - installToken: []
@@ -77,8 +239,116 @@ components:
       type: http
       scheme: bearer
       bearerFormat: install-link-token
-      description: admin 签发的一次性安装 token（亦可由部署约定放在 URL 查询参数，语义等价）
+      description: |
+        admin 签发的一次性安装 token（亦可由部署约定放在 URL 查询参数 `token`，语义等价）
+  parameters:
+    TokenQuery:
+      in: query
+      name: token
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: |
+        与 Authorization Bearer 二选一；Bootstrap 入口常用 query 携带以便现场打开链接
   schemas:
+    InstallBootstrapResponse:
+      type: object
+      description: Bootstrap 引导清单
+      required: [robot_id, expected_stages, expires_at]
+      properties:
+        robot_id:
+          type: string
+          description: 目标设备 SN
+        expected_stages:
+          type: array
+          items:
+            $ref: '#/components/schemas/InstallProgressStage'
+          description: 引导器应按序完成的阶段（通常含 preflight…redeem）
+        manifest_hint:
+          type: object
+          description: 可选；精简提示（完整清单走 /manifest）
+          properties:
+            min_version:
+              type: string
+            force_update:
+              type: boolean
+        expires_at:
+          type: string
+          format: date-time
+          description: 安装链接过期时间
+        ttl_seconds_remaining:
+          type: integer
+          minimum: 0
+          description: 剩余 TTL 秒数（提示用）
+
+    InstallManifest:
+      type: object
+      description: 发版元数据（混合发版：默认外仓 URL，可镜像改写）
+      required:
+        [version, artifact_url, sha256, sig, min_version, force_update, arch, os]
+      properties:
+        version:
+          type: string
+          description: 制品语义化版本
+        artifact_url:
+          type: string
+          format: uri
+          description: 下载地址；可能已被镜像基址改写为 filestore 预签名 URL
+        sha256:
+          type: string
+          minLength: 64
+          maxLength: 64
+          description: 制品内容 SHA-256 小写十六进制
+        sig:
+          type: string
+          description: Ed25519 签名（对约定载荷，通常含 version+sha256+artifact 逻辑名）
+        min_version:
+          type: string
+          description: 允许 redeem 的最低 ros_gateway 版本
+        force_update:
+          type: boolean
+          description: 为 true 时即使当前版本不低于 min_version 也必须更新
+        arch:
+          type: string
+        os:
+          type: string
+        mirrored:
+          type: boolean
+          description: artifact_url 是否已经过平台镜像改写
+
+    InstallProgressStage:
+      type: string
+      description: 引导阶段枚举
+      enum:
+        - preflight
+        - probe
+        - fetch
+        - write
+        - reach
+        - redeem
+        - failed
+
+    InstallProgressRequest:
+      type: object
+      description: 引导阶段上报（不含 token；token 仅鉴权头/query）
+      required: [robot_id, stage, status]
+      properties:
+        robot_id:
+          type: string
+        stage:
+          $ref: '#/components/schemas/InstallProgressStage'
+        status:
+          type: string
+          enum: [started, succeeded, failed]
+        detail:
+          type: string
+          maxLength: 512
+          description: 可选；失败原因或版本号等短文本，禁止含密钥/token
+        reported_at:
+          type: string
+          format: date-time
+
     InstallRedeemRequest:
       type: object
       required: [robot_id, cert_fingerprint]
@@ -94,6 +364,12 @@ components:
         csr_pem:
           type: string
           description: 可选；若走 CSR 签发路径时提交 PEM
+        gateway_version:
+          type: string
+          description: |
+            引导完成后的 ros_gateway 版本。当平台配置了 min_version / force_update 时必填；
+            未达基线或未升到强制目录版本时返回 403。
+
     InstallRedeemResponse:
       type: object
       required: [robot_id, bound, redeemed_at]
@@ -110,6 +386,7 @@ components:
           type: string
           format: date-time
           description: 可选；提示证书或会话材料有效期
+
     ErrorEnvelope:
       type: object
       required: [code, message]

@@ -24,7 +24,11 @@ func (m robotTunnelMonitor) Session(ctx context.Context, robotID string) (robotg
 	}
 	session, err := m.client.Session(ctx, robotID)
 	if err != nil {
-		if errors.Is(err, robottunnelclient.ErrSessionUnavailable) {
+		// 40900：动作/路由面会话不可用；40400：本副本 GET /session 无会话。
+		// 二者对 Admin 控制台都是「离线快照」，不得抬成 503 依赖故障。
+		var apiErr *robottunnelclient.APIError
+		if errors.Is(err, robottunnelclient.ErrSessionUnavailable) ||
+			(errors.As(err, &apiErr) && (apiErr.Code == 40900 || apiErr.Code == 40400)) {
 			return robotgatewayadmin.TunnelSessionSnapshot{}, robotgatewayapp.ErrSessionUnavailable
 		}
 		return robotgatewayadmin.TunnelSessionSnapshot{}, err

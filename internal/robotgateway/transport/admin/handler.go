@@ -36,9 +36,10 @@ type DeviceService interface {
 	ListModels(ctx context.Context) ([]domain.DeviceModel, error)
 }
 
-// InstallLinkService 签发一次性安装链接。
+// InstallLinkService 签发一次性安装链接并查询安装态。
 type InstallLinkService interface {
 	IssueLink(ctx context.Context, robotID string, ttlSeconds int) (app.IssuedInstallLink, error)
+	InstallStatus(ctx context.Context, robotID string) (app.InstallStatusView, error)
 }
 
 // KeySetService 是 handler 依赖的公钥治理用例。
