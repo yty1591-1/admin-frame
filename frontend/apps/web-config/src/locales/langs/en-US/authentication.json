@@ -1,0 +1,5 @@
+{
+  "pageTitle": "Config Center Console",
+  "pageDesc": "Manage config items, secrets, releases and audit (local mock)",
+  "loginSubtitle": "Any non-empty username/password works (mock)"
+}

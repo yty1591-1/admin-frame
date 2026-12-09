@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "login": "Login"
+  },
+  "configcenter": {
+    "title": "Config Center",
+    "overview": "Overview",
+    "items": "Items",
+    "releases": "Releases",
+    "versions": "Versions",
+    "audit": "Audit"
+  },
+  "profile": {
+    "title": "Profile"
+  }
+}
