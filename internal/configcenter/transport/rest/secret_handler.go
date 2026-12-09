@@ -28,8 +28,6 @@ type secretResponse struct {
 	Fingerprint        string  `json:"fingerprint"`
 	RotateIntervalDays int     `json:"rotate_interval_days"`
 	DualVersion        bool    `json:"dual_version"`
-	PendingAction      string  `json:"pending_action,omitempty"`
-	SubmittedBy        string  `json:"submitted_by,omitempty"`
 	ExpiresAt          *string `json:"expires_at"`
 	CreatedBy          string  `json:"created_by"`
 	UpdatedBy          string  `json:"updated_by"`
@@ -50,7 +48,6 @@ func toSecretView(s domain.Secret) secretResponse {
 		Description: s.Description, Owner: s.Owner, Status: string(s.Status),
 		ActiveVersion: s.ActiveVersion, Version: s.Version, Fingerprint: s.Fingerprint,
 		RotateIntervalDays: s.RotateIntervalDays, DualVersion: s.DualVersion,
-		PendingAction: s.PendingAction, SubmittedBy: s.SubmittedBy,
 		ExpiresAt: formatTimePtr(s.ExpiresAt),
 		CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
 		CreatedAt: formatTime(s.CreatedAt), UpdatedAt: formatTime(s.UpdatedAt),
@@ -146,53 +143,6 @@ func (h *Handler) GetSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, err := h.secrets.Get(r.Context(), id)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	apiresp.OK(w, toSecretView(secret), traceID)
-}
-
-// SubmitSecret 处理 POST .../submit。
-func (h *Handler) SubmitSecret(w http.ResponseWriter, r *http.Request) {
-	h.mutateSecret(w, r, func(ctx context.Context, id int64, a app.Actor) (domain.Secret, error) {
-		return h.secrets.SubmitSecret(ctx, id, a)
-	})
-}
-
-// ApproveSecret 处理 POST .../approve。
-func (h *Handler) ApproveSecret(w http.ResponseWriter, r *http.Request) {
-	traceID := apiresp.TraceIDFromContext(r.Context())
-	if h.secrets == nil {
-		apiresp.FromError(w, apperr.Internal("secret service unavailable", nil), traceID)
-		return
-	}
-	a, err := actor(r)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	id, err := parseID(r.PathValue("id"))
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	var body struct {
-		Decision string `json:"decision"`
-		Comment  string `json:"comment"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
-		return
-	}
-	var secret domain.Secret
-	err = h.withinTx(r.Context(), func(ctx context.Context) error {
-		var cerr error
-		secret, cerr = h.secrets.ApproveSecret(ctx, app.ApproveSecretInput{
-			ID: id, Decision: domain.ReviewDecision(body.Decision), Comment: body.Comment, Actor: a,
-		})
-		return cerr
-	})
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
@@ -617,34 +567,4 @@ func identityFromCertificate(cert *x509.Certificate) string {
 		}
 	}
 	return strings.TrimSpace(cert.Subject.CommonName)
-}
-
-func (h *Handler) mutateSecret(w http.ResponseWriter, r *http.Request,
-	fn func(ctx context.Context, id int64, a app.Actor) (domain.Secret, error)) {
-	traceID := apiresp.TraceIDFromContext(r.Context())
-	if h.secrets == nil {
-		apiresp.FromError(w, apperr.Internal("secret service unavailable", nil), traceID)
-		return
-	}
-	a, err := actor(r)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	id, err := parseID(r.PathValue("id"))
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	var secret domain.Secret
-	err = h.withinTx(r.Context(), func(ctx context.Context) error {
-		var cerr error
-		secret, cerr = fn(ctx, id, a)
-		return cerr
-	})
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	apiresp.OK(w, toSecretView(secret), traceID)
 }

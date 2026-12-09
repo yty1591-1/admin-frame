@@ -71,17 +71,12 @@ func Register(mux *http.ServeMux, h *rest.Handler, authMW func(http.Handler) htt
 
 	secretRead := perm(string(iam.PermConfigSecretRead))
 	secretWrite := perm(string(iam.PermConfigSecretWrite))
-	secretApprove := perm(string(iam.PermConfigSecretApprove))
 	mux.Handle("GET /config/v1/secrets",
 		observed(observer, RouteSecretsList, authMW(secretRead(http.HandlerFunc(h.ListSecrets)))))
 	mux.Handle("POST /config/v1/secrets",
 		observed(observer, RouteSecretsCreate, authMW(secretWrite(http.HandlerFunc(h.CreateSecret)))))
 	mux.Handle("GET /config/v1/secrets/{id}",
 		observed(observer, RouteSecretsGet, authMW(secretRead(http.HandlerFunc(h.GetSecret)))))
-	mux.Handle("POST /config/v1/secrets/{id}/submit",
-		observed(observer, RouteSecretsSubmit, authMW(secretWrite(http.HandlerFunc(h.SubmitSecret)))))
-	mux.Handle("POST /config/v1/secrets/{id}/approve",
-		observed(observer, RouteSecretsApprove, authMW(secretApprove(http.HandlerFunc(h.ApproveSecret)))))
 	mux.Handle("POST /config/v1/secrets/{id}/rotate",
 		observed(observer, RouteSecretsRotate, authMW(secretWrite(http.HandlerFunc(h.RotateSecret)))))
 	mux.Handle("POST /config/v1/secrets/{id}/revoke",
@@ -120,8 +115,6 @@ const (
 	RouteSecretsList         = "secrets.list"
 	RouteSecretsCreate       = "secrets.create"
 	RouteSecretsGet          = "secrets.get"
-	RouteSecretsSubmit       = "secrets.submit"
-	RouteSecretsApprove      = "secrets.approve"
 	RouteSecretsRotate       = "secrets.rotate"
 	RouteSecretsRevoke       = "secrets.revoke"
 	RouteSecretsVersions     = "secrets.versions"

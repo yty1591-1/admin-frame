@@ -52,7 +52,7 @@ INSERT INTO config_secret (
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		secret.ID, secret.Env, secret.Namespace, secret.Name, secret.Description, secret.Owner,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), secret.SubmittedBy, secret.PendingAction, secret.PendingPayload,
+		boolToTiny(secret.DualVersion), "", "", "",
 		nullTime(secret.ExpiresAt),
 		secret.CreatedBy, secret.UpdatedBy, secret.CreatedAt, secret.UpdatedAt)
 	if err != nil {
@@ -86,8 +86,7 @@ func (r *secretMySQL) GetByName(ctx context.Context, env, namespace, name string
 
 //nolint:gosec // G101: SQL 列清单常量，非凭据。
 const secretSelectCols = `id, env, namespace, name, description, owner, status, active_version, version,
- rotate_interval_days, dual_version, submitted_by, pending_action, pending_payload,
- expires_at, created_by, updated_by, created_at, updated_at`
+ rotate_interval_days, dual_version, expires_at, created_by, updated_by, created_at, updated_at`
 
 func (r *secretMySQL) scanOne(ctx context.Context, query string, args ...any) (domain.Secret, error) {
 	row := r.conn(ctx).QueryRowContext(ctx, query, args...)
@@ -144,7 +143,7 @@ UPDATE config_secret SET status=?, active_version=?, version=?, rotate_interval_
   description=?, owner=?
  WHERE id=? AND version=?`,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), secret.SubmittedBy, secret.PendingAction, secret.PendingPayload,
+		boolToTiny(secret.DualVersion), "", "", "",
 		nullTime(secret.ExpiresAt),
 		secret.UpdatedBy, secret.UpdatedAt, secret.Description, secret.Owner,
 		secret.ID, expectedVersion)
@@ -250,39 +249,6 @@ UPDATE config_secret_version SET status=?, revoked_at=CASE WHEN ?='revoked' THEN
 	return nil
 }
 
-// AppendReview 追加一条密钥审批记录。
-func (r *secretMySQL) AppendReview(ctx context.Context, review domain.SecretReview) error {
-	_, err := r.conn(ctx).ExecContext(ctx, `
-INSERT INTO config_secret_review (id, secret_id, action, reviewer, decision, comment, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		review.ID, review.SecretID, string(review.Action), review.Reviewer,
-		string(review.Decision), review.Comment, review.CreatedAt)
-	return err
-}
-
-// ListReviews 列出密钥审批记录。
-func (r *secretMySQL) ListReviews(ctx context.Context, secretID int64) ([]domain.SecretReview, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, `
-SELECT id, secret_id, action, reviewer, decision, comment, created_at
-  FROM config_secret_review WHERE secret_id=? ORDER BY created_at ASC`, secretID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []domain.SecretReview
-	for rows.Next() {
-		var rev domain.SecretReview
-		var action, decision string
-		if err := rows.Scan(&rev.ID, &rev.SecretID, &action, &rev.Reviewer, &decision, &rev.Comment, &rev.CreatedAt); err != nil {
-			return nil, err
-		}
-		rev.Action = domain.SecretReviewAction(action)
-		rev.Decision = domain.ReviewDecision(decision)
-		out = append(out, rev)
-	}
-	return out, rows.Err()
-}
-
 type grantMySQL struct{ db *sql.DB }
 
 func (r *grantMySQL) conn(ctx context.Context) db.Querier {
@@ -354,21 +320,6 @@ SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, 
 	return g, err
 }
 
-// Activate 将待审授权转为可 resolve。
-func (r *grantMySQL) Activate(ctx context.Context, id int64) error {
-	res, err := r.conn(ctx).ExecContext(ctx, `
-UPDATE config_secret_grant SET permission='resolve'
- WHERE id=? AND permission='pending' AND revoked_at IS NULL`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return domain.ErrStateConflict
-	}
-	return nil
-}
-
 // Revoke 吊销授权。
 func (r *grantMySQL) Revoke(ctx context.Context, id int64, at time.Time) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `UPDATE config_secret_grant SET revoked_at=? WHERE id=? AND revoked_at IS NULL`, at, id)
@@ -425,8 +376,7 @@ func scanSecret(row secretScanner) (domain.Secret, error) {
 	var dual int
 	var expires sql.NullTime
 	err := row.Scan(&s.ID, &s.Env, &s.Namespace, &s.Name, &s.Description, &s.Owner, &status,
-		&active, &s.Version, &s.RotateIntervalDays, &dual, &s.SubmittedBy,
-		&s.PendingAction, &s.PendingPayload, &expires,
+		&active, &s.Version, &s.RotateIntervalDays, &dual, &expires,
 		&s.CreatedBy, &s.UpdatedBy, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return domain.Secret{}, err

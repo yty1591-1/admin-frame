@@ -501,15 +501,7 @@ var entries = []Entry{
 		Channel:     ChannelAdmin,
 		Status:      StatusActive,
 		Sort:        405,
-		Description: "创建、轮换、吊销业务密钥并提交审批；明文一次性输入，永不回显。",
-	},
-	{
-		Code:        iam.PermConfigSecretApprove,
-		Name:        "审批密钥操作",
-		Channel:     ChannelAdmin,
-		Status:      StatusActive,
-		Sort:        415,
-		Description: "审批业务密钥创建、轮换、吊销与授权；提交人不得自审。",
+		Description: "创建、轮换、吊销业务密钥并授予服务解析权限；明文一次性输入，永不回显。",
 	},
 
 	// ---- 机器人网关（ros-gateway 接入）----

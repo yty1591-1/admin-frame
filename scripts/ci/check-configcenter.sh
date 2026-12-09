@@ -270,7 +270,7 @@ if [[ -f "migrations/000033_create_config_secrets.up.sql" ]]; then
       "CREATE TABLE IF NOT EXISTS ${table}" "建表 ${table}"
   done
 fi
-for permission in 'config:secret:read' 'config:secret:write' 'config:secret:approve'; do
+for permission in 'config:secret:read' 'config:secret:write'; do
   if grep -REq "'${permission}'" migrations/*.up.sql; then
     ok "权限点 ${permission}"
   else

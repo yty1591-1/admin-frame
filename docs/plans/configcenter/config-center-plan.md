@@ -488,7 +488,7 @@ Release:  draft ──► active ──► superseded（新 Release 生效）
 | CC-F-49 | 密钥吊销与租约失效 | 泄露后旧实例仍可使用 | P0（M2） | 保留 | 吊销后 ≤ 租约上限失效；支持强制撤销；审计 `config.secret.revoked` |
 | CC-F-50 | 服务授权（grant）与最小权限 | 任意服务可读任意密钥 | P0（M2） | 保留 | 按 `env + namespace + service_identity + secret` 授权；默认拒绝；grant 变更审计 |
 | CC-F-51 | 内部密钥解析 API | 业务进程需要密钥但不能接触 KEK | P0（M2） | 保留 | `cmd/config-api` mTLS / SPIFFE；单次 ≤ 20 key；短租约；服务端解密；不返回 KEK / wrapped DEK |
-| CC-F-52 | 密钥双人审批与脱敏 | 单人可创建 / 轮换 / 删除生产密钥 | P0（M2） | 保留 | 创建 / 轮换 / 吊销 / 授权均双人；提交人 ≠ 审批人；明文一次性输入、永不回显 |
+| CC-F-52 | 密钥双人审批与脱敏 | 单人可创建 / 轮换 / 删除生产密钥 | P0（M2） | **剔除**审批（2026-12-09） | 产品拍板配置相关不设审批；脱敏保留：明文一次性输入、永不回显；见 admin-console-api §7 第 2 项 |
 | CC-F-53 | 密钥审计与访问审计 | 无法回答「谁在什么时候用了哪个密钥」 | P0（M2） | 保留 | `config.secret.*` 事件 + 解析访问事件；含服务身份、key、版本、结果、trace_id；保留 ≥180 天 |
 | CC-F-54 | 禁止明文导出 / 日志 / 快照 | 密钥从旁路泄露 | P0（M2） | 保留 | 导出只含元数据；日志 / 快照 / 指标 / 错误体 / 前端响应均无明文；gitleaks + 单测断言 |
 | CC-F-55 | 密钥灾备与恢复演练 | KEK 故障或误删后无法恢复 | P1（M3） | 保留 | 密文与 KEK 分离备份；KEK 轮换 / 恢复演练；RPO / RTO 达标；演练记录归档 |
@@ -792,7 +792,7 @@ KMS QPS ≈ 密钥解析 QPS × (1 - DEK 缓存命中率)
 | `AC-CC-12` | 首次启动初始化 | 空库空环境仅用代码默认值可启动；基线 Release 自动生成；重复启动幂等且不覆盖已有值；不依赖引导清单 / 环境变量配置层 |
 | `AC-CC-13` | 签名快照 | 篡改 / 验签失败被拒绝；无中心 + 无 DB 时按 `required` 分级启动；快照无密钥明文 |
 | `AC-CC-14` | 密钥加密 | DB 中无明文；仅密文 + nonce + wrapped DEK；无 KEK 无法解密；AAD 不匹配解密失败 |
-| `AC-CC-15` | 密钥生命周期 | 创建 / 轮换 / 吊销 / 授权全链路双人审批；轮换期间旧版本可用；吊销后 ≤ TTL 失效 |
+| `AC-CC-15` | 密钥生命周期 | 创建 / 轮换 / 吊销 / 授权立即生效；轮换期间旧版本 grace 可用；吊销后 ≤ TTL 失效 |
 | `AC-CC-16` | 密钥旁路 | 列表 / 详情 / 导出 / 日志 / 指标 / 错误体 / 前端无明文；越权解析被拒绝并审计 |
 | `AC-CC-17` | 密钥自动生成 | 仅 `secret_rule` 声明的字段生成；长度 / 编码 / 算法符合规则；生成一次且加密入库；无规则 `required` 字段缺失 fail-fast；审计可查 |
 
@@ -875,26 +875,25 @@ cmd/config-api/             # M2 内部密钥解析服务（mTLS / SPIFFE）
 #### 6.3.1 密钥状态机
 
 ```text
-Secret:        draft ──► pending_review ──► active ──► revoked ──► destroyed
-                           │                   │
-                           └──► rejected       └──► rotating（新版本进入 grace）
+Secret:        draft ──► active ──► revoked ──► destroyed
+                           │
+                           └──► rotating（新版本进入 grace）
+               cancelled（终态，只由迁移写入）
 
-SecretVersion: pending ──► active ──► grace ──► revoked ──► destroyed
-                              │          │
-                              └──────────┴──► 仅保留密文，不再可解析（revoked）
+SecretVersion: active ──► grace ──► revoked ──► destroyed
+                 │          │
+                 └──────────┴──► 仅保留密文，不再可解析（revoked）
 ```
 
 | 当前状态 | 动作 | 目标状态 | 守卫 |
 |----------|------|----------|------|
-| `draft` | submit | `pending_review` | 有 `config:secret:write`；密钥名 / namespace / owner 完整 |
-| `pending_review` | approve | `active` | 审批人 ≠ 提交人；有 `config:secret:approve`；生产强制 |
-| `pending_review` | reject | `rejected` | 需理由；审计 |
-| `active` | rotate | `active`（新版本 `active`，旧版本 `grace`） | 有 `config:secret:write` + 审批；KMS wrap 成功；旧版本保留 grace |
-| `active` | revoke | `revoked` | 有 `config:secret:write` + 审批；租约 ≤ TTL 失效；审计 |
-| `revoked` | destroy | `destroyed` | P1；密文物理清除；不可逆；双人确认 |
-| 任意 | grant / revoke grant | 不变 | 独立授权表；审计；禁止通配符 |
+| （创建） | create | `active` | 有 `config:secret:write`；密钥名 / namespace / owner 完整；明文只收一次 |
+| `active` | rotate | `active`（新版本 `active`，旧版本 `grace`） | 有 `config:secret:write`；KMS wrap 成功；旧版本保留 grace |
+| `active` | revoke | `revoked` | 有 `config:secret:write`；租约 ≤ TTL 失效；审计 |
+| `revoked` | destroy | `destroyed` | P1；密文物理清除；不可逆 |
+| `active` | grant / revoke grant | 不变 | 授权立即生效；审计；禁止通配符 |
 
-**禁止转移**：`revoked → active`（只能新建密钥或新版本）、`pending_review → active`（跳过审批）、`destroyed → *`。
+**禁止转移**：`revoked → active`（只能新建密钥或新版本）、`cancelled → *`、`destroyed → *`。
 
 ### 6.4 读路径时序
 
@@ -959,24 +958,21 @@ SecretVersion: pending ──► active ──► grace ──► revoked ──
 3. 生成 DEK（32 bytes, crypto/rand）→ AES-256-GCM 加密明文（AAD=env:namespace:name:version）
 4. 调 KMS / Vault：wrap DEK（KEK 不落配置库；记录 key_id）
 5. 明文清零（best-effort）→ 只保留 ciphertext / nonce / wrapped_dek
-6. 提交审批（status=pending_review；审计 config.secret.submitted）
-7. 审批（status=active / rejected；审计 config.secret.approved / rejected）
-8. 激活（单事务）：
+6. 激活（单事务，无审批）：
    a. INSERT config_secret_version（status=active）
    b. UPDATE config_secret SET active_version=?, version=version+1（CAS）
    c. 旧版本 → grace（保留至 grace 到期）
    d. INSERT async_outbox（config.secret.rotated）
    e. 审计 config.secret.rotated（同事务 / 失败关闭）
    f. COMMIT
-9. 提交后：config-api 缓存失效；租约按 TTL 收敛；失败仅告警
-10. 吊销：UPDATE status=revoked + 审计 + Outbox；租约 ≤ TTL 失效
+7. 提交后：config-api 缓存失效；租约按 TTL 收敛；失败仅告警
+8. 吊销：UPDATE status=revoked + 审计 + Outbox；租约 ≤ TTL 失效
 ```
 
 **密钥写路径禁止**：
 
 - 在事务内调用 KMS（远程调用可能超时，事务持有锁）；
 - 把明文写入临时表、审计、Outbox、日志、错误信息；
-- 在没有审批的情况下直接激活生产密钥；
 - 用同一 DEK 加密多个版本或多个密钥。
 
 ### 6.6 灰度匹配算法（P1 设计，M1 不实现）
@@ -1038,7 +1034,7 @@ target_id 优先级：instance_id > tenant_id > channel > "global"
 | POST | `/config/v1/secrets/{id}/versions/{version}/activate` | `config:secret:write` | 回滚到旧版本（受审计） |
 | GET | `/config/v1/secrets/{id}/versions` | `config:secret:read` | 版本元数据（无密文） |
 | GET | `/config/v1/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 |
-| POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增 / 收回授权（双人审批） |
+| POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增授权（立即生效） |
 | GET | `/config/v1/secrets/{id}/accesses` | `config:secret:read` | 解析访问审计（分页，保留 ≥180 天） |
 | POST | `/internal/v1/configs/secrets/resolve` | 服务身份 | 内部解析（mTLS / SPIFFE；单次 ≤ 20 key；返回短租约） |
 
@@ -1722,6 +1718,7 @@ CREATE TABLE IF NOT EXISTS config_secret_review (
 - 发布冲突（指针 CAS 失败、Release 已被他人发布）返回 `40900`，`message` 不泄露内部版本号。
 - 敏感项详情返回 `value_masked` 与 `fingerprint`，不返回明文；普通配置不得存密钥，密钥走 `/config/v1/secrets/*`。
 - 密钥解析失败：未授权 `40300`；不存在 / 已吊销 `40400`；版本冲突 / 已轮换 `40900`；KMS 不可用 `50300`；错误体不含明文 / 密文 / DEK / KEK。
+- 密钥创建、轮换、吊销、授权不设审批。状态不允许返回 `40900`，无权限返回 `40300`。
 - `resolve` 成功示例：
 
 ```json

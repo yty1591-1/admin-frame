@@ -31,7 +31,6 @@ type secretStore struct {
 	secrets  map[int64]domain.Secret
 	nameIdx  map[string]int64
 	versions map[int64][]domain.SecretVersion
-	reviews  map[int64][]domain.SecretReview
 	grants   map[int64]domain.SecretGrant
 	accesses []domain.SecretAccess
 }
@@ -41,7 +40,6 @@ func newSecretStore() *secretStore {
 		secrets:  make(map[int64]domain.Secret),
 		nameIdx:  make(map[string]int64),
 		versions: make(map[int64][]domain.SecretVersion),
-		reviews:  make(map[int64][]domain.SecretReview),
 		grants:   make(map[int64]domain.SecretGrant),
 	}
 }
@@ -215,22 +213,6 @@ func (r *secretRepository) UpdateVersionStatus(_ context.Context, secretID, vers
 	return domain.ErrNotFound
 }
 
-// AppendReview 追加审批记录。
-func (r *secretRepository) AppendReview(_ context.Context, review domain.SecretReview) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	r.store.reviews[review.SecretID] = append(r.store.reviews[review.SecretID], review)
-	return nil
-}
-
-// ListReviews 列出审批记录。
-func (r *secretRepository) ListReviews(_ context.Context, secretID int64) ([]domain.SecretReview, error) {
-	r.store.mu.RLock()
-	defer r.store.mu.RUnlock()
-	out := append([]domain.SecretReview(nil), r.store.reviews[secretID]...)
-	return out, nil
-}
-
 type secretGrantRepository struct{ store *secretStore }
 
 // Create 写入授权。
@@ -284,22 +266,6 @@ func (r *secretGrantRepository) FindActive(_ context.Context, env, namespace, se
 		}
 	}
 	return domain.SecretGrant{}, domain.ErrNotFound
-}
-
-// Activate 将待审授权转为可 resolve。
-func (r *secretGrantRepository) Activate(_ context.Context, id int64) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	g, ok := r.store.grants[id]
-	if !ok {
-		return domain.ErrNotFound
-	}
-	if g.Permission != "pending" || g.RevokedAt != nil {
-		return domain.ErrStateConflict
-	}
-	g.Permission = "resolve"
-	r.store.grants[id] = g
-	return nil
 }
 
 // Revoke 吊销授权。

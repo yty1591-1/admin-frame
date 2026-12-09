@@ -18,8 +18,6 @@ type SecretRepository interface {
 	GetVersion(ctx context.Context, secretID, version int64) (SecretVersion, error)
 	ListVersions(ctx context.Context, secretID int64, limit, offset int) ([]SecretVersion, int, error)
 	UpdateVersionStatus(ctx context.Context, secretID, version int64, from, to SecretVersionStatus, at time.Time) error
-	AppendReview(ctx context.Context, review SecretReview) error
-	ListReviews(ctx context.Context, secretID int64) ([]SecretReview, error)
 }
 
 // SecretGrantRepository 是服务授权持久化端口。
@@ -28,8 +26,6 @@ type SecretGrantRepository interface {
 	GetByID(ctx context.Context, id int64) (SecretGrant, error)
 	ListBySecret(ctx context.Context, secretID int64) ([]SecretGrant, error)
 	FindActive(ctx context.Context, env, namespace, serviceIdentity string, secretID int64, now time.Time) (SecretGrant, error)
-	// Activate 将 pending 授权升级为 resolve（双人审批通过）。
-	Activate(ctx context.Context, id int64) error
 	Revoke(ctx context.Context, id int64, at time.Time) error
 }
 

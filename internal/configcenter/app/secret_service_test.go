@@ -37,26 +37,19 @@ func bytes32(b byte) []byte {
 	return out
 }
 
-func TestSystemAdminSecretSubmitAutoApproves(t *testing.T) {
+func TestCreateSecretIsActive(t *testing.T) {
 	svc, _ := newSecretService(t)
 	ctx := context.Background()
-	admin := app.Actor{
-		SubjectID: "u-super", Channel: "admin",
-		Roles: []string{app.RoleCodeSystemAdmin},
-	}
 	secret, err := svc.CreateSecret(ctx, app.CreateSecretInput{
 		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
-		Owner: "team-platform", Plaintext: "super-secret-value", Actor: admin,
+		Owner: "team-platform", Plaintext: "super-secret-value",
+		Actor: app.Actor{SubjectID: "u-create", Channel: "admin"},
 	})
 	if err != nil {
 		t.Fatalf("CreateSecret: %v", err)
 	}
-	activated, err := svc.SubmitSecret(ctx, secret.ID, admin)
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if activated.Status != domain.SecretStatusActive {
-		t.Fatalf("status = %s, want active", activated.Status)
+	if secret.Status != domain.SecretStatusActive {
+		t.Fatalf("status = %s, want active", secret.Status)
 	}
 }
 
@@ -64,7 +57,6 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	svc, _ := newSecretService(t)
 	ctx := context.Background()
 	creator := app.Actor{SubjectID: "u-create", Channel: "admin"}
-	approver := app.Actor{SubjectID: "u-approve", Channel: "admin"}
 
 	secret, err := svc.CreateSecret(ctx, app.CreateSecretInput{
 		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
@@ -76,20 +68,6 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	if secret.Fingerprint == "" || strings.Contains(secret.Fingerprint, "super-secret") {
 		t.Fatalf("fingerprint leaked plaintext: %q", secret.Fingerprint)
 	}
-	if _, err := svc.SubmitSecret(ctx, secret.ID, creator); err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	if _, err := svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: creator,
-	}); err == nil {
-		t.Fatal("self-approve must fail")
-	}
-	secret, err = svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	})
-	if err != nil {
-		t.Fatalf("Approve: %v", err)
-	}
 	if secret.Status != domain.SecretStatusActive {
 		t.Fatalf("status = %s", secret.Status)
 	}
@@ -100,19 +78,8 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGrant: %v", err)
 	}
-	if grant.Permission != "pending" {
-		t.Fatalf("grant permission = %s, want pending", grant.Permission)
-	}
-	if _, err := svc.Resolve(ctx, app.ResolveInput{
-		Env: "dev", Namespace: "platform", Names: []string{"platform.demo.hmac_key"},
-		ServiceIdentity: "spiffe://local/biz-api",
-	}); err == nil {
-		t.Fatal("resolve with pending grant must fail")
-	}
-	if _, err := svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	}); err != nil {
-		t.Fatalf("Approve grant: %v", err)
+	if grant.Permission != "resolve" {
+		t.Fatalf("grant permission = %s, want resolve", grant.Permission)
 	}
 
 	if _, err := svc.Resolve(ctx, app.ResolveInput{
@@ -136,26 +103,7 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 		ID: secret.ID, Plaintext: "rotated-secret-value", Actor: creator,
 	})
 	if err != nil {
-		t.Fatalf("Rotate submit: %v", err)
-	}
-	if secret.PendingAction != domain.PendingActionRotate {
-		t.Fatalf("pending_action = %q", secret.PendingAction)
-	}
-	if secret.ActiveVersion == nil || *secret.ActiveVersion != 1 {
-		t.Fatalf("active version before approve = %v", secret.ActiveVersion)
-	}
-	items, err = svc.Resolve(ctx, app.ResolveInput{
-		Env: "dev", Namespace: "platform", Names: []string{"platform.demo.hmac_key"},
-		ServiceIdentity: "spiffe://local/biz-api",
-	})
-	if err != nil || items[0].Value != "super-secret-value" {
-		t.Fatalf("resolve during pending rotate: %v %+v", err, items)
-	}
-	secret, err = svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	})
-	if err != nil {
-		t.Fatalf("Approve rotate: %v", err)
+		t.Fatalf("Rotate: %v", err)
 	}
 	if secret.ActiveVersion == nil || *secret.ActiveVersion != 2 {
 		t.Fatalf("active version = %v", secret.ActiveVersion)
@@ -169,12 +117,7 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	}
 
 	if _, err := svc.RevokeSecret(ctx, secret.ID, "drill", creator); err != nil {
-		t.Fatalf("Revoke submit: %v", err)
-	}
-	if _, err := svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	}); err != nil {
-		t.Fatalf("Approve revoke: %v", err)
+		t.Fatalf("Revoke: %v", err)
 	}
 	secret, err = svc.Get(ctx, secret.ID)
 	if err != nil {
@@ -200,7 +143,6 @@ func TestActivateVersionRequiresBreakGlass(t *testing.T) {
 	svc, _ := newSecretService(t)
 	ctx := context.Background()
 	creator := app.Actor{SubjectID: "u-create", Channel: "admin"}
-	approver := app.Actor{SubjectID: "u-approve", Channel: "admin"}
 
 	secret, err := svc.CreateSecret(ctx, app.CreateSecretInput{
 		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
@@ -209,26 +151,11 @@ func TestActivateVersionRequiresBreakGlass(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateSecret: %v", err)
 	}
-	if _, err := svc.SubmitSecret(ctx, secret.ID, creator); err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	secret, err = svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	})
-	if err != nil {
-		t.Fatalf("Approve: %v", err)
-	}
 	secret, err = svc.RotateSecret(ctx, app.RotateSecretInput{
 		ID: secret.ID, Plaintext: "rotated-secret-value", Actor: creator,
 	})
 	if err != nil {
 		t.Fatalf("Rotate: %v", err)
-	}
-	secret, err = svc.ApproveSecret(ctx, app.ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved, Actor: approver,
-	})
-	if err != nil {
-		t.Fatalf("Approve rotate: %v", err)
 	}
 
 	if _, err := svc.ActivateVersion(ctx, app.ActivateVersionInput{

@@ -16,12 +16,8 @@ func TestSecretValidateAndTransitions(t *testing.T) {
 	if err := secret.Validate(); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if !secret.CanSubmit() || secret.CanApprove() || secret.CanRotate() {
-		t.Fatalf("draft transitions unexpected")
-	}
-	secret.Status = domain.SecretStatusPendingReview
-	if !secret.CanApprove() {
-		t.Fatal("pending should allow approve")
+	if secret.CanRotate() || secret.CanRevoke() || secret.CanGrant() {
+		t.Fatalf("draft must not rotate, revoke, or grant")
 	}
 	secret.Status = domain.SecretStatusActive
 	if !secret.CanRotate() || !secret.CanRevoke() {

@@ -114,8 +114,6 @@ const (
 	PermConfigSecretRead PermissionCode = "config:secret:read" //nolint:gosec // G101: 权限码常量，非凭据。
 	// PermConfigSecretWrite 创建、轮换、吊销业务密钥（明文一次性输入）。
 	PermConfigSecretWrite PermissionCode = "config:secret:write" //nolint:gosec // G101: 权限码常量，非凭据。
-	// PermConfigSecretApprove 审批业务密钥变更。
-	PermConfigSecretApprove PermissionCode = "config:secret:approve" //nolint:gosec // G101: 权限码常量，非凭据。
 	// PermTenantRead 查看租户（ENT-09）。
 	PermTenantRead PermissionCode = "tenant:read"
 	// PermTenantWrite 创建租户与变更租户状态（ENT-09）。

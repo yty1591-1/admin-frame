@@ -93,16 +93,6 @@ func (s *SecretService) ApplyInstallPlaintexts(ctx context.Context, env string,
 			if cerr != nil {
 				return cerr
 			}
-			if _, serr := s.SubmitSecret(ctx, created.ID, actor); serr != nil {
-				return serr
-			}
-			created, aerr := s.ApproveSecret(ctx, ApproveSecretInput{
-				ID: created.ID, Decision: domain.DecisionApproved,
-				Comment: "install wizard override", Actor: reviewer,
-			})
-			if aerr != nil {
-				return aerr
-			}
 			if gerr := s.ensureBootstrapGrant(ctx, created, reviewer); gerr != nil {
 				return gerr
 			}
@@ -111,17 +101,10 @@ func (s *SecretService) ApplyInstallPlaintexts(ctx context.Context, env string,
 		if secret.Status != domain.SecretStatusActive {
 			continue
 		}
-		rotated, rerr := s.RotateSecret(ctx, RotateSecretInput{
+		if _, rerr := s.RotateSecret(ctx, RotateSecretInput{
 			ID: secret.ID, Plaintext: plaintext, Comment: "install wizard override", Actor: actor,
-		})
-		if rerr != nil {
+		}); rerr != nil {
 			return rerr
-		}
-		if _, aerr := s.ApproveSecret(ctx, ApproveSecretInput{
-			ID: rotated.ID, Decision: domain.DecisionApproved,
-			Comment: "install wizard override", Actor: reviewer,
-		}); aerr != nil {
-			return aerr
 		}
 	}
 	return nil

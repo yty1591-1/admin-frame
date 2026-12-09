@@ -92,20 +92,6 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 			if err != nil {
 				return err
 			}
-			if _, err := s.SubmitSecret(ctx, secret.ID, actor); err != nil {
-				return err
-			}
-			comment := "bootstrap auto-approve"
-			if prodLike {
-				comment = "bootstrap auto-approve placeholder=true"
-			}
-			secret, err = s.ApproveSecret(ctx, ApproveSecretInput{
-				ID: secret.ID, Decision: domain.DecisionApproved,
-				Comment: comment, Actor: reviewer,
-			})
-			if err != nil {
-				return err
-			}
 			if err := s.ensureBootstrapGrant(ctx, secret, reviewer); err != nil {
 				return err
 			}
@@ -137,24 +123,8 @@ func (s *SecretService) ensureBootstrapGrant(ctx context.Context, secret domain.
 		if _, err := s.grants.FindActive(ctx, secret.Env, secret.Namespace, identity, secret.ID, s.now().UTC()); err == nil {
 			continue
 		}
-		current, err := s.secrets.GetByID(ctx, secret.ID)
-		if err != nil {
-			return apperr.Internal("reload secret for bootstrap grant failed", err)
-		}
-		if current.PendingAction != "" {
-			return apperr.Conflict(fmt.Sprintf(
-				"secret %s.%s has pending action %q; cannot bootstrap grant for %s",
-				current.Namespace, current.Name, current.PendingAction, identity))
-		}
-		grant, err := s.CreateGrant(ctx, CreateGrantInput{
+		if _, err := s.CreateGrant(ctx, CreateGrantInput{
 			SecretID: secret.ID, ServiceIdentity: identity, Actor: submitter,
-		})
-		if err != nil {
-			return err
-		}
-		if _, err := s.ApproveSecret(ctx, ApproveSecretInput{
-			ID: secret.ID, Decision: domain.DecisionApproved,
-			Comment: "bootstrap grant " + grant.ServiceIdentity, Actor: reviewer,
 		}); err != nil {
 			return err
 		}

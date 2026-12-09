@@ -122,7 +122,7 @@
 | 配置项 `status` | `draft` `active` `deprecated` `archived` | 草稿 / 生效 / 废弃 / 归档 | 迁移见 §6.12 |
 | 发布单 `status`（目标态） | `draft` `active` `superseded` `rolled_back` `cancelled` | 草稿 / 已生效 / 已替换 / 已回滚 / 已取消 | `pending_review` `approved` `rejected` 下线 |
 | 发布 `strategy` | `all` | 全量 | 灰度为 P1，本期只有全量 |
-| 密钥 `status` | `draft` `active` `revoked` `destroyed` | 草稿 / 生效 / 已吊销 / 已销毁 | `pending_review` `rejected` 下线 |
+| 密钥 `status` | `draft` `active` `revoked` `destroyed` `cancelled` | 草稿 / 生效 / 已吊销 / 已销毁 / 已取消 | `pending_review` `rejected` 不再产生；存量转 `cancelled` |
 | 密钥版本 `status` | `active` `grace` `revoked` `destroyed` | 生效 / 宽限 / 已吊销 / 已销毁 | 轮换后旧版本进入 `grace` |
 | 密钥 `algorithm` | `random-bytes` `rsa-pem` `fcm-sa-json` | 随机字节 / RSA 密钥对 / FCM 服务账号 | 决定轮换弹窗形态，见 §6.8 |
 | 审计 `outcome` | `success` `failure` 等（以审计域为准） | 成功 / 失败 | 前端只区分成功与否 |
@@ -589,7 +589,7 @@ draft ──► active ──► deprecated
 
 禁止：`active → draft`、`rolled_back → active`、`cancelled → *`。
 
-密钥（去掉审批）：`draft → active → revoked → destroyed`；轮换不改密钥状态，只新增版本。
+密钥（去掉审批）：`draft → active → revoked → destroyed`；`cancelled` 只由迁移写入。轮换不改密钥状态，只新增版本。
 
 ## 7. 后端改造清单
 
