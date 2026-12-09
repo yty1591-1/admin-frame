@@ -314,8 +314,8 @@ admin-v1-configs-items-by-id-versions:
     tags: [config]
     summary: 查询配置键版本历史
     description: |
-      需要 `config:read`。版本升序分页；敏感项只返回 value_hash，
-      响应中不出现 value 字段。
+      需要 `config:read`。版本升序分页。非敏感项返回 value，供版本对比；
+      敏感项只返回 value_hash，响应中不出现 value 字段。
     operationId: adminListConfigItemVersions
     security:
       - bearerAuth: []

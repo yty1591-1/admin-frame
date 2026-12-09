@@ -230,7 +230,9 @@ components:
 
     ConfigItemVersion:
       type: object
-      description: 不可变版本快照；敏感项不出现 value。
+      description: |
+        不可变版本快照。列表与单版本都返回非敏感项的 value；
+        敏感项不出现 value。
       properties:
         id:
           type: integer
@@ -254,7 +256,7 @@ components:
         value:
           type: string
           nullable: true
-          description: 仅非敏感项返回；敏感项不出现该字段。
+          description: 列表与单版本都返回。仅非敏感项出现；敏感项不出现该字段。
       required: [id, item_id, version, value_hash, created_by, created_at]
 
     ConfigItemVersionListData:

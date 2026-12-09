@@ -251,6 +251,16 @@ func TestCreateItemAndAppendValue(t *testing.T) {
 	if versionsRecorder.Code != http.StatusOK {
 		t.Fatalf("list versions status = %d", versionsRecorder.Code)
 	}
+	var versionList struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, versionsRecorder).Data, &versionList); err != nil {
+		t.Fatalf("decode versions: %v", err)
+	}
+	if len(versionList.Items) != 2 ||
+		versionList.Items[0]["value"] != "10s" || versionList.Items[1]["value"] != "20s" {
+		t.Fatalf("version list must return non-sensitive values: %+v", versionList.Items)
+	}
 }
 
 func TestCreateItemRejectsUndeclaredKey(t *testing.T) {
