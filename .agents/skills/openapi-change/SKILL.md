@@ -23,6 +23,7 @@ description: >-
 | 端 | 入口 | 路径前缀 |
 |----|------|----------|
 | A | `api/openapi/admin.yaml` | `/admin/v1` |
+| 配置台 | `api/openapi/config.yaml` | `/config/v1` |
 | B | `api/openapi/biz.yaml` | `/biz/v1` |
 | C | `api/openapi/c.yaml` | `/c/v1` |
 

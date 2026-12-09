@@ -73,7 +73,7 @@ func TestRunSetupOnlyServesWizardAndReadiness(t *testing.T) {
 	}
 
 	// 业务路由不暴露。
-	resp, err = client.Get(base + "/admin/v1/configs/namespaces") //nolint:noctx // 测试内短连接。
+	resp, err = client.Get(base + "/config/v1/namespaces") //nolint:noctx // 测试内短连接。
 	if err != nil {
 		t.Fatalf("call business route: %v", err)
 	}

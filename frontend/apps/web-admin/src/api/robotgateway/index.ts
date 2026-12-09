@@ -23,7 +23,7 @@ import type {
   RobotKeySetVersionListData,
 } from './types';
 
-import { toPageQuery } from '../configcenter/types';
+import { toPageQuery } from '../pagination';
 import { requestClient } from '../request';
 
 const BASE = '/robots';

@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { toPageQuery as configToPageQuery } from '../configcenter/types';
-import { toPageQuery as iamToPageQuery } from '../iam/types';
+import { toPageQuery } from '../pagination';
 
-const mappers = [
-  ['iam', iamToPageQuery],
-  ['configcenter', configToPageQuery],
-] as const;
+const mappers = [['pagination', toPageQuery]] as const;
 
 describe.each(mappers)('%s toPageQuery', (_name, toPageQuery) => {
   it('默认 page=1、page_size=20', () => {

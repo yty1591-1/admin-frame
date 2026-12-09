@@ -139,7 +139,6 @@ func TestKnownActionsMatchCatalogBaseline(t *testing.T) {
 		audit.ActionConfigInstallFail:        true,
 		audit.ActionConfigReleasePublish:     true,
 		audit.ActionConfigReleaseRollback:    true,
-		audit.ActionConfigReleaseApprove:     true,
 		audit.ActionConfigSecretCreate:       true,
 		audit.ActionConfigSecretRotate:       true,
 		audit.ActionConfigSecretRevoke:       true,

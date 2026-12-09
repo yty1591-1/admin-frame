@@ -1,7 +1,7 @@
-# M1-3：配置中心管理端路径（A 端，/admin/v1/configs/*）。
+# 配置台管理路径（/config/v1/*），入口为 api/openapi/config.yaml。
 #
-# 读、写、审批、发布四权分离：config:read / config:write /
-# config:approve / config:publish。B/C 端无任何配置管理端点。
+# 读、写、发布三权分离：config:read / config:write / config:publish。
+# 草稿可直接发布，无审批环节。B/C 端无任何配置管理端点。
 # 敏感项（sensitive=true）不返回 value，只返回 value_hash。
 
 admin-v1-configs-namespaces:
@@ -25,7 +25,7 @@ admin-v1-configs-namespaces:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigNamespaceListData"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigNamespaceListData"
       "401":
         $ref: "../../components.yaml#/components/responses/Unauthorized"
       "403":
@@ -58,7 +58,7 @@ admin-v1-configs-namespaces-by-namespace-keys:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigDeclaredKeyListData"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigDeclaredKeyListData"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "401":
@@ -115,7 +115,7 @@ admin-v1-configs-items:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemListData"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemListData"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "401":
@@ -136,7 +136,7 @@ admin-v1-configs-items:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemCreate"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemCreate"
     responses:
       "201":
         description: 已创建
@@ -148,7 +148,7 @@ admin-v1-configs-items:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItem"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItem"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "409":
@@ -186,7 +186,7 @@ admin-v1-configs-items-by-id:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItem"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItem"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -217,7 +217,7 @@ admin-v1-configs-items-by-id:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemUpdate"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemUpdate"
     responses:
       "200":
         description: ok
@@ -229,7 +229,7 @@ admin-v1-configs-items-by-id:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItem"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItem"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -263,7 +263,7 @@ admin-v1-configs-items-by-id-transition:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemTransition"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemTransition"
     responses:
       "200":
         description: ok
@@ -275,7 +275,7 @@ admin-v1-configs-items-by-id-transition:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItem"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItem"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -326,7 +326,7 @@ admin-v1-configs-items-by-id-versions:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemVersionListData"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemVersionListData"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -371,7 +371,7 @@ admin-v1-configs-items-by-id-versions-by-version:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigItemVersion"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigItemVersion"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -405,7 +405,7 @@ admin-v1-configs-releases:
         name: status
         schema:
           type: string
-          enum: [draft, pending_review, approved, active, superseded, rolled_back, rejected, cancelled]
+          enum: [draft, active, superseded, rolled_back, cancelled]
       - in: query
         name: keyword
         schema:
@@ -446,7 +446,7 @@ admin-v1-configs-releases:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleaseListData"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigReleaseListData"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "401":
@@ -468,7 +468,7 @@ admin-v1-configs-releases:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleaseCreate"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigReleaseCreate"
     responses:
       "201":
         description: 已创建
@@ -480,7 +480,7 @@ admin-v1-configs-releases:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigRelease"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -518,95 +518,11 @@ admin-v1-configs-releases-by-id:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigRelease"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
         $ref: "../../components.yaml#/components/responses/NotFound"
-      "401":
-        $ref: "../../components.yaml#/components/responses/Unauthorized"
-      "403":
-        $ref: "../../components.yaml#/components/responses/Forbidden"
-
-admin-v1-configs-releases-by-id-submit:
-  post:
-    tags: [config]
-    summary: 提交发布单审批
-    description: 需要 `config:write`。仅 draft 可提交，迁移到 pending_review。
-    operationId: adminSubmitConfigRelease
-    security:
-      - bearerAuth: []
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: integer
-          format: int64
-    responses:
-      "200":
-        description: ok
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: "../../components.yaml#/components/schemas/Envelope"
-                - type: object
-                  properties:
-                    data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
-      "400":
-        $ref: "../../components.yaml#/components/responses/BadRequest"
-      "404":
-        $ref: "../../components.yaml#/components/responses/NotFound"
-      "409":
-        $ref: "../../components.yaml#/components/responses/Conflict"
-      "401":
-        $ref: "../../components.yaml#/components/responses/Unauthorized"
-      "403":
-        $ref: "../../components.yaml#/components/responses/Forbidden"
-
-admin-v1-configs-releases-by-id-approve:
-  post:
-    tags: [config]
-    summary: 审批发布单（通过 / 驳回）
-    description: |
-      需要 `config:approve`。提交人不得自审（40300）；驳回必须给 comment。
-      通过后状态为 approved，生效需单独调用 publish。
-    operationId: adminApproveConfigRelease
-    security:
-      - bearerAuth: []
-    parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: integer
-          format: int64
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleaseApprove"
-    responses:
-      "200":
-        description: ok
-        content:
-          application/json:
-            schema:
-              allOf:
-                - $ref: "../../components.yaml#/components/schemas/Envelope"
-                - type: object
-                  properties:
-                    data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
-      "400":
-        $ref: "../../components.yaml#/components/responses/BadRequest"
-      "404":
-        $ref: "../../components.yaml#/components/responses/NotFound"
-      "409":
-        $ref: "../../components.yaml#/components/responses/Conflict"
       "401":
         $ref: "../../components.yaml#/components/responses/Unauthorized"
       "403":
@@ -617,8 +533,8 @@ admin-v1-configs-releases-by-id-publish:
     tags: [config]
     summary: 发布生效
     description: |
-      需要 `config:publish`。仅 approved 可发布；指针 CAS 失败返回 40900。
-      写 `config.release_publish` 审计。
+      需要 `config:publish`。仅 draft 可发布（无审批）；指针 CAS 失败返回 40900。
+      写 `config.release.publish` 审计。
     operationId: adminPublishConfigRelease
     security:
       - bearerAuth: []
@@ -634,7 +550,7 @@ admin-v1-configs-releases-by-id-publish:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleasePublish"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigReleasePublish"
     responses:
       "200":
         description: ok
@@ -646,7 +562,7 @@ admin-v1-configs-releases-by-id-publish:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigRelease"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -663,9 +579,11 @@ admin-v1-configs-releases-by-id-rollback:
     tags: [config]
     summary: 回滚到历史发布
     description: |
-      需要 `config:publish`。目标必须是已生效过的 Release；服务端按目标快照
-      生成新 Release 并立即生效，旧 active 转 rolled_back。指针 CAS 失败返回 40900。
-      写 `config.release_rollback` 审计。
+      需要 `config:publish`。路径 `{id}` 是要恢复的历史快照（任意曾发布过的
+      superseded / rolled_back，不可是当前生效单）。服务端按目标快照生成新
+      Release 并立即生效，旧 active 转 rolled_back；`based_on_release_id` 指向目标。
+      `reason` 必填（兼容期可传 `comment`）。指针 CAS 失败返回 40900。
+      写 `config.release.rollback` 审计。
     operationId: adminRollbackConfigRelease
     security:
       - bearerAuth: []
@@ -677,11 +595,11 @@ admin-v1-configs-releases-by-id-rollback:
           type: integer
           format: int64
     requestBody:
-      required: false
+      required: true
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleaseRollback"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigReleaseRollback"
     responses:
       "200":
         description: ok
@@ -693,7 +611,7 @@ admin-v1-configs-releases-by-id-rollback:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigRelease"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":
@@ -708,10 +626,10 @@ admin-v1-configs-releases-by-id-rollback:
 admin-v1-configs-releases-by-id-cancel:
   post:
     tags: [config]
-    summary: 取消未生效发布单
+    summary: 取消草稿发布单
     description: |
-      需要 `config:write`。仅 draft / pending_review / approved 可取消；已生效
-      或终态返回 40900。写 `config.change` 审计，reason 必填。
+      需要 `config:write`。仅 draft 可取消；已生效或终态返回 40900。
+      写 `config.change` 审计，reason 必填。
     operationId: adminCancelConfigRelease
     security:
       - bearerAuth: []
@@ -727,7 +645,7 @@ admin-v1-configs-releases-by-id-cancel:
       content:
         application/json:
           schema:
-            $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigReleaseCancel"
+            $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigReleaseCancel"
     responses:
       "200":
         description: ok
@@ -739,7 +657,7 @@ admin-v1-configs-releases-by-id-cancel:
                 - type: object
                   properties:
                     data:
-                      $ref: "../../schemas/admin/configcenter.yaml#/components/schemas/ConfigRelease"
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigRelease"
       "400":
         $ref: "../../components.yaml#/components/responses/BadRequest"
       "404":

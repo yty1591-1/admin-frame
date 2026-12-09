@@ -64,7 +64,6 @@ func TestPublishExcludesSensitiveAndClientLoads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create release: %v", err)
 	}
-	approveRelease(t, service, release.ID)
 
 	published, err := service.Publish(ctx, release.ID, nil, testActor)
 	if err != nil {

@@ -10,7 +10,7 @@ import type {
   InstallSchema,
   InstallStatusData,
   SchemaField,
-} from '#/api/configcenter/install';
+} from '#/api/install';
 
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -24,7 +24,7 @@ import {
   fetchInstallSchema,
   fetchInstallStatus,
   importInstallConfig,
-} from '#/api/configcenter/install';
+} from '#/api/install';
 import { $t } from '#/locales';
 
 import ConfigSections from './components/ConfigSections.vue';

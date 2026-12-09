@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import type { SchemaField } from '#/api/configcenter/install';
+import type { SchemaField } from '#/api/install';
 
 import { Input, Tag } from 'ant-design-vue';
 

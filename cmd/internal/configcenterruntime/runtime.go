@@ -178,7 +178,6 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	startPendingApprovalGauge(deps, repos, registry, metrics)
 	return &Runtime{
 		Handler:          handler,
 		Snapshots:        snapshots,
@@ -691,44 +690,6 @@ func buildMetrics(deps *platform.Deps) (*observability.Metrics, error) {
 		return nil, fmt.Errorf("configcenter metrics: %w", err)
 	}
 	return metrics, nil
-}
-
-// startPendingApprovalGauge 周期刷新待审批数量（M1 审批积压告警）。
-//
-// 只在装配了后台任务的进程注册；查询失败保留上一次值，不阻断主流程。
-func startPendingApprovalGauge(deps *platform.Deps, repos repositories,
-	registry *spec.Registry, metrics *observability.Metrics) {
-	if deps.Background == nil || metrics == nil {
-		return
-	}
-	env := deps.Config.Env
-	namespaces := registry.Namespaces()
-	deps.Background(func(ctx context.Context) error {
-		refresh := func() {
-			for _, namespace := range namespaces {
-				_, total, err := repos.releases.List(ctx, domain.ReleaseListFilter{
-					Env:       env,
-					Namespace: namespace,
-					Status:    domain.ReleaseStatusPendingReview,
-				}, 1, 0)
-				if err != nil {
-					continue
-				}
-				metrics.SetPendingApproval(namespace, total)
-			}
-		}
-		refresh()
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
-				refresh()
-			}
-		}
-	})
 }
 
 // buildEmitter 审计出口：优先 Outbox（与业务事务同源），退回双出口

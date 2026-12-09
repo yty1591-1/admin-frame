@@ -114,7 +114,7 @@ func decodeEnvelope(t *testing.T, recorder *httptest.ResponseRecorder) envelope 
 // createItem 走 HTTP 创建配置键并返回 item 响应。
 func (f *fixture) createItem(t *testing.T, subject, body string) map[string]any {
 	t.Helper()
-	request := adminRequestAs(subject, http.MethodPost, "/admin/v1/configs/items", body)
+	request := adminRequestAs(subject, http.MethodPost, "/config/v1/items", body)
 	recorder := httptest.NewRecorder()
 	f.handler.CreateItem(recorder, request)
 	if recorder.Code != http.StatusCreated {
@@ -170,7 +170,7 @@ func TestTransitionItemStateMachine(t *testing.T) {
 		t.Helper()
 		body := `{"to":"` + to + `","expected_version":` + strconv.FormatInt(expected, 10) + `}`
 		request := adminRequestAs("u1", http.MethodPost,
-			"/admin/v1/configs/items/"+strconv.FormatInt(itemID, 10)+"/transition", body)
+			"/config/v1/items/"+strconv.FormatInt(itemID, 10)+"/transition", body)
 		request.SetPathValue("id", strconv.FormatInt(itemID, 10))
 		recorder := httptest.NewRecorder()
 		f.handler.TransitionItem(recorder, request)
@@ -201,7 +201,7 @@ func TestTransitionItemStateMachine(t *testing.T) {
 	// archived 为终态，再迁应 409。
 	body := `{"to":"active","expected_version":` + strconv.FormatInt(int64(archived["version"].(float64)), 10) + `}`
 	request := adminRequestAs("u1", http.MethodPost,
-		"/admin/v1/configs/items/"+strconv.FormatInt(itemID, 10)+"/transition", body)
+		"/config/v1/items/"+strconv.FormatInt(itemID, 10)+"/transition", body)
 	request.SetPathValue("id", strconv.FormatInt(itemID, 10))
 	recorder := httptest.NewRecorder()
 	f.handler.TransitionItem(recorder, request)
@@ -222,7 +222,7 @@ func TestCreateItemAndAppendValue(t *testing.T) {
 	}
 	itemID := int64(item["id"].(float64))
 
-	request := adminRequestAs("u1", http.MethodPut, "/admin/v1/configs/items/"+strconv.FormatInt(itemID, 10),
+	request := adminRequestAs("u1", http.MethodPut, "/config/v1/items/"+strconv.FormatInt(itemID, 10),
 		`{"value":"20s","change_summary":"raise timeout","expected_version":1}`)
 	request.SetPathValue("id", strconv.FormatInt(itemID, 10))
 	recorder := httptest.NewRecorder()
@@ -240,7 +240,7 @@ func TestCreateItemAndAppendValue(t *testing.T) {
 	}
 
 	// 版本列表与单版本均可读。
-	versions := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/items/1/versions", "")
+	versions := adminRequestAs("u1", http.MethodGet, "/config/v1/items/1/versions", "")
 	versions.SetPathValue("id", strconv.FormatInt(itemID, 10))
 	versionsRecorder := httptest.NewRecorder()
 	f.handler.ListVersions(versionsRecorder, versions)
@@ -251,7 +251,7 @@ func TestCreateItemAndAppendValue(t *testing.T) {
 
 func TestCreateItemRejectsUndeclaredKey(t *testing.T) {
 	f := newFixture(t)
-	request := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/items",
+	request := adminRequestAs("u1", http.MethodPost, "/config/v1/items",
 		`{"env":"prod","namespace":"billing","key":"billing.cycle","value":"monthly"}`)
 	recorder := httptest.NewRecorder()
 	f.handler.CreateItem(recorder, request)
@@ -266,7 +266,7 @@ func TestCreateItemRejectsUndeclaredKey(t *testing.T) {
 func TestPaginationRejectsOversizedPage(t *testing.T) {
 	f := newFixture(t)
 	request := adminRequestAs("u1", http.MethodGet,
-		"/admin/v1/configs/items?env=prod&namespace=platform&page=1&page_size=101", "")
+		"/config/v1/items?env=prod&namespace=platform&page=1&page_size=101", "")
 	recorder := httptest.NewRecorder()
 	f.handler.ListItems(recorder, request)
 	if recorder.Code != http.StatusBadRequest {
@@ -279,7 +279,7 @@ func TestSensitiveItemNeverReturnsValue(t *testing.T) {
 	itemID, _ := f.seedSensitiveItem(t)
 	itemPath := strconv.FormatInt(itemID, 10)
 
-	detail := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/items/"+itemPath, "")
+	detail := adminRequestAs("u1", http.MethodGet, "/config/v1/items/"+itemPath, "")
 	detail.SetPathValue("id", itemPath)
 	detailRecorder := httptest.NewRecorder()
 	f.handler.GetItem(detailRecorder, detail)
@@ -297,7 +297,7 @@ func TestSensitiveItemNeverReturnsValue(t *testing.T) {
 		t.Fatalf("sensitive item must expose value_hash: %v", item)
 	}
 
-	list := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/items/"+itemPath+"/versions", "")
+	list := adminRequestAs("u1", http.MethodGet, "/config/v1/items/"+itemPath+"/versions", "")
 	list.SetPathValue("id", itemPath)
 	listRecorder := httptest.NewRecorder()
 	f.handler.ListVersions(listRecorder, list)
@@ -317,7 +317,7 @@ func TestSensitiveItemNeverReturnsValue(t *testing.T) {
 		t.Fatalf("sensitive version must not expose value: %v", listData.Items[0])
 	}
 
-	single := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/items/"+itemPath+"/versions/1", "")
+	single := adminRequestAs("u1", http.MethodGet, "/config/v1/items/"+itemPath+"/versions/1", "")
 	single.SetPathValue("id", itemPath)
 	single.SetPathValue("version", "1")
 	singleRecorder := httptest.NewRecorder()
@@ -349,7 +349,7 @@ func TestReleaseLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("marshal release body: %v", err)
 		}
-		request := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/releases", string(body))
+		request := adminRequestAs("u1", http.MethodPost, "/config/v1/releases", string(body))
 		recorder := httptest.NewRecorder()
 		f.handler.CreateRelease(recorder, request)
 		if recorder.Code != http.StatusCreated {
@@ -361,25 +361,8 @@ func TestReleaseLifecycle(t *testing.T) {
 		}
 		return int64(data["id"].(float64))
 	}
-	submit := func(releaseID int64) {
-		request := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/releases/1/submit", "")
-		request.SetPathValue("id", strconv.FormatInt(releaseID, 10))
-		recorder := httptest.NewRecorder()
-		f.handler.SubmitRelease(recorder, request)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("submit release status = %d (body=%s)", recorder.Code, recorder.Body.String())
-		}
-	}
-	approve := func(releaseID int64, subject string) *httptest.ResponseRecorder {
-		request := adminRequestAs(subject, http.MethodPost, "/admin/v1/configs/releases/1/approve",
-			`{"decision":"approved","comment":"ok"}`)
-		request.SetPathValue("id", strconv.FormatInt(releaseID, 10))
-		recorder := httptest.NewRecorder()
-		f.handler.ApproveRelease(recorder, request)
-		return recorder
-	}
 	publish := func(releaseID int64) {
-		request := adminRequestAs("u3", http.MethodPost, "/admin/v1/configs/releases/1/publish", `{}`)
+		request := adminRequestAs("u3", http.MethodPost, "/config/v1/releases/1/publish", `{}`)
 		request.SetPathValue("id", strconv.FormatInt(releaseID, 10))
 		recorder := httptest.NewRecorder()
 		f.handler.PublishRelease(recorder, request)
@@ -389,22 +372,10 @@ func TestReleaseLifecycle(t *testing.T) {
 	}
 
 	releaseA := createRelease(1, "first release")
-	submit(releaseA)
-	// 提交人自审必须 403。
-	selfReview := approve(releaseA, "u1")
-	if selfReview.Code != http.StatusForbidden {
-		t.Fatalf("self review status = %d (body=%s)", selfReview.Code, selfReview.Body.String())
-	}
-	if code := decodeEnvelope(t, selfReview).Code; code != 40300 {
-		t.Fatalf("self review code = %d, want 40300", code)
-	}
-	if recorder := approve(releaseA, "u2"); recorder.Code != http.StatusOK {
-		t.Fatalf("approve status = %d (body=%s)", recorder.Code, recorder.Body.String())
-	}
 	publish(releaseA)
 
 	// 追加值后创建第二个发布单并生效。
-	updateRequest := adminRequestAs("u1", http.MethodPut, "/admin/v1/configs/items/"+itemPath,
+	updateRequest := adminRequestAs("u1", http.MethodPut, "/config/v1/items/"+itemPath,
 		`{"value":"debug","change_summary":"debug","expected_version":1}`)
 	updateRequest.SetPathValue("id", itemPath)
 	updateRecorder := httptest.NewRecorder()
@@ -413,15 +384,11 @@ func TestReleaseLifecycle(t *testing.T) {
 		t.Fatalf("update value status = %d (body=%s)", updateRecorder.Code, updateRecorder.Body.String())
 	}
 	releaseB := createRelease(2, "second release")
-	submit(releaseB)
-	if recorder := approve(releaseB, "u2"); recorder.Code != http.StatusOK {
-		t.Fatalf("approve B status = %d (body=%s)", recorder.Code, recorder.Body.String())
-	}
 	publish(releaseB)
 
 	// 回滚到 A：服务端按目标快照生成新 Release 并生效。
-	rollbackRequest := adminRequestAs("u3", http.MethodPost, "/admin/v1/configs/releases/1/rollback",
-		`{"comment":"rollback to first","break_glass":true,"break_glass_reason":"handler lifecycle drill"}`)
+	rollbackRequest := adminRequestAs("u3", http.MethodPost, "/config/v1/releases/1/rollback",
+		`{"reason":"rollback to first"}`)
 	rollbackRequest.SetPathValue("id", strconv.FormatInt(releaseA, 10))
 	rollbackRecorder := httptest.NewRecorder()
 	f.handler.RollbackRelease(rollbackRecorder, rollbackRequest)
@@ -436,8 +403,8 @@ func TestReleaseLifecycle(t *testing.T) {
 		t.Fatalf("rollback release status = %v", rollbackRelease["status"])
 	}
 
-	// 详情同时返回 items 与 reviews。
-	detail := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/releases/1", "")
+	// 详情返回 items，不再包含 reviews。
+	detail := adminRequestAs("u1", http.MethodGet, "/config/v1/releases/1", "")
 	detail.SetPathValue("id", strconv.FormatInt(releaseA, 10))
 	detailRecorder := httptest.NewRecorder()
 	f.handler.GetRelease(detailRecorder, detail)
@@ -448,8 +415,11 @@ func TestReleaseLifecycle(t *testing.T) {
 	if err := json.Unmarshal(decodeEnvelope(t, detailRecorder).Data, &detailData); err != nil {
 		t.Fatalf("decode release detail: %v", err)
 	}
-	if len(detailData["items"].([]any)) != 1 || len(detailData["reviews"].([]any)) != 1 {
-		t.Fatalf("release detail must include items and reviews: %v", detailData)
+	if len(detailData["items"].([]any)) != 1 {
+		t.Fatalf("release detail must include items: %v", detailData)
+	}
+	if _, ok := detailData["reviews"]; ok {
+		t.Fatalf("release detail must not include reviews: %v", detailData)
 	}
 }
 
@@ -457,13 +427,13 @@ func TestListNamespacesAndItems(t *testing.T) {
 	f := newFixture(t)
 	f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
 
-	nsRequest := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/namespaces", "")
+	nsRequest := adminRequestAs("u1", http.MethodGet, "/config/v1/namespaces", "")
 	nsRecorder := httptest.NewRecorder()
 	f.handler.ListNamespaces(nsRecorder, nsRequest)
 	if nsRecorder.Code != http.StatusOK {
 		t.Fatalf("list namespaces status = %d (body=%s)", nsRecorder.Code, nsRecorder.Body.String())
 	}
-	keysRequest := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/namespaces/platform/keys", "")
+	keysRequest := adminRequestAs("u1", http.MethodGet, "/config/v1/namespaces/platform/keys", "")
 	keysRecorder := httptest.NewRecorder()
 	f.handler.ListDeclaredKeys(keysRecorder, keysRequest)
 	if keysRecorder.Code != http.StatusOK {
@@ -514,7 +484,7 @@ func TestListNamespacesAndItems(t *testing.T) {
 
 	// 列表按 env / namespace / status 过滤，并回显分页参数。
 	listRequest := adminRequestAs("u1", http.MethodGet,
-		"/admin/v1/configs/items?env=prod&namespace=platform&status=draft&page=1&page_size=10", "")
+		"/config/v1/items?env=prod&namespace=platform&status=draft&page=1&page_size=10", "")
 	listRecorder := httptest.NewRecorder()
 	f.handler.ListItems(listRecorder, listRequest)
 	if listRecorder.Code != http.StatusOK {
@@ -540,7 +510,7 @@ func TestListNamespacesAndItems(t *testing.T) {
 
 	// 无命中时 items 必须是空数组而不是 null，前端可直接渲染空态。
 	emptyRequest := adminRequestAs("u1", http.MethodGet,
-		"/admin/v1/configs/items?env=prod&namespace=platform&status=active", "")
+		"/config/v1/items?env=prod&namespace=platform&status=active", "")
 	emptyRecorder := httptest.NewRecorder()
 	f.handler.ListItems(emptyRecorder, emptyRequest)
 	if emptyRecorder.Code != http.StatusOK {
@@ -558,7 +528,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 
 	releaseBody := `{"env":"prod","namespace":"platform","name":"list release","strategy":"all","entries":[{"item_id":` +
 		strconv.FormatInt(itemID, 10) + `,"item_version":1}]}`
-	createRequest := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/releases", releaseBody)
+	createRequest := adminRequestAs("u1", http.MethodPost, "/config/v1/releases", releaseBody)
 	createRecorder := httptest.NewRecorder()
 	f.handler.CreateRelease(createRecorder, createRequest)
 	if createRecorder.Code != http.StatusCreated {
@@ -571,7 +541,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	releaseID := int64(created["id"].(float64))
 
 	listRequest := adminRequestAs("u1", http.MethodGet,
-		"/admin/v1/configs/releases?env=prod&namespace=platform&status=draft&page=1&page_size=5", "")
+		"/config/v1/releases?env=prod&namespace=platform&status=draft&page=1&page_size=5", "")
 	listRecorder := httptest.NewRecorder()
 	f.handler.ListReleases(listRecorder, listRequest)
 	if listRecorder.Code != http.StatusOK {
@@ -595,7 +565,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 
 	keywordRequest := adminRequestAs("u1", http.MethodGet,
-		"/admin/v1/configs/releases?env=prod&namespace=platform&keyword=LIST&owner=u1", "")
+		"/config/v1/releases?env=prod&namespace=platform&keyword=LIST&owner=u1", "")
 	keywordRecorder := httptest.NewRecorder()
 	f.handler.ListReleases(keywordRecorder, keywordRequest)
 	if keywordRecorder.Code != http.StatusOK {
@@ -603,7 +573,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 
 	cancelRequest := adminRequestAs("u1", http.MethodPost,
-		"/admin/v1/configs/releases/"+strconv.FormatInt(releaseID, 10)+"/cancel",
+		"/config/v1/releases/"+strconv.FormatInt(releaseID, 10)+"/cancel",
 		`{"reason":"需求变更"}`)
 	cancelRequest.SetPathValue("id", strconv.FormatInt(releaseID, 10))
 	cancelRecorder := httptest.NewRecorder()
@@ -631,7 +601,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			request := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/releases/"+tc.id, "")
+			request := adminRequestAs("u1", http.MethodGet, "/config/v1/releases/"+tc.id, "")
 			request.SetPathValue("id", tc.id)
 			recorder := httptest.NewRecorder()
 			f.handler.GetRelease(recorder, request)
@@ -642,7 +612,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 
 	// 空发布单必须 400：没有条目就没有快照语义。
-	emptyEntries := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/releases",
+	emptyEntries := adminRequestAs("u1", http.MethodPost, "/config/v1/releases",
 		`{"env":"prod","namespace":"platform","name":"empty","strategy":"all","entries":[]}`)
 	emptyRecorder := httptest.NewRecorder()
 	f.handler.CreateRelease(emptyRecorder, emptyEntries)
@@ -651,7 +621,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 
 	// 陈旧 expected_version 必须 409，提示前端刷新后重试。
-	staleRequest := adminRequestAs("u1", http.MethodPut, "/admin/v1/configs/items/1",
+	staleRequest := adminRequestAs("u1", http.MethodPut, "/config/v1/items/1",
 		`{"value":"debug","expected_version":99}`)
 	staleRequest.SetPathValue("id", strconv.FormatInt(itemID, 10))
 	staleRecorder := httptest.NewRecorder()
@@ -661,7 +631,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	}
 
 	// 不存在的版本号返回 404。
-	missingVersion := adminRequestAs("u1", http.MethodGet, "/admin/v1/configs/items/1/versions/9", "")
+	missingVersion := adminRequestAs("u1", http.MethodGet, "/config/v1/items/1/versions/9", "")
 	missingVersion.SetPathValue("id", strconv.FormatInt(itemID, 10))
 	missingVersion.SetPathValue("version", "9")
 	missingRecorder := httptest.NewRecorder()
@@ -680,7 +650,7 @@ func TestCreateReleaseRejectsGradualStrategy(t *testing.T) {
 	body := `{"env":"prod","namespace":"platform","name":"灰度","strategy":"percentage",` +
 		`"target_rule_json":"{\"percentage\":5000}","entries":[{"item_id":` +
 		strconv.FormatInt(itemID, 10) + `,"item_version":1}]}`
-	request := adminRequestAs("u1", http.MethodPost, "/admin/v1/configs/releases", body)
+	request := adminRequestAs("u1", http.MethodPost, "/config/v1/releases", body)
 	recorder := httptest.NewRecorder()
 	f.handler.CreateRelease(recorder, request)
 	if recorder.Code != http.StatusBadRequest {

@@ -59,7 +59,7 @@ func TestHotRateLimitTakesEffectOnPublish(t *testing.T) {
 	}))
 	call := func() int {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 		return rec.Code
 	}
 

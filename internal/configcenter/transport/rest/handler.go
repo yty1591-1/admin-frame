@@ -142,7 +142,7 @@ type namespaceListResponse struct {
 	Total int             `json:"total"`
 }
 
-// ListNamespaces 处理 GET /admin/v1/configs/namespaces。
+// ListNamespaces 处理 GET /config/v1/namespaces。
 func (h *Handler) ListNamespaces(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	namespaces := h.specs.Namespaces()
@@ -175,7 +175,7 @@ type declaredKeyListResponse struct {
 	Total int               `json:"total"`
 }
 
-// ListDeclaredKeys 处理 GET /admin/v1/configs/namespaces/{namespace}/keys（CC-R-12/17）。
+// ListDeclaredKeys 处理 GET /config/v1/namespaces/{namespace}/keys（CC-R-12/17）。
 func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	namespace := namespaceFromPath(r)
@@ -277,7 +277,7 @@ func (h *Handler) itemDetail(ctx context.Context, item domain.Item) (itemRespons
 	return view, nil
 }
 
-// ListItems 处理 GET /admin/v1/configs/items。
+// ListItems 处理 GET /config/v1/items。
 func (h *Handler) ListItems(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	page, err := pagination.ParseWith(r, h.pageCfg)
@@ -316,7 +316,7 @@ type createItemRequest struct {
 	ChangeSummary string     `json:"change_summary"`
 }
 
-// CreateItem 处理 POST /admin/v1/configs/items。
+// CreateItem 处理 POST /config/v1/items。
 func (h *Handler) CreateItem(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -361,7 +361,7 @@ func (h *Handler) CreateItem(w http.ResponseWriter, r *http.Request) {
 	apiresp.JSON(w, http.StatusCreated, 0, "created", view, traceID)
 }
 
-// GetItem 处理 GET /admin/v1/configs/items/{id}。
+// GetItem 处理 GET /config/v1/items/{id}。
 func (h *Handler) GetItem(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	id, err := parseID(r.PathValue("id"))
@@ -393,7 +393,7 @@ type transitionItemRequest struct {
 	ExpectedVersion *int64 `json:"expected_version"`
 }
 
-// UpdateValue 处理 PUT /admin/v1/configs/items/{id}（只追加新版本）。
+// UpdateValue 处理 PUT /config/v1/items/{id}（只追加新版本）。
 func (h *Handler) UpdateValue(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -448,7 +448,7 @@ func (h *Handler) UpdateValue(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, view, traceID)
 }
 
-// TransitionItem 处理 POST /admin/v1/configs/items/{id}/transition（CC-R-06）。
+// TransitionItem 处理 POST /config/v1/items/{id}/transition（CC-R-06）。
 func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -537,7 +537,7 @@ func toVersionView(version domain.ItemVersion, sensitive bool) itemVersionRespon
 	return view
 }
 
-// ListVersions 处理 GET /admin/v1/configs/items/{id}/versions。
+// ListVersions 处理 GET /config/v1/items/{id}/versions。
 func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	id, err := parseID(r.PathValue("id"))
@@ -569,7 +569,7 @@ func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	}, traceID)
 }
 
-// GetVersion 处理 GET /admin/v1/configs/items/{id}/versions/{version}。
+// GetVersion 处理 GET /config/v1/items/{id}/versions/{version}。
 func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	id, err := parseID(r.PathValue("id"))
@@ -612,15 +612,11 @@ type releaseResponse struct {
 	SnapshotKeyID     string              `json:"snapshot_key_id,omitempty"`
 	SnapshotSignature string              `json:"snapshot_signature,omitempty"`
 	BasedOnReleaseID  *int64              `json:"based_on_release_id"`
-	CreatedBy         string              `json:"created_by"`
-	SubmittedBy       string              `json:"submitted_by"`
-	ApprovedBy        string              `json:"approved_by"`
-	ApprovedAt        *string             `json:"approved_at"`
-	PublishedAt       *string             `json:"published_at"`
-	CreatedAt         string              `json:"created_at"`
-	UpdatedAt         string              `json:"updated_at"`
-	Items             []releaseItemView   `json:"items,omitempty"`
-	Reviews           []releaseReviewView `json:"reviews,omitempty"`
+	CreatedBy        string            `json:"created_by"`
+	PublishedAt      *string           `json:"published_at"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
+	Items            []releaseItemView `json:"items,omitempty"`
 }
 
 type releaseItemView struct {
@@ -628,15 +624,6 @@ type releaseItemView struct {
 	ItemVersion int64  `json:"item_version"`
 	ConfigKey   string `json:"config_key"`
 	ValueHash   string `json:"value_hash"`
-}
-
-type releaseReviewView struct {
-	ID        int64  `json:"id"`
-	ReleaseID int64  `json:"release_id"`
-	Reviewer  string `json:"reviewer"`
-	Decision  string `json:"decision"`
-	Comment   string `json:"comment"`
-	CreatedAt string `json:"created_at"`
 }
 
 type releaseListResponse struct {
@@ -663,9 +650,6 @@ func toReleaseView(release domain.Release) releaseResponse {
 		SnapshotSignature: release.SnapshotSignature,
 		BasedOnReleaseID:  release.BasedOnReleaseID,
 		CreatedBy:         release.CreatedBy,
-		SubmittedBy:       release.SubmittedBy,
-		ApprovedBy:        release.ApprovedBy,
-		ApprovedAt:        formatTimePtr(release.ApprovedAt),
 		PublishedAt:       formatTimePtr(release.PublishedAt),
 		CreatedAt:         formatTime(release.CreatedAt),
 		UpdatedAt:         formatTime(release.UpdatedAt),
@@ -688,7 +672,7 @@ type createReleaseRequest struct {
 	BasedOnReleaseID *int64                `json:"based_on_release_id"`
 }
 
-// CreateRelease 处理 POST /admin/v1/configs/releases。
+// CreateRelease 处理 POST /config/v1/releases。
 func (h *Handler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -735,7 +719,7 @@ func (h *Handler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	apiresp.JSON(w, http.StatusCreated, 0, "created", toReleaseView(release), traceID)
 }
 
-// ListReleases 处理 GET /admin/v1/configs/releases。
+// ListReleases 处理 GET /config/v1/releases。
 func (h *Handler) ListReleases(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	page, err := pagination.ParseWith(r, h.pageCfg)
@@ -768,7 +752,7 @@ func (h *Handler) ListReleases(w http.ResponseWriter, r *http.Request) {
 	}, traceID)
 }
 
-// GetRelease 处理 GET /admin/v1/configs/releases/{id}（release + items + reviews）。
+// GetRelease 处理 GET /config/v1/releases/{id}（release + items）。
 func (h *Handler) GetRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	id, err := parseID(r.PathValue("id"))
@@ -786,11 +770,6 @@ func (h *Handler) GetRelease(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	reviews, err := h.releases.ListReviews(r.Context(), id)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
 	view := toReleaseView(release)
 	view.Items = make([]releaseItemView, 0, len(items))
 	for _, item := range items {
@@ -801,103 +780,14 @@ func (h *Handler) GetRelease(w http.ResponseWriter, r *http.Request) {
 			ValueHash:   item.ValueHash,
 		})
 	}
-	view.Reviews = make([]releaseReviewView, 0, len(reviews))
-	for _, review := range reviews {
-		view.Reviews = append(view.Reviews, releaseReviewView{
-			ID:        review.ID,
-			ReleaseID: review.ReleaseID,
-			Reviewer:  review.Reviewer,
-			Decision:  string(review.Decision),
-			Comment:   review.Comment,
-			CreatedAt: formatTime(review.CreatedAt),
-		})
-	}
 	apiresp.OK(w, view, traceID)
-}
-
-// SubmitRelease 处理 POST /admin/v1/configs/releases/{id}/submit。
-func (h *Handler) SubmitRelease(w http.ResponseWriter, r *http.Request) {
-	traceID := apiresp.TraceIDFromContext(r.Context())
-	auditActor, err := actor(r)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	id, err := parseID(r.PathValue("id"))
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	var release domain.Release
-	err = h.withinTx(r.Context(), func(ctx context.Context) error {
-		updated, submitErr := h.releases.Submit(ctx, id, auditActor)
-		if submitErr != nil {
-			return submitErr
-		}
-		release = updated
-		return nil
-	})
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	apiresp.OK(w, toReleaseView(release), traceID)
-}
-
-type approveRequest struct {
-	Decision string `json:"decision"`
-	Comment  string `json:"comment"`
-}
-
-// ApproveRelease 处理 POST /admin/v1/configs/releases/{id}/approve。
-func (h *Handler) ApproveRelease(w http.ResponseWriter, r *http.Request) {
-	traceID := apiresp.TraceIDFromContext(r.Context())
-	auditActor, err := actor(r)
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	id, err := parseID(r.PathValue("id"))
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	var body approveRequest
-	if err := decodeJSON(r, &body); err != nil {
-		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
-		return
-	}
-	decision := domain.ReviewDecision(strings.TrimSpace(body.Decision))
-	if !decision.Valid() {
-		apiresp.FromError(w, apperr.BadRequest("decision must be approved or rejected"), traceID)
-		return
-	}
-	var release domain.Release
-	err = h.withinTx(r.Context(), func(ctx context.Context) error {
-		updated, approveErr := h.releases.Approve(ctx, app.ApproveInput{
-			ReleaseID: id,
-			Decision:  decision,
-			Comment:   body.Comment,
-			Actor:     auditActor,
-		})
-		if approveErr != nil {
-			return approveErr
-		}
-		release = updated
-		return nil
-	})
-	if err != nil {
-		apiresp.FromError(w, err, traceID)
-		return
-	}
-	apiresp.OK(w, toReleaseView(release), traceID)
 }
 
 type cancelReleaseRequest struct {
 	Reason string `json:"reason"`
 }
 
-// CancelRelease 处理 POST /admin/v1/configs/releases/{id}/cancel（CC-R-16）。
+// CancelRelease 处理 POST /config/v1/releases/{id}/cancel（CC-R-16）。
 func (h *Handler) CancelRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -935,7 +825,7 @@ type publishRequest struct {
 	ExpectedPointerVersion *int64 `json:"expected_pointer_version"`
 }
 
-// PublishRelease 处理 POST /admin/v1/configs/releases/{id}/publish。
+// PublishRelease 处理 POST /config/v1/releases/{id}/publish。
 func (h *Handler) PublishRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -971,12 +861,11 @@ func (h *Handler) PublishRelease(w http.ResponseWriter, r *http.Request) {
 
 type rollbackRequest struct {
 	ExpectedPointerVersion *int64 `json:"expected_pointer_version"`
-	Comment                string `json:"comment"`
-	BreakGlass             bool   `json:"break_glass"`
-	BreakGlassReason       string `json:"break_glass_reason"`
+	Reason                 string `json:"reason"`
+	Comment                string `json:"comment"` // 兼容一个版本；与 reason 同时出现时以 reason 为准
 }
 
-// RollbackRelease 处理 POST /admin/v1/configs/releases/{id}/rollback。
+// RollbackRelease 处理 POST /config/v1/releases/{id}/rollback。
 func (h *Handler) RollbackRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	auditActor, err := actor(r)
@@ -990,18 +879,21 @@ func (h *Handler) RollbackRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body rollbackRequest
-	if err := decodeOptionalJSON(r, &body); err != nil {
+	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
+	}
+	reason := strings.TrimSpace(body.Reason)
+	if reason == "" {
+		reason = strings.TrimSpace(body.Comment)
 	}
 	var release domain.Release
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		updated, rollbackErr := h.releases.Rollback(ctx, app.RollbackInput{
 			TargetReleaseID:        id,
-			Description:            body.Comment,
+			Reason:                 reason,
+			Description:            reason,
 			ExpectedPointerVersion: body.ExpectedPointerVersion,
-			BreakGlass:             body.BreakGlass,
-			BreakGlassReason:       body.BreakGlassReason,
 			Actor:                  auditActor,
 		})
 		if rollbackErr != nil {

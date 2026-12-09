@@ -21,7 +21,6 @@ func TestMetricsExposeM1Series(t *testing.T) {
 
 	metrics.ObserveAdminRequest(observability.RouteReleasesPublish, 200, 10*time.Millisecond)
 	metrics.ObserveAdminRequest(observability.RouteReleasesPublish, 409, 5*time.Millisecond)
-	metrics.SetPendingApproval("platform", 2)
 
 	now := time.Now().UTC()
 	metrics.ObserveClientRefresh(configclient.RefreshEvent{
@@ -48,7 +47,6 @@ func TestMetricsExposeM1Series(t *testing.T) {
 	families := gatherFamilies(t, registry)
 	assertMetric(t, families, "config_admin_request_total", 2)
 	assertMetric(t, families, "config_release_publish_total", 2)
-	assertMetric(t, families, "config_release_pending_approval", 2)
 	assertMetric(t, families, "config_client_fetch_total", 2)
 	assertMetric(t, families, "config_client_snapshot_age_seconds", 360)
 	assertMetric(t, families, "config_client_version", 7)

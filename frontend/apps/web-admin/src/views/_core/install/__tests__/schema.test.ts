@@ -4,7 +4,7 @@ import type {
   InstallSchema,
   SchemaDefault,
   SchemaField,
-} from '#/api/configcenter/install';
+} from '#/api/install';
 
 import { describe, expect, it } from 'vitest';
 

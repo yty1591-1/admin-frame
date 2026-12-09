@@ -110,8 +110,6 @@ const (
 	PermConfigWrite PermissionCode = "config:write"
 	// PermConfigPublish 发布配置 Release。
 	PermConfigPublish PermissionCode = "config:publish"
-	// PermConfigApprove 审批配置发布。
-	PermConfigApprove PermissionCode = "config:approve"
 	// PermConfigSecretRead 查看业务密钥元数据（不含明文）。
 	PermConfigSecretRead PermissionCode = "config:secret:read" //nolint:gosec // G101: 权限码常量，非凭据。
 	// PermConfigSecretWrite 创建、轮换、吊销业务密钥（明文一次性输入）。

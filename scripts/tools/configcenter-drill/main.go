@@ -1,6 +1,6 @@
 // Command configcenter-drill 在本机 MySQL 上执行配置中心拉取模型演练取证（ADR-0016）。
 //
-// 覆盖：首次播种 → 改热更键 → 双人审批发布 → SnapshotService 拉取 → 回滚 →
+// 覆盖：首次播种 → 改热更键 → 草稿直接发布 → SnapshotService 拉取 → 回滚 →
 // 本地 DirCache 落盘与完整性校验。
 //
 // 用法：
@@ -116,7 +116,6 @@ func run(outDir, envName, namespace, dsn string) error {
 	}
 
 	writer := app.Actor{SubjectID: "drill-writer", ActorType: "user", Channel: "admin", TraceID: "drill-1"}
-	reviewer := app.Actor{SubjectID: "drill-reviewer", ActorType: "user", Channel: "admin", TraceID: "drill-2"}
 
 	var seedResult app.BootstrapResult
 	if err := db.WithinUnitOfWork(ctx, sqlDB, nil, func(txCtx context.Context) error {
@@ -158,15 +157,6 @@ func run(outDir, envName, namespace, dsn string) error {
 		if cerr != nil {
 			return cerr
 		}
-		if _, cerr = releases.Submit(txCtx, release.ID, writer); cerr != nil {
-			return cerr
-		}
-		if _, cerr = releases.Approve(txCtx, app.ApproveInput{
-			ReleaseID: release.ID, Decision: domain.DecisionApproved,
-			Comment: "drill", Actor: reviewer,
-		}); cerr != nil {
-			return cerr
-		}
 		published, cerr = releases.Publish(txCtx, release.ID, nil, writer)
 		return cerr
 	}); err != nil {
@@ -185,11 +175,10 @@ func run(outDir, envName, namespace, dsn string) error {
 	if err := db.WithinUnitOfWork(ctx, sqlDB, nil, func(txCtx context.Context) error {
 		var rerr error
 		rollback, rerr = releases.Rollback(txCtx, app.RollbackInput{
-			TargetReleaseID:  seedResult.ReleaseID,
-			Name:             "drill-rollback",
-			BreakGlass:       true,
-			BreakGlassReason: "configcenter local drill",
-			Actor:            writer,
+			TargetReleaseID: seedResult.ReleaseID,
+			Name:            "drill-rollback",
+			Reason:          "configcenter local drill",
+			Actor:           writer,
 		})
 		return rerr
 	}); err != nil {

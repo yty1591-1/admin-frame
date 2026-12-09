@@ -245,59 +245,36 @@ func TestReleaseRepositoryTransition(t *testing.T) {
 		t.Fatalf("create release: %v", err)
 	}
 
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "admin", testNow); !errors.Is(err, domain.ErrStateConflict) {
-		t.Fatalf("draft->active must be ErrStateConflict, got %v", err)
-	}
-	if err := repos.Releases.Transition(ctx, 404, domain.ReleaseStatusDraft, domain.ReleaseStatusPendingReview, "admin", testNow); !errors.Is(err, domain.ErrNotFound) {
+	if err := repos.Releases.Transition(ctx, 404, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "admin", testNow); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing release must be ErrNotFound, got %v", err)
 	}
-
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusPendingReview, "submitter", testNow); err != nil {
-		t.Fatalf("submit: %v", err)
-	}
-	submitted, err := repos.Releases.Get(ctx, release.ID)
-	if err != nil || submitted.Status != domain.ReleaseStatusPendingReview || submitted.SubmittedBy != "submitter" {
-		t.Fatalf("submitted mismatch: %v %+v", err, submitted)
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusActive, domain.ReleaseStatusDraft, "submitter", testNow); !errors.Is(err, domain.ErrStateConflict) {
+		t.Fatalf("active->draft must be ErrStateConflict, got %v", err)
 	}
 
-	// 前置状态已变化，重复提交必须冲突。
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusPendingReview, "submitter", testNow); !errors.Is(err, domain.ErrStateConflict) {
-		t.Fatalf("re-submit must be ErrStateConflict, got %v", err)
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "publisher", testNow); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	active, err := repos.Releases.Get(ctx, release.ID)
+	if err != nil || active.Status != domain.ReleaseStatusActive || active.PublishedAt == nil {
+		t.Fatalf("active mismatch: %v %+v", err, active)
 	}
 
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusPendingReview, domain.ReleaseStatusApproved, "reviewer", testNow); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-	approved, err := repos.Releases.Get(ctx, release.ID)
-	if err != nil || approved.ApprovedBy != "reviewer" || approved.ApprovedAt == nil {
-		t.Fatalf("approved mismatch: %v %+v", err, approved)
-	}
-}
-
-func TestReleaseRepositoryReviews(t *testing.T) {
-	repos := memory.New()
-	ctx := context.Background()
-
-	release := newRelease(1, 1)
-	if err := repos.Releases.Create(ctx, release, nil); err != nil {
-		t.Fatalf("create release: %v", err)
+	// 前置状态已变化，重复发布必须冲突。
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "publisher", testNow); !errors.Is(err, domain.ErrStateConflict) {
+		t.Fatalf("re-publish must be ErrStateConflict, got %v", err)
 	}
 
-	late := domain.ReleaseReview{ID: 2, ReleaseID: release.ID, Reviewer: "b", Decision: domain.DecisionApproved, CreatedAt: testNow.Add(time.Minute)}
-	early := domain.ReleaseReview{ID: 1, ReleaseID: release.ID, Reviewer: "a", Decision: domain.DecisionApproved, CreatedAt: testNow}
-	if err := repos.Releases.AppendReview(ctx, late); err != nil {
-		t.Fatalf("append late review: %v", err)
+	draft := newRelease(2, 2)
+	if err := repos.Releases.Create(ctx, draft, nil); err != nil {
+		t.Fatalf("create draft: %v", err)
 	}
-	if err := repos.Releases.AppendReview(ctx, early); err != nil {
-		t.Fatalf("append early review: %v", err)
+	if err := repos.Releases.Transition(ctx, draft.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusCancelled, "owner", testNow); err != nil {
+		t.Fatalf("cancel: %v", err)
 	}
-	if err := repos.Releases.AppendReview(ctx, early); !errors.Is(err, domain.ErrDuplicateKey) {
-		t.Fatalf("duplicate review must be ErrDuplicateKey, got %v", err)
-	}
-
-	reviews, err := repos.Releases.ListReviews(ctx, release.ID)
-	if err != nil || len(reviews) != 2 || reviews[0].Reviewer != "a" || reviews[1].Reviewer != "b" {
-		t.Fatalf("reviews order mismatch: %v %+v", err, reviews)
+	cancelled, err := repos.Releases.Get(ctx, draft.ID)
+	if err != nil || cancelled.Status != domain.ReleaseStatusCancelled {
+		t.Fatalf("cancelled mismatch: %v %+v", err, cancelled)
 	}
 }
 

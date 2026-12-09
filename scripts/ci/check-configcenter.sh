@@ -74,7 +74,7 @@ fi
 
 echo "==> CC-02: permission seeds"
 # config:read / config:write 在 IAM 基线（000003）已存在；配置中心迁移补齐发布与审批四点。
-for permission in config:read config:write config:approve config:publish; do
+for permission in config:read config:write config:publish; do
   if grep -REq "'${permission}'" migrations/*.up.sql; then
     ok "权限点 ${permission}"
   else
@@ -85,18 +85,18 @@ done
 echo "==> CC-03: audit actions"
 for action in config.change config.bootstrap.completed config.install.begin \
   config.install.apply config.install.import config.install.complete config.install.fail \
-  config.release.publish config.release.rollback config.release.approve; do
+  config.release.publish config.release.rollback; do
   require_grep "internal/shared/audit/actions.go" "\"${action}\"" "审计动作 ${action}"
 done
 
 echo "==> CC-04: OpenAPI contract"
-require_file "api/openapi/paths/admin/configcenter.yaml" "配置中心 OpenAPI 路径文件"
-if [[ -f "api/openapi/admin.yaml" ]]; then
-  refs="$(grep -c "paths/admin/configcenter.yaml" api/openapi/admin.yaml || true)"
+require_file "api/openapi/paths/config/configcenter.yaml" "配置中心 OpenAPI 路径文件"
+if [[ -f "api/openapi/config.yaml" ]]; then
+  refs="$(grep -c "paths/config/configcenter.yaml" api/openapi/config.yaml || true)"
   if [[ "${refs}" -ge 10 ]]; then
-    ok "admin.yaml 引用配置中心路径 ${refs} 处（>= 10）"
+    ok "config.yaml 引用配置中心路径 ${refs} 处（>= 10）"
   else
-    fail "admin.yaml 仅引用配置中心路径 ${refs} 处，期望 >= 10"
+    fail "config.yaml 仅引用配置中心路径 ${refs} 处，期望 >= 10"
   fi
 fi
 
@@ -281,11 +281,11 @@ for action in config.secret.create config.secret.rotate config.secret.revoke \
   config.secret.grant config.secret.resolve; do
   require_grep "internal/shared/audit/actions.go" "\"${action}\"" "审计动作 ${action}"
 done
-require_file "api/openapi/paths/admin/secrets.yaml" "密钥管理 OpenAPI 路径"
-require_file "api/openapi/schemas/admin/secrets.yaml" "密钥管理 OpenAPI schema"
+require_file "api/openapi/paths/config/secrets.yaml" "密钥管理 OpenAPI 路径"
+require_file "api/openapi/schemas/config/secrets.yaml" "密钥管理 OpenAPI schema"
 require_file "api/openapi/internal.yaml" "config-api 内部 OpenAPI"
 require_file "api/openapi/paths/internal/secrets.yaml" "内部 resolve 路径"
-require_grep "api/openapi/admin.yaml" "paths/admin/secrets.yaml" "admin.yaml 引用密钥路径"
+require_grep "api/openapi/config.yaml" "paths/config/secrets.yaml" "config.yaml 引用密钥路径"
 require_file "pkg/envelope/envelope.go" "信封加密实现"
 require_file "pkg/secretclient/client.go" "密钥解析 SDK"
 require_file "cmd/config-api/main.go" "config-api 入口"
@@ -346,9 +346,9 @@ require_grep "docs/standards/config-standards.md" "3\.1\.1 永久排除" "CONFIG
 require_grep "internal/configcenter/spec/hot.go" "var HotKeys" "ADR-0015 HotKeys 白名单"
 require_grep "internal/configcenter/transport/rest/handler.go" "HotWhitelist" \
   "声明键响应含 hot_whitelist"
-require_grep "api/openapi/schemas/admin/configcenter.yaml" "hot_whitelist" \
+require_grep "api/openapi/schemas/config/configcenter.yaml" "hot_whitelist" \
   "OpenAPI ConfigDeclaredKey.hot_whitelist"
-require_grep "api/openapi/paths/admin/configcenter.yaml" \
+require_grep "api/openapi/paths/config/configcenter.yaml" \
   "admin-v1-configs-releases-by-id-cancel" "OpenAPI Release Cancel"
 require_grep "internal/configcenter/transport/admin/router.go" \
   "releases/{id}/cancel" "管理面 Cancel 路由"

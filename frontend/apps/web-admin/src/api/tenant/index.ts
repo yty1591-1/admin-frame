@@ -2,7 +2,7 @@ import type { Tenant, TenantListData, TenantListParams } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from '../configcenter/types';
+import { toPageQuery } from '../pagination';
 
 export * from './types';
 
@@ -14,9 +14,7 @@ export interface TenantCreatePayload {
 }
 
 /** 查询租户列表。 */
-export async function listTenantsApi(
-  params: TenantListParams = {},
-): Promise<TenantListData> {
+export async function listTenantsApi(params: TenantListParams = {}): Promise<TenantListData> {
   return requestClient.get<TenantListData>('/tenants', {
     params: toPageQuery(params),
   });
@@ -28,8 +26,6 @@ export async function getTenantApi(id: string): Promise<Tenant> {
 }
 
 /** 创建租户（初始 pending）。 */
-export async function createTenantApi(
-  payload: TenantCreatePayload,
-): Promise<Tenant> {
+export async function createTenantApi(payload: TenantCreatePayload): Promise<Tenant> {
   return requestClient.post<Tenant>('/tenants', payload);
 }

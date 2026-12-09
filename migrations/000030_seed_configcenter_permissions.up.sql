@@ -12,7 +12,6 @@ INSERT INTO iam_permission
     (code, name, channel, data_bearing, sort, status, created_at, updated_at)
 VALUES
     ('config:publish', '发布配置', 'admin', 0, 375, 'active', @now, @now),
-    ('config:approve', '审批配置发布', 'admin', 0, 385, 'active', @now, @now),
     ('config:secret:read', '查看密钥元数据', 'admin', 0, 395, 'active', @now, @now),
     ('config:secret:write', '管理业务密钥', 'admin', 0, 405, 'active', @now, @now),
     ('config:secret:approve', '审批密钥操作', 'admin', 0, 415, 'active', @now, @now)
@@ -30,7 +29,7 @@ SET @role_id := (SELECT id FROM iam_role
 INSERT INTO iam_role_permission (role_id, permission_code, granted_by, created_at)
 SELECT @role_id, p.code, 'migration-configcenter-domain', @now
 FROM iam_permission p
-WHERE p.code IN ('config:publish', 'config:approve', 'config:secret:read',
+WHERE p.code IN ('config:publish', 'config:secret:read',
                  'config:secret:write', 'config:secret:approve')
   AND @role_id IS NOT NULL
 ON DUPLICATE KEY UPDATE granted_by = VALUES(granted_by);

@@ -43,7 +43,6 @@ type store struct {
 	releases   map[int64]domain.Release
 	releaseNos map[string]int64
 	relItems   map[int64][]domain.ReleaseItem
-	reviews    map[int64][]domain.ReleaseReview
 	pointers   map[string]domain.Pointer
 	installs   map[string]domain.InstallState
 }
@@ -56,7 +55,6 @@ func newStore() *store {
 		releases:   make(map[int64]domain.Release),
 		releaseNos: make(map[string]int64),
 		relItems:   make(map[int64][]domain.ReleaseItem),
-		reviews:    make(map[int64][]domain.ReleaseReview),
 		pointers:   make(map[string]domain.Pointer),
 		installs:   make(map[string]domain.InstallState),
 	}
@@ -310,15 +308,10 @@ func (r *releaseRepository) Transition(_ context.Context, id int64, from, to dom
 	}
 	release.Status = to
 	release.UpdatedAt = at
-	switch to {
-	case domain.ReleaseStatusPendingReview:
-		release.SubmittedBy = actor
-	case domain.ReleaseStatusApproved:
-		release.ApprovedBy = actor
-		release.ApprovedAt = timePtr(at)
-	case domain.ReleaseStatusActive:
+	if to == domain.ReleaseStatusActive {
 		release.PublishedAt = timePtr(at)
 	}
+	_ = actor // 发布迁移不再回写 submitted_by / approved_by
 	r.store.releases[id] = release
 	return nil
 }
@@ -345,33 +338,6 @@ func (r *releaseRepository) ListItems(_ context.Context, releaseID int64) ([]dom
 	items := append([]domain.ReleaseItem(nil), r.store.relItems[releaseID]...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ItemID < items[j].ItemID })
 	return items, nil
-}
-
-// AppendReview 追加审批记录；ID 冲突返回 domain.ErrDuplicateKey。
-func (r *releaseRepository) AppendReview(_ context.Context, review domain.ReleaseReview) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	for _, existing := range r.store.reviews[review.ReleaseID] {
-		if existing.ID == review.ID {
-			return domain.ErrDuplicateKey
-		}
-	}
-	r.store.reviews[review.ReleaseID] = append(r.store.reviews[review.ReleaseID], review)
-	return nil
-}
-
-// ListReviews 返回审批记录（按 created_at、id 升序）。
-func (r *releaseRepository) ListReviews(_ context.Context, releaseID int64) ([]domain.ReleaseReview, error) {
-	r.store.mu.RLock()
-	defer r.store.mu.RUnlock()
-	reviews := append([]domain.ReleaseReview(nil), r.store.reviews[releaseID]...)
-	sort.Slice(reviews, func(i, j int) bool {
-		if reviews[i].CreatedAt.Equal(reviews[j].CreatedAt) {
-			return reviews[i].ID < reviews[j].ID
-		}
-		return reviews[i].CreatedAt.Before(reviews[j].CreatedAt)
-	})
-	return reviews, nil
 }
 
 // pointerRepository 实现 domain.PointerRepository。

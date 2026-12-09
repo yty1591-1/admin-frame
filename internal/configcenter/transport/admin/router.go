@@ -1,7 +1,7 @@
-// Package admin 提供 A 端配置中心管理路由（/admin/v1/configs/*）。
+// Package admin 提供 A 端配置中心管理路由（/config/v1/*）。
 //
-// 路由与权限点集中注册；读、写、审批、发布四权分离
-// （config:read / config:write / config:approve / config:publish），
+// 路由与权限点集中注册；读、写、发布三权分离
+// （config:read / config:write / config:publish），
 // 便于最小权限授予与职责分离。transport 只依赖 shared 契约，不 import
 // internal/platform（LAYER-01）。
 package admin
@@ -31,77 +31,72 @@ func Register(mux *http.ServeMux, h *rest.Handler, authMW func(http.Handler) htt
 	}
 	read := perm(string(iam.PermConfigRead))
 	write := perm(string(iam.PermConfigWrite))
-	approve := perm(string(iam.PermConfigApprove))
 	publish := perm(string(iam.PermConfigPublish))
 
 	// 路由必须以 mux.Handle("METHOD /path", ...) 字面量注册：
 	// tests/contract 的静态扫描依赖该字面量比对实现与 OpenAPI 契约，
 	// 换成变量或辅助函数会让契约测试判定为「死契约」。
-	mux.Handle("GET /admin/v1/configs/namespaces",
+	mux.Handle("GET /config/v1/namespaces",
 		observed(observer, RouteNamespaces, authMW(read(http.HandlerFunc(h.ListNamespaces)))))
-	mux.Handle("GET /admin/v1/configs/namespaces/{namespace}/keys",
+	mux.Handle("GET /config/v1/namespaces/{namespace}/keys",
 		observed(observer, RouteDeclaredKeys, authMW(read(http.HandlerFunc(h.ListDeclaredKeys)))))
 
-	mux.Handle("GET /admin/v1/configs/items",
+	mux.Handle("GET /config/v1/items",
 		observed(observer, RouteItemsList, authMW(read(http.HandlerFunc(h.ListItems)))))
-	mux.Handle("POST /admin/v1/configs/items",
+	mux.Handle("POST /config/v1/items",
 		observed(observer, RouteItemsCreate, authMW(write(http.HandlerFunc(h.CreateItem)))))
-	mux.Handle("GET /admin/v1/configs/items/{id}",
+	mux.Handle("GET /config/v1/items/{id}",
 		observed(observer, RouteItemsGet, authMW(read(http.HandlerFunc(h.GetItem)))))
-	mux.Handle("PUT /admin/v1/configs/items/{id}",
+	mux.Handle("PUT /config/v1/items/{id}",
 		observed(observer, RouteItemsUpdate, authMW(write(http.HandlerFunc(h.UpdateValue)))))
-	mux.Handle("POST /admin/v1/configs/items/{id}/transition",
+	mux.Handle("POST /config/v1/items/{id}/transition",
 		observed(observer, RouteItemsTransition, authMW(write(http.HandlerFunc(h.TransitionItem)))))
-	mux.Handle("GET /admin/v1/configs/items/{id}/versions",
+	mux.Handle("GET /config/v1/items/{id}/versions",
 		observed(observer, RouteVersionsList, authMW(read(http.HandlerFunc(h.ListVersions)))))
-	mux.Handle("GET /admin/v1/configs/items/{id}/versions/{version}",
+	mux.Handle("GET /config/v1/items/{id}/versions/{version}",
 		observed(observer, RouteVersionsGet, authMW(read(http.HandlerFunc(h.GetVersion)))))
 
-	mux.Handle("POST /admin/v1/configs/releases",
+	mux.Handle("POST /config/v1/releases",
 		observed(observer, RouteReleasesCreate, authMW(write(http.HandlerFunc(h.CreateRelease)))))
-	mux.Handle("GET /admin/v1/configs/releases",
+	mux.Handle("GET /config/v1/releases",
 		observed(observer, RouteReleasesList, authMW(read(http.HandlerFunc(h.ListReleases)))))
-	mux.Handle("GET /admin/v1/configs/releases/{id}",
+	mux.Handle("GET /config/v1/releases/{id}",
 		observed(observer, RouteReleasesGet, authMW(read(http.HandlerFunc(h.GetRelease)))))
-	mux.Handle("POST /admin/v1/configs/releases/{id}/submit",
-		observed(observer, RouteReleasesSubmit, authMW(write(http.HandlerFunc(h.SubmitRelease)))))
-	mux.Handle("POST /admin/v1/configs/releases/{id}/approve",
-		observed(observer, RouteReleasesApprove, authMW(approve(http.HandlerFunc(h.ApproveRelease)))))
-	mux.Handle("POST /admin/v1/configs/releases/{id}/publish",
+	mux.Handle("POST /config/v1/releases/{id}/publish",
 		observed(observer, RouteReleasesPublish, authMW(publish(http.HandlerFunc(h.PublishRelease)))))
-	mux.Handle("POST /admin/v1/configs/releases/{id}/rollback",
+	mux.Handle("POST /config/v1/releases/{id}/rollback",
 		observed(observer, RouteReleasesRollback, authMW(publish(http.HandlerFunc(h.RollbackRelease)))))
-	mux.Handle("POST /admin/v1/configs/releases/{id}/cancel",
+	mux.Handle("POST /config/v1/releases/{id}/cancel",
 		observed(observer, RouteReleasesCancel, authMW(write(http.HandlerFunc(h.CancelRelease)))))
 
 	secretRead := perm(string(iam.PermConfigSecretRead))
 	secretWrite := perm(string(iam.PermConfigSecretWrite))
 	secretApprove := perm(string(iam.PermConfigSecretApprove))
-	mux.Handle("GET /admin/v1/configs/secrets",
+	mux.Handle("GET /config/v1/secrets",
 		observed(observer, RouteSecretsList, authMW(secretRead(http.HandlerFunc(h.ListSecrets)))))
-	mux.Handle("POST /admin/v1/configs/secrets",
+	mux.Handle("POST /config/v1/secrets",
 		observed(observer, RouteSecretsCreate, authMW(secretWrite(http.HandlerFunc(h.CreateSecret)))))
-	mux.Handle("GET /admin/v1/configs/secrets/{id}",
+	mux.Handle("GET /config/v1/secrets/{id}",
 		observed(observer, RouteSecretsGet, authMW(secretRead(http.HandlerFunc(h.GetSecret)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/submit",
+	mux.Handle("POST /config/v1/secrets/{id}/submit",
 		observed(observer, RouteSecretsSubmit, authMW(secretWrite(http.HandlerFunc(h.SubmitSecret)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/approve",
+	mux.Handle("POST /config/v1/secrets/{id}/approve",
 		observed(observer, RouteSecretsApprove, authMW(secretApprove(http.HandlerFunc(h.ApproveSecret)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/rotate",
+	mux.Handle("POST /config/v1/secrets/{id}/rotate",
 		observed(observer, RouteSecretsRotate, authMW(secretWrite(http.HandlerFunc(h.RotateSecret)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/revoke",
+	mux.Handle("POST /config/v1/secrets/{id}/revoke",
 		observed(observer, RouteSecretsRevoke, authMW(secretWrite(http.HandlerFunc(h.RevokeSecret)))))
-	mux.Handle("GET /admin/v1/configs/secrets/{id}/versions",
+	mux.Handle("GET /config/v1/secrets/{id}/versions",
 		observed(observer, RouteSecretsVersions, authMW(secretRead(http.HandlerFunc(h.ListSecretVersions)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/versions/{version}/activate",
+	mux.Handle("POST /config/v1/secrets/{id}/versions/{version}/activate",
 		observed(observer, RouteSecretsActivate, authMW(secretWrite(http.HandlerFunc(h.ActivateSecretVersion)))))
-	mux.Handle("GET /admin/v1/configs/secrets/{id}/grants",
+	mux.Handle("GET /config/v1/secrets/{id}/grants",
 		observed(observer, RouteSecretsGrantsList, authMW(secretRead(http.HandlerFunc(h.ListSecretGrants)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/grants",
+	mux.Handle("POST /config/v1/secrets/{id}/grants",
 		observed(observer, RouteSecretsGrantsCreate, authMW(secretWrite(http.HandlerFunc(h.CreateSecretGrant)))))
-	mux.Handle("POST /admin/v1/configs/secrets/{id}/grants/{grant_id}/revoke",
+	mux.Handle("POST /config/v1/secrets/{id}/grants/{grant_id}/revoke",
 		observed(observer, RouteSecretsGrantsRevoke, authMW(secretWrite(http.HandlerFunc(h.RevokeSecretGrant)))))
-	mux.Handle("GET /admin/v1/configs/secrets/{id}/accesses",
+	mux.Handle("GET /config/v1/secrets/{id}/accesses",
 		observed(observer, RouteSecretsAccesses, authMW(secretRead(http.HandlerFunc(h.ListSecretAccesses)))))
 }
 
@@ -119,8 +114,6 @@ const (
 	RouteReleasesCreate      = "releases.create"
 	RouteReleasesList        = "releases.list"
 	RouteReleasesGet         = "releases.get"
-	RouteReleasesSubmit      = "releases.submit"
-	RouteReleasesApprove     = "releases.approve"
 	RouteReleasesPublish     = "releases.publish"
 	RouteReleasesRollback    = "releases.rollback"
 	RouteReleasesCancel      = "releases.cancel"

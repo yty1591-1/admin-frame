@@ -172,10 +172,8 @@ func TestReleaseValidate(t *testing.T) {
 
 func TestReleaseStatusTransitions(t *testing.T) {
 	allowed := []struct{ from, to ReleaseStatus }{
-		{ReleaseStatusDraft, ReleaseStatusPendingReview},
-		{ReleaseStatusPendingReview, ReleaseStatusApproved},
-		{ReleaseStatusPendingReview, ReleaseStatusRejected},
-		{ReleaseStatusApproved, ReleaseStatusActive},
+		{ReleaseStatusDraft, ReleaseStatusActive},
+		{ReleaseStatusDraft, ReleaseStatusCancelled},
 		{ReleaseStatusActive, ReleaseStatusSuperseded},
 		{ReleaseStatusActive, ReleaseStatusRolledBack},
 	}
@@ -185,10 +183,10 @@ func TestReleaseStatusTransitions(t *testing.T) {
 		}
 	}
 	denied := []struct{ from, to ReleaseStatus }{
-		{ReleaseStatusDraft, ReleaseStatusActive},
-		{ReleaseStatusApproved, ReleaseStatusSuperseded},
-		{ReleaseStatusRejected, ReleaseStatusActive},
+		{ReleaseStatusActive, ReleaseStatusDraft},
 		{ReleaseStatusSuperseded, ReleaseStatusActive},
+		{ReleaseStatusRolledBack, ReleaseStatusActive},
+		{ReleaseStatusCancelled, ReleaseStatusDraft},
 	}
 	for _, tc := range denied {
 		if tc.from.CanTransitionTo(tc.to) {
@@ -219,31 +217,6 @@ func TestReleaseItemValidate(t *testing.T) {
 	badHash.ValueHash = ""
 	if err := badHash.Validate(); err == nil {
 		t.Fatal("empty value hash must be rejected")
-	}
-}
-
-func TestReleaseReviewValidate(t *testing.T) {
-	review := ReleaseReview{
-		ID:        1,
-		ReleaseID: 1,
-		Reviewer:  "reviewer",
-		Decision:  DecisionApproved,
-		CreatedAt: testNow,
-	}
-	if err := review.Validate(); err != nil {
-		t.Fatalf("valid review rejected: %v", err)
-	}
-
-	badDecision := review
-	badDecision.Decision = "abstain"
-	if err := badDecision.Validate(); err == nil {
-		t.Fatal("invalid decision must be rejected")
-	}
-
-	missingReviewer := review
-	missingReviewer.Reviewer = ""
-	if err := missingReviewer.Validate(); err == nil {
-		t.Fatal("missing reviewer must be rejected")
 	}
 }
 

@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${ROOT}"
 
 OUT_DIR="${OPENAPI_BUNDLE_DIR:-dist/openapi/bundled}"
-SPECS=(api/openapi/admin.yaml api/openapi/biz.yaml api/openapi/c.yaml)
+SPECS=(api/openapi/admin.yaml api/openapi/config.yaml api/openapi/biz.yaml api/openapi/c.yaml)
 
 # Git Bash on Windows 常未继承系统 PATH 中的 Go（与 scripts/ci/check-openapi.sh 一致）。
 if ! command -v go >/dev/null 2>&1; then

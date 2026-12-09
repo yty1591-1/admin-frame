@@ -1,4 +1,4 @@
-import type { PageQuery } from '../configcenter/types';
+import type { PageQuery } from '../pagination';
 
 /** 审计事件查询参数；后端要求 from/to 为 RFC3339 且时间窗必填。 */
 export interface AuditEventListParams extends PageQuery {

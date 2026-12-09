@@ -29,7 +29,7 @@ func TestObserveRecordsStatus(t *testing.T) {
 	}))
 
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/admin/v1/configs/releases/1/publish", http.NoBody))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/config/v1/releases/1/publish", http.NoBody))
 
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("response status = %d, want %d", recorder.Code, http.StatusConflict)
@@ -46,13 +46,13 @@ func TestObserveRecordsStatus(t *testing.T) {
 func TestObserveNilObserverPassthrough(t *testing.T) {
 	var observer RequestObserver
 	mux := http.NewServeMux()
-	mux.Handle("GET /admin/v1/configs/items", observed(observer, "items.list",
+	mux.Handle("GET /config/v1/items", observed(observer, "items.list",
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		})))
 
 	recorder := httptest.NewRecorder()
-	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("response status = %d, want %d", recorder.Code, http.StatusNoContent)
 	}

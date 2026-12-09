@@ -2,7 +2,6 @@ import type {
   CreateTemplatePayload,
   DataScope,
   InstantiateTemplatePayload,
-  PageQuery,
   Role,
   RoleStatus,
   RoleTemplate,
@@ -13,7 +12,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { type PageQuery, toPageQuery } from '../pagination';
 
 export interface TemplateListParams extends PageQuery {
   channel?: 'admin' | 'biz';
@@ -33,9 +32,7 @@ export async function getTemplateApi(id: string): Promise<RoleTemplate> {
   return requestClient.get<RoleTemplate>(`/iam/role-templates/${id}`);
 }
 
-export async function createTemplateApi(
-  payload: CreateTemplatePayload,
-): Promise<RoleTemplate> {
+export async function createTemplateApi(payload: CreateTemplatePayload): Promise<RoleTemplate> {
   return requestClient.post<RoleTemplate>('/iam/role-templates', payload);
 }
 
@@ -66,36 +63,23 @@ export async function replaceTemplatePermissionsApi(
     version: number;
   },
 ): Promise<RoleTemplate> {
-  return requestClient.put<RoleTemplate>(
-    `/iam/role-templates/${id}/permissions`,
-    payload,
-  );
+  return requestClient.put<RoleTemplate>(`/iam/role-templates/${id}/permissions`, payload);
 }
 
-export async function getTemplateDriftApi(
-  id: string,
-): Promise<TemplateDriftListData> {
-  return requestClient.get<TemplateDriftListData>(
-    `/iam/role-templates/${id}/drift`,
-  );
+export async function getTemplateDriftApi(id: string): Promise<TemplateDriftListData> {
+  return requestClient.get<TemplateDriftListData>(`/iam/role-templates/${id}/drift`);
 }
 
 export async function syncTemplateApi(
   id: string,
   payload: { dry_run: boolean; reason?: string },
 ): Promise<TemplateDriftListData> {
-  return requestClient.post<TemplateDriftListData>(
-    `/iam/role-templates/${id}/sync`,
-    payload,
-  );
+  return requestClient.post<TemplateDriftListData>(`/iam/role-templates/${id}/sync`, payload);
 }
 
 export async function instantiateTemplateApi(
   id: string,
   payload: InstantiateTemplatePayload,
 ): Promise<Role> {
-  return requestClient.post<Role>(
-    `/iam/role-templates/${id}/instantiate`,
-    payload,
-  );
+  return requestClient.post<Role>(`/iam/role-templates/${id}/instantiate`, payload);
 }

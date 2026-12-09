@@ -1,6 +1,6 @@
 # IAM 权限点目录（PERMISSIONS）
 
-> **状态**：生效中（66 条：62 条活跃 + 4 条已弃用）
+> **状态**：生效中（65 条：61 条活跃 + 4 条已弃用）
 > **唯一真相**：`internal/iam/catalog/catalog.go` 的 `entries`；本文件、`internal/iam/perm.go` 与 `migrations/*_seed_*.up.sql` 由 Go 测试强制一致
 > **门禁**：`go test ./internal/iam/catalog/...`（已纳入 `make test-ci` → `make ci`）
 > **关联**：[`docs/design/iam/rbac-iam.md`](../design/iam/rbac-iam.md) §4.3 / §5.3.1、[`docs/adr/0004-rbac-iam-domain.md`](../adr/0004-rbac-iam-domain.md)
@@ -52,7 +52,6 @@
 | `config:read` | admin | 否 | 活跃 | 查看配置中心普通配置；敏感项脱敏，不返回密钥元数据与明文 |
 | `config:write` | admin | 否 | 活跃 | 创建 / 修改配置草稿；须审计，不包含发布、审批与密钥操作 |
 | `config:publish` | admin | 否 | 活跃 | 发布配置 Release 与回滚；与审批分离，须审计 |
-| `config:approve` | admin | 否 | 活跃 | 审批配置发布；申请人不得自审 |
 | `config:secret:read` | admin | 否 | 活跃 | 查看业务密钥列表、版本与授权元数据；不返回明文、密文或 wrapped DEK |
 | `config:secret:write` | admin | 否 | 活跃 | 创建、轮换、吊销业务密钥并提交审批；明文一次性输入，永不回显 |
 | `config:secret:approve` | admin | 否 | 活跃 | 审批密钥创建、轮换、吊销与授权；提交人不得自审 |

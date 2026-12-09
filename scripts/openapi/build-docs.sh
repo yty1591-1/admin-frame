@@ -8,7 +8,7 @@ cd "${ROOT}"
 
 REDOCLY_CLI_VERSION="${REDOCLY_CLI_VERSION:-1.25.0}"
 OUT_DIR="${OPENAPI_DOCS_DIR:-dist/openapi/docs}"
-SPECS=(api/openapi/admin.yaml api/openapi/biz.yaml api/openapi/c.yaml)
+SPECS=(api/openapi/admin.yaml api/openapi/config.yaml api/openapi/biz.yaml api/openapi/c.yaml)
 
 if ! command -v npx >/dev/null 2>&1; then
   echo "error: npx not found; install Node.js 20+ (docs are a dev/CI artifact, not a runtime dependency)" >&2

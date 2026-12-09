@@ -21,7 +21,7 @@ type ItemRepository interface {
 	ListVersions(ctx context.Context, itemID int64, limit, offset int) ([]ItemVersion, int, error)
 }
 
-// ReleaseRepository 是发布快照、快照条目与审批记录的持久化端口。
+// ReleaseRepository 是发布快照与快照条目的持久化端口。
 //
 // Create 必须在同一事务内写入 release 头与全部条目；NextReleaseNo 只提供
 // 候选值，唯一键 uk_config_release_no 是并发下的最终防线。
@@ -36,8 +36,6 @@ type ReleaseRepository interface {
 	// 快照内容不可变，签名只覆盖既有 snapshot_hash / snapshot_size 等元数据。
 	UpdateSnapshotSignature(ctx context.Context, id int64, signature, keyID string, at time.Time) error
 	ListItems(ctx context.Context, releaseID int64) ([]ReleaseItem, error)
-	AppendReview(ctx context.Context, review ReleaseReview) error
-	ListReviews(ctx context.Context, releaseID int64) ([]ReleaseReview, error)
 }
 
 // PointerRepository 是生效发布指针的持久化端口。

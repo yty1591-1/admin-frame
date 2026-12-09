@@ -58,7 +58,7 @@
 | D7 | **全量接管** `./configs` 下运行时静态配置；不保留引导配置清单与导入清单 | 用户明确要求删除静态配置文件；配置优先级只保留「配置中心 > 代码默认值」；启动装配键仍由中心提供，但只在启动期读取，变更需重启 |
 | D8 | 与 featureflag 分治：布尔开关归 featureflag，结构化值与版本发布归配置中心 | 避免两套开关语义互相污染 |
 | D9 | 管控端复用 Vben Admin（`frontend/apps/web-admin`） | 复用登录、权限、菜单、请求封装与错误信封；不新建控制台 |
-| D10 | 写、发布、审批三权分离：`config:write` / `config:publish` / `config:approve` | 满足企业级职责分离与双人复核；紧急变更走 break-glass 并强制事后审计 |
+| D10 | 写、发布分离：`config:write` / `config:publish` | 配置相关不设审批；留审计与权限分离 |
 | D11 | **业务密钥由配置中心托管密文**：每版本独立 DEK，AES-256-GCM 信封加密，KEK 放外部 KMS / Vault / HSM | 用户要求密钥纳入配置中心；明文与根密钥不入库；KEK 与密文分离，降低库泄露影响 |
 | D12 | **密钥解析新增 `cmd/config-api` 内部服务**：mTLS / SPIFFE + 服务授权 + 短租约 + 服务端解密 | 业务进程不接触 KEK；避免 `admin-api` 与 B/C 端 HTTP 互调（ARCH §4.4）；密钥访问收敛到单一工作负载 |
 | D13 | **签名快照**：Ed25519 签名、客户端内嵌公钥校验，用于冷启动与灾备兜底 | 删除 `configs` 后必须有离线兜底；快照不含密钥明文；签名失败拒绝使用 |
@@ -111,7 +111,7 @@
 | 存储 | MySQL 8.0（`database/sql` + sqlx 风格）、Redis 7 | 事实源用 MySQL；Redis 仅缓存与失效广播 |
 | 异步 | `async_outbox` + `pkg/outbox` + `cmd/worker` | 发布 / 回滚事件复用 Outbox，不新建 MQ |
 | 审计 | `audit_event` 追加写、查询 / 导出 / 保留 ≥180 天 | 配置变更审计复用现有链路与查询端点 |
-| 权限 | IAM 权限点 + 审批 + 数据范围 | 新增 `config:publish` / `config:approve`，复用中间件 |
+| 权限 | IAM 权限点 + 数据范围 | 新增 `config:publish`，复用中间件 |
 | 可观测 | OTel + Prometheus + 结构化日志 | 新域按 OBS 专文补指标 / 日志 / 追踪 |
 | 部署 | Helm Chart、三端独立 Deployment、HPA/PDB/NetworkPolicy | M1 不新增工作负载；M2 新增 `config-api` Deployment / Service / NetworkPolicy / 证书 |
 | 前端 | Vue 3 + Vben Admin 5.7（`frontend/apps/web-admin`） | 复用现有控制台与权限体系 |
@@ -187,7 +187,7 @@
 │ 配置列表 / 编辑 / 发布 / 回滚          │
 │ 密钥列表 / 轮换 / 授权 / 审批（M2）    │
 └──────────────────┬───────────────────┘
-                   │ HTTPS  /admin/v1/configs/*
+                   │ HTTPS  /config/v1/*
                    v
 ┌──────────────────────────────────────────────────┐
 │ admin-api                                        │
@@ -385,19 +385,17 @@ Item:     draft ──► active（已有发布版本）──► deprecated ─
             │
             └── 每次保存生成不可变 ItemVersion（1..N）
 
-Release:  draft ──► pending_review ──► approved ──► active
-                        │                 │           │
-                        │                 │           ├──► superseded（新 Release 生效）
-                        │                 │           └──► rolled_back（回滚）
-                        │                 └──► cancelled
-                        └──► rejected
+Release:  draft ──► active ──► superseded（新 Release 生效）
+            │          │
+            │          └──► rolled_back（回滚）
+            └──► cancelled
 ```
 
 规则：
 
 - Item 不物理删除；删除 = `archived`，历史版本永久保留。
-- Release 一旦 `pending_review` 不可修改；只能撤回后新建。
-- 回滚 = 以历史 Release 快照为基准创建**新 Release**，不修改历史记录。
+- Release 草稿可直接发布；发布后不可改内容，只能取消草稿或被新发布替换。
+- 回滚 = 以历史 Release 快照为基准创建**新 Release**，不修改历史记录；可回滚到任意曾发布快照。
 - 同一 `env + namespace` 同时只有一个 `active` Release；指针 CAS 保证原子切换。
 
 ### 4.2 功能需求清单
@@ -425,7 +423,7 @@ Release:  draft ──► pending_review ──► approved ──► active
 | ID | 需求 | 生产痛点 / 场景 | 优先级 | 结论 | 边界与验收要点 |
 |----|------|------------------|--------|------|----------------|
 | CC-F-11 | 创建发布单（选择 item 版本） | 多个配置需一起生效，避免撕裂 | P0 | 保留 | 一个 Release 只属于一个 env + namespace；空 Release 拒绝 |
-| CC-F-12 | 提交 / 审批 / 驳回（双人复核） | 单人误操作直接影响生产 | P0 | 保留 | 提交人与审批人不得相同；生产默认开启；驳回需理由 |
+| CC-F-12 | 提交 / 审批 / 驳回（双人复核） | 单人误操作直接影响生产 | P0 | **剔除**（2026-12-09） | 产品拍板配置相关不设审批；改为审计 + 权限分离；见 admin-console-api §7 第 1 项 |
 | CC-F-13 | 全量发布 + 原子切换 | 发布过程中客户端读到半套配置 | P0 | 保留 | 指针 CAS；快照不可变；失败整体回滚 |
 | CC-F-14 | 灰度发布（百分比 / 租户 / 渠道 / 实例） | 新配置直接全量风险高 | P1 | 降级 | **M1 不做**：服务端拒绝非 `all` 策略（`40000`）；P1 恢复时按 §6.6 稳定哈希实现，同一目标稳定命中，支持 0～10000 万分比 |
 | CC-F-15 | 灰度推进 / 暂停 / 全量 / 回滚 | 灰度发现问题需快速止损 | P1 | 降级 | **M1 只保留「全量 + 回滚」**（CC-F-05 / CC-F-13）；推进 / 暂停随灰度一起 P1 |
@@ -867,16 +865,12 @@ cmd/config-api/             # M2 内部密钥解析服务（mTLS / SPIFFE）
 
 | 当前状态 | 动作 | 目标状态 | 守卫 |
 |----------|------|----------|------|
-| `draft` | submit | `pending_review` | 非空 Release；校验通过；提交人有 `config:write` |
-| `pending_review` | approve | `approved` | 审批人 ≠ 提交人；有 `config:approve`；生产必须 |
-| `pending_review` | reject | `rejected` | 需理由；审计 |
-| `approved` | publish | `active` | 有 `config:publish`；指针 CAS 成功；快照 hash 校验 |
-| `approved` | cancel | `cancelled` | 仅提交人 / 管理员；审计 |
+| `draft` | publish | `active` | 有 `config:publish`；非空；dry-run 通过；指针 CAS 成功；快照 hash 校验 |
+| `draft` | cancel | `cancelled` | 有 `config:write`；原因必填；审计 |
 | `active` | 新 Release publish | `superseded` | 旧指针被新 Release 替换 |
-| `active` | rollback | `rolled_back` | 目标 Release 存在；新 Release 指向目标快照 |
-| 任意非 active | archive | `archived` | P1；保留记录 |
+| `active` | rollback | `rolled_back` | 目标为曾发布快照且非当前生效；原因必填；新 Release 的 `based_on_release_id` 指向目标 |
 
-**禁止转移**：`active → draft`、`pending_review → active`（跳过审批）、`rolled_back → active`（只能新建 Release）。
+**禁止转移**：`active → draft`、`rolled_back → active`（只能新建 Release）、`cancelled → *`。
 
 #### 6.3.1 密钥状态机
 
@@ -942,19 +936,17 @@ SecretVersion: pending ──► active ──► grace ──► revoked ──
 
 ```text
 1. 创建 / 更新草稿（Item + ItemVersion；乐观锁 version）
-2. 创建 Release（选择 item 版本；服务端校验；构建快照 JSON + hash）
-3. 提交审批（status=pending_review；审计 config.release.submitted）
-4. 审批（status=approved / rejected；审计 config.release.approved / rejected）
-5. 发布（单事务）：
+2. 创建 Release（选择 item 版本；服务端校验；构建快照 JSON + hash；status=draft）
+3. 发布（单事务；无审批）：
    a. SELECT pointer FOR UPDATE
-   b. 校验 Release 状态、快照 hash、目标 namespace
+   b. 校验 Release 为 draft、快照 hash、目标 namespace；dry-run
    c. UPDATE config_release SET status='active', published_at=...
-   d. UPDATE pointer CAS（version+1；影响行数 0 → 40900）
-   e. INSERT async_outbox（config.release.published）
-   f. 审计 config.release.published（与业务同事务 / 失败关闭）
+   d. UPDATE pointer CAS（version+1；影响行数 0 → 40900）；旧 active → superseded
+   e. INSERT async_outbox（config.release.publish）
+   f. 审计 config.release.publish（与业务同事务 / 失败关闭）
    g. COMMIT
-6. 提交后：Redis 缓存更新 / 失效广播（best-effort）；失败仅告警
-7. 回滚：读取历史 Release 快照 → 创建新 Release（based_on_release_id）→ 走 5
+4. 提交后：Redis 缓存更新 / 失效广播（best-effort）；失败仅告警
+5. 回滚：读取历史 Release 快照 → 创建新 draft（based_on_release_id=目标）→ 走 3（旧 active → rolled_back；reason 必填）
 ```
 
 **注意**：快照 JSON 在事务外构建；事务内只写元数据、指针、Outbox、审计。审计写入失败时发布失败（fail-closed），避免「配置生效但无审计」。
@@ -1021,34 +1013,33 @@ target_id 优先级：instance_id > tenant_id > channel > "global"
 
 | 方法 | 路径 | 权限 | 用途 |
 |------|------|------|------|
-| GET | `/admin/v1/configs/namespaces` | `config:read` | namespace 列表与配额 |
-| GET | `/admin/v1/configs/items` | `config:read` | 分页检索 |
-| POST | `/admin/v1/configs/items` | `config:write` | 创建草稿 |
-| GET | `/admin/v1/configs/items/{id}` | `config:read` | 详情（敏感项脱敏） |
-| PUT | `/admin/v1/configs/items/{id}` | `config:write` | 更新草稿（乐观锁） |
-| POST | `/admin/v1/configs/items/{id}/archive` | `config:write` | 归档（P1） |
-| GET | `/admin/v1/configs/items/{id}/versions` | `config:read` | 版本历史 |
-| GET | `/admin/v1/configs/items/{id}/versions/{version}` | `config:read` | 版本详情 |
-| POST | `/admin/v1/configs/releases` | `config:write` | 创建发布单 |
-| GET | `/admin/v1/configs/releases` | `config:read` | 发布单列表 |
-| GET | `/admin/v1/configs/releases/{id}` | `config:read` | 发布单详情 / diff 数据 |
-| POST | `/admin/v1/configs/releases/{id}/submit` | `config:write` | 提交审批 |
-| POST | `/admin/v1/configs/releases/{id}/approve` | `config:approve` | 通过 / 驳回 |
-| POST | `/admin/v1/configs/releases/{id}/publish` | `config:publish` | 发布 |
-| POST | `/admin/v1/configs/releases/{id}/rollback` | `config:publish` | 回滚到指定 Release |
-| POST | `/admin/v1/configs/releases/{id}/explain` | `config:read` | 灰度解释（P1） |
-| GET | `/admin/v1/configs/export` | `config:read` | 导出（P1，审计；密钥只导出元数据） |
-| POST | `/admin/v1/configs/import` | `config:write` | 导入 dry-run / 执行（P1，审计） |
-| GET | `/admin/v1/configs/secrets` | `config:secret:read` | 密钥列表（脱敏：名称 / 版本 / 指纹 / owner / 到期） |
-| POST | `/admin/v1/configs/secrets` | `config:secret:write` | 创建密钥（明文一次性输入，不返回） |
-| GET | `/admin/v1/configs/secrets/{id}` | `config:secret:read` | 密钥详情（脱敏；无明文 / 密文 / DEK） |
-| POST | `/admin/v1/configs/secrets/{id}/rotate` | `config:secret:write` | 轮换（新版本，旧版本 grace） |
-| POST | `/admin/v1/configs/secrets/{id}/revoke` | `config:secret:write` | 吊销 |
-| POST | `/admin/v1/configs/secrets/{id}/versions/{version}/activate` | `config:secret:write` | 回滚到旧版本（受审计） |
-| GET | `/admin/v1/configs/secrets/{id}/versions` | `config:secret:read` | 版本元数据（无密文） |
-| GET | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 |
-| POST | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:write` | 新增 / 收回授权（双人审批） |
-| GET | `/admin/v1/configs/secrets/{id}/accesses` | `config:secret:read` | 解析访问审计（分页，保留 ≥180 天） |
+| GET | `/config/v1/namespaces` | `config:read` | namespace 列表与配额 |
+| GET | `/config/v1/items` | `config:read` | 分页检索 |
+| POST | `/config/v1/items` | `config:write` | 创建草稿 |
+| GET | `/config/v1/items/{id}` | `config:read` | 详情（敏感项脱敏） |
+| PUT | `/config/v1/items/{id}` | `config:write` | 更新草稿（乐观锁） |
+| POST | `/config/v1/items/{id}/archive` | `config:write` | 归档（P1） |
+| GET | `/config/v1/items/{id}/versions` | `config:read` | 版本历史 |
+| GET | `/config/v1/items/{id}/versions/{version}` | `config:read` | 版本详情 |
+| POST | `/config/v1/releases` | `config:write` | 创建发布单 |
+| GET | `/config/v1/releases` | `config:read` | 发布单列表 |
+| GET | `/config/v1/releases/{id}` | `config:read` | 发布单详情 / diff 数据 |
+| POST | `/config/v1/releases/{id}/publish` | `config:publish` | 发布（仅 draft） |
+| POST | `/config/v1/releases/{id}/rollback` | `config:publish` | 回滚到指定历史快照（reason 必填） |
+| POST | `/config/v1/releases/{id}/cancel` | `config:write` | 取消草稿 |
+| POST | `/config/v1/releases/{id}/explain` | `config:read` | 灰度解释（P1） |
+| GET | `/config/v1/export` | `config:read` | 导出（P1，审计；密钥只导出元数据） |
+| POST | `/config/v1/import` | `config:write` | 导入 dry-run / 执行（P1，审计） |
+| GET | `/config/v1/secrets` | `config:secret:read` | 密钥列表（脱敏：名称 / 版本 / 指纹 / owner / 到期） |
+| POST | `/config/v1/secrets` | `config:secret:write` | 创建密钥（明文一次性输入，不返回） |
+| GET | `/config/v1/secrets/{id}` | `config:secret:read` | 密钥详情（脱敏；无明文 / 密文 / DEK） |
+| POST | `/config/v1/secrets/{id}/rotate` | `config:secret:write` | 轮换（新版本，旧版本 grace） |
+| POST | `/config/v1/secrets/{id}/revoke` | `config:secret:write` | 吊销 |
+| POST | `/config/v1/secrets/{id}/versions/{version}/activate` | `config:secret:write` | 回滚到旧版本（受审计） |
+| GET | `/config/v1/secrets/{id}/versions` | `config:secret:read` | 版本元数据（无密文） |
+| GET | `/config/v1/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 |
+| POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增 / 收回授权（双人审批） |
+| GET | `/config/v1/secrets/{id}/accesses` | `config:secret:read` | 解析访问审计（分页，保留 ≥180 天） |
 | POST | `/internal/v1/configs/secrets/resolve` | 服务身份 | 内部解析（mTLS / SPIFFE；单次 ≤ 20 key；返回短租约） |
 
 **审计查询**：复用 `GET /admin/v1/audit/events?action=config.` 与 `action=config.secret.`，不新增重复端点。
@@ -1538,7 +1529,7 @@ ADR-0013 与 ADR-0014 的核心决议与本文 §1.2 一致，状态均为 Accep
 
 | 项 | 变更 | 原因 | 影响面 | 决策与时间 |
 |----|------|------|--------|------------|
-| 灰度能力 | M1「全量与基础灰度」→ **仅全量发布**；百分比 / 租户 / 渠道 / 实例整体顺延 P1 | 读路径只有 `env + namespace` 单一生效指针，没有目标匹配；允许策略落库会让规则「配置成功但全量生效」，属于静默错配 | `internal/configcenter`（拒绝非 `all`）、`api/openapi/schemas/admin/configcenter.yaml`（请求枚举收紧）、前端配置 4 页不做灰度控件、AC-CC 不含灰度项 | v0.4，2026-11-13；架构 Owner 确认后生效 |
+| 灰度能力 | M1「全量与基础灰度」→ **仅全量发布**；百分比 / 租户 / 渠道 / 实例整体顺延 P1 | 读路径只有 `env + namespace` 单一生效指针，没有目标匹配；允许策略落库会让规则「配置成功但全量生效」，属于静默错配 | `internal/configcenter`（拒绝非 `all`）、`api/openapi/schemas/config/configcenter.yaml`（请求枚举收紧）、前端配置 4 页不做灰度控件、AC-CC 不含灰度项 | v0.4，2026-11-13；架构 Owner 确认后生效 |
 | 契约保留 | `strategy` 枚举与 `target_rule_json` 字段保留，仅 `all` 可用 | P1 恢复时不破坏已生成的客户端类型，只做加法 | 无行为影响 | 同上 |
 | 热更白名单 | 新增 ADR-0015（Accepted）：不可变视图原子替换、失败保留旧值；两个 concurrency 键收紧为不可热更；H5 后白名单 12 键 | ARCH §5.6 要求热更前定义白名单并补 ADR；此前刷新只打点不回写，AC-CC-02 不成立 | `pkg/hotconfig`、`spec.HotKeys`、`Runtime.Hot`、`config_hot_*` 指标；12 键消费点已落地 | 2026-11-13；H1 / H2 已决；H5（2026-11-16）移出 `worker.poll_interval` |
 | 迁移缺陷 | `000031` 的 `sensitive` 加反引号 | MySQL 8.0 保留字，未加引号导致建表 1064、M1 无法在任何环境落库 | 迁移可执行性；列名与冻结契约不变 | 2026-11-13 修复 |
@@ -1729,7 +1720,7 @@ CREATE TABLE IF NOT EXISTS config_secret_review (
 - 分页：`page` / `page_size`（≤100）/ `total`。
 - 错误码复用：`40000` 参数错误、`40300` 无权限、`40400` 不存在、`40900` 版本冲突 / 状态冲突、`42900` 限流、`50000` 内部错误、`50300` 依赖不可用（KMS / `config-api`）。
 - 发布冲突（指针 CAS 失败、Release 已被他人发布）返回 `40900`，`message` 不泄露内部版本号。
-- 敏感项详情返回 `value_masked` 与 `fingerprint`，不返回明文；普通配置不得存密钥，密钥走 `/admin/v1/configs/secrets/*`。
+- 敏感项详情返回 `value_masked` 与 `fingerprint`，不返回明文；普通配置不得存密钥，密钥走 `/config/v1/secrets/*`。
 - 密钥解析失败：未授权 `40300`；不存在 / 已吊销 `40400`；版本冲突 / 已轮换 `40900`；KMS 不可用 `50300`；错误体不含明文 / 密文 / DEK / KEK。
 - `resolve` 成功示例：
 

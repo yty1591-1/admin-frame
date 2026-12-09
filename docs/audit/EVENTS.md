@@ -66,7 +66,6 @@
 | `config.install.fail` | A/setup | 安装失败进入 failed（含错误摘要）；不记录 token / 配置值 | 配置 | 180d | active |
 | `config.release.publish` | A | 配置 Release 发布（含灰度范围、release_id、变更键数量） | 配置 | 180d | planned |
 | `config.release.rollback` | A | 配置 Release 回滚（含源 / 目标 release_id、操作者、原因） | 配置 | 180d | planned |
-| `config.release.approve` | A | 配置发布审批；记录提交人与审批人，二者必须不同 | 配置 | 180d | planned |
 | `config.secret.create` | A | 创建业务密钥；只记录 key、版本、指纹，不记录明文 / 密文 | 配置 | 180d | active |
 | `config.secret.rotate` | A | 轮换业务密钥；记录新旧版本与 grace，不记录密钥材料 | 配置 | 180d | active |
 | `config.secret.revoke` | A | 吊销业务密钥；记录原因与影响服务，不记录密钥材料 | 配置 | 180d | active |

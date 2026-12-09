@@ -11,8 +11,6 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 )
 
-var reviewerActor = app.Actor{SubjectID: "admin-2", ActorType: "user", Channel: "admin", TraceID: "trace-2"}
-
 // createDraftRelease 创建一个只含单个条目的草稿发布。
 func createDraftRelease(t *testing.T, service *app.ReleaseService, itemID int64, name string) domain.Release {
 	t.Helper()
@@ -27,23 +25,17 @@ func createDraftRelease(t *testing.T, service *app.ReleaseService, itemID int64,
 	return release
 }
 
-// approveRelease 送审并由第二个管理员审批通过。
-func approveRelease(t *testing.T, service *app.ReleaseService, releaseID int64) domain.Release {
+// publishDraft 将草稿直接发布为 active。
+func publishDraft(t *testing.T, service *app.ReleaseService, releaseID int64) domain.Release {
 	t.Helper()
-	ctx := context.Background()
-	if _, err := service.Submit(ctx, releaseID, testActor); err != nil {
-		t.Fatalf("submit release %d: %v", releaseID, err)
-	}
-	approved, err := service.Approve(ctx, app.ApproveInput{
-		ReleaseID: releaseID, Decision: domain.DecisionApproved, Actor: reviewerActor,
-	})
+	published, err := service.Publish(context.Background(), releaseID, nil, testActor)
 	if err != nil {
-		t.Fatalf("approve release %d: %v", releaseID, err)
+		t.Fatalf("publish release %d: %v", releaseID, err)
 	}
-	if approved.Status != domain.ReleaseStatusApproved {
-		t.Fatalf("release %d status = %s, want approved", releaseID, approved.Status)
+	if published.Status != domain.ReleaseStatusActive {
+		t.Fatalf("release %d status = %s, want active", releaseID, published.Status)
 	}
-	return approved
+	return published
 }
 
 func TestReleaseLifecycle(t *testing.T) {
@@ -59,17 +51,9 @@ func TestReleaseLifecycle(t *testing.T) {
 		t.Fatalf("snapshot hash is not sha256: %s", release.SnapshotHash)
 	}
 
-	approved := approveRelease(t, service, release.ID)
-	if approved.ApprovedBy != reviewerActor.SubjectID || approved.ApprovedAt == nil {
-		t.Fatalf("approval not recorded: %+v", approved)
-	}
-
-	published, err := service.Publish(ctx, release.ID, nil, testActor)
-	if err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-	if published.Status != domain.ReleaseStatusActive || published.PublishedAt == nil {
-		t.Fatalf("published release mismatch: %+v", published)
+	published := publishDraft(t, service, release.ID)
+	if published.PublishedAt == nil {
+		t.Fatalf("published release missing published_at: %+v", published)
 	}
 	pointer, err := repos.Pointers.Get(ctx, "dev", "platform")
 	if err != nil {
@@ -80,19 +64,16 @@ func TestReleaseLifecycle(t *testing.T) {
 	}
 
 	events := emitter.all()
-	if len(events) != 4 {
-		t.Fatalf("expected 4 audit events, got %d", len(events))
+	if len(events) != 2 {
+		t.Fatalf("expected 2 audit events, got %d", len(events))
 	}
 	if events[0].Reason != "create_release" || events[0].ResourceType != app.ResourceTypeRelease {
 		t.Fatalf("unexpected create audit: %+v", events[0])
 	}
-	if events[2].Action != audit.ActionConfigReleaseApprove {
-		t.Fatalf("unexpected approve audit: %+v", events[2])
+	if events[1].Action != audit.ActionConfigReleasePublish {
+		t.Fatalf("unexpected publish audit: %+v", events[1])
 	}
-	if events[3].Action != audit.ActionConfigReleasePublish {
-		t.Fatalf("unexpected publish audit: %+v", events[3])
-	}
-	if _, ok := events[3].Attrs["pointer_version"]; !ok {
+	if _, ok := events[1].Attrs["pointer_version"]; !ok {
 		t.Fatal("publish audit must record pointer version")
 	}
 }
@@ -141,88 +122,23 @@ func TestCreateReleaseRejectsInvalidEntries(t *testing.T) {
 	}
 }
 
-func TestSystemAdminSubmitAutoApproves(t *testing.T) {
-	service, repos, emitter := newReleaseService(t)
-	ctx := context.Background()
-	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
-	release := createDraftRelease(t, service, itemID, "超管自批")
-	admin := app.Actor{
-		SubjectID: "admin-1", ActorType: "user", Channel: "admin", TraceID: "trace-1",
-		Roles: []string{app.RoleCodeSystemAdmin},
-	}
-
-	approved, err := service.Submit(ctx, release.ID, admin)
-	if err != nil {
-		t.Fatalf("submit: %v", err)
-	}
-	if approved.Status != domain.ReleaseStatusApproved {
-		t.Fatalf("status = %s, want approved", approved.Status)
-	}
-	if approved.ApprovedBy != admin.SubjectID {
-		t.Fatalf("approved_by = %q, want %q", approved.ApprovedBy, admin.SubjectID)
-	}
-	foundBypass := false
-	for _, event := range emitter.all() {
-		if event.Action == audit.ActionConfigReleaseApprove && event.Attrs["sod_bypass"] == app.RoleCodeSystemAdmin {
-			foundBypass = true
-			break
-		}
-	}
-	if !foundBypass {
-		t.Fatal("approve audit must record sod_bypass=system_admin")
-	}
-}
-
-func TestApproveRules(t *testing.T) {
+func TestPublishRules(t *testing.T) {
 	service, repos, _ := newReleaseService(t)
 	ctx := context.Background()
 	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
-	release := createDraftRelease(t, service, itemID, "审批规则")
+	release := createDraftRelease(t, service, itemID, "发布规则")
 
-	if _, err := service.Approve(ctx, app.ApproveInput{
-		ReleaseID: release.ID, Decision: domain.DecisionApproved, Actor: reviewerActor,
-	}); err == nil {
-		t.Fatal("draft release must not be reviewed before submit")
-	}
-	if _, err := service.Submit(ctx, release.ID, testActor); err != nil {
-		t.Fatalf("submit: %v", err)
-	}
-	if _, err := service.Submit(ctx, release.ID, testActor); err == nil {
-		t.Fatal("second submit must be rejected")
+	publishDraft(t, service, release.ID)
+	if _, err := service.Publish(ctx, release.ID, nil, testActor); !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("active release must not be published again, got %v", err)
 	}
 
-	if _, err := service.Approve(ctx, app.ApproveInput{
-		ReleaseID: release.ID, Decision: domain.DecisionApproved, Actor: testActor,
-	}); !errors.Is(err, apperr.ErrForbidden) {
-		t.Fatalf("self review must be forbidden, got %v", err)
+	cancelled := createDraftRelease(t, service, itemID, "已取消")
+	if _, err := service.Cancel(ctx, cancelled.ID, "放弃", testActor); err != nil {
+		t.Fatalf("cancel: %v", err)
 	}
-
-	if _, err := service.Approve(ctx, app.ApproveInput{
-		ReleaseID: release.ID, Decision: domain.DecisionRejected, Actor: reviewerActor,
-	}); !errors.Is(err, apperr.ErrBadRequest) {
-		t.Fatalf("rejection without comment must be bad request, got %v", err)
-	}
-
-	rejected, err := service.Approve(ctx, app.ApproveInput{
-		ReleaseID: release.ID, Decision: domain.DecisionRejected, Comment: "缺少变更说明",
-		Actor: reviewerActor,
-	})
-	if err != nil {
-		t.Fatalf("reject: %v", err)
-	}
-	if rejected.Status != domain.ReleaseStatusRejected {
-		t.Fatalf("rejected release status = %s", rejected.Status)
-	}
-	if _, err := service.Publish(ctx, release.ID, nil, testActor); err == nil {
-		t.Fatal("rejected release must not be published")
-	}
-
-	reviews, err := service.ListReviews(ctx, release.ID)
-	if err != nil || len(reviews) != 1 {
-		t.Fatalf("reviews mismatch: %v %+v", err, reviews)
-	}
-	if reviews[0].Decision != domain.DecisionRejected || reviews[0].Comment != "缺少变更说明" {
-		t.Fatalf("unexpected review: %+v", reviews[0])
+	if _, err := service.Publish(ctx, cancelled.ID, nil, testActor); !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("cancelled release must not be published, got %v", err)
 	}
 }
 
@@ -232,13 +148,9 @@ func TestPublishSupersedesAndPointerConflict(t *testing.T) {
 	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
 
 	first := createDraftRelease(t, service, itemID, "第一版")
-	approveRelease(t, service, first.ID)
-	if _, err := service.Publish(ctx, first.ID, nil, testActor); err != nil {
-		t.Fatalf("publish first: %v", err)
-	}
+	publishDraft(t, service, first.ID)
 
 	second := createDraftRelease(t, service, itemID, "第二版")
-	approveRelease(t, service, second.ID)
 	if _, err := service.Publish(ctx, second.ID, int64Ptr(1), testActor); err != nil {
 		t.Fatalf("publish second: %v", err)
 	}
@@ -253,7 +165,6 @@ func TestPublishSupersedesAndPointerConflict(t *testing.T) {
 	}
 
 	third := createDraftRelease(t, service, itemID, "第三版")
-	approveRelease(t, service, third.ID)
 	if _, err := service.Publish(ctx, third.ID, int64Ptr(1), testActor); !errors.Is(err, apperr.ErrConflict) {
 		t.Fatalf("stale pointer version must conflict, got %v", err)
 	}
@@ -272,20 +183,14 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
 
 	target := createDraftRelease(t, service, itemID, "目标版本")
-	approveRelease(t, service, target.ID)
-	if _, err := service.Publish(ctx, target.ID, nil, testActor); err != nil {
-		t.Fatalf("publish target: %v", err)
-	}
+	publishDraft(t, service, target.ID)
 
 	current := createDraftRelease(t, service, itemID, "当前版本")
-	approveRelease(t, service, current.ID)
-	if _, err := service.Publish(ctx, current.ID, nil, testActor); err != nil {
-		t.Fatalf("publish current: %v", err)
-	}
+	publishDraft(t, service, current.ID)
 
 	rolled, err := service.Rollback(ctx, app.RollbackInput{
 		TargetReleaseID: target.ID, Actor: testActor,
-		BreakGlass: true, BreakGlassReason: "incident rollback drill",
+		Reason: "incident rollback drill",
 	})
 	if err != nil {
 		t.Fatalf("rollback: %v", err)
@@ -296,7 +201,7 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 	if rolled.Status != domain.ReleaseStatusActive || rolled.SnapshotHash != target.SnapshotHash {
 		t.Fatalf("rolled release mismatch: %+v", rolled)
 	}
-	if rolled.BasedOnReleaseID == nil || *rolled.BasedOnReleaseID != current.ID {
+	if rolled.BasedOnReleaseID == nil || *rolled.BasedOnReleaseID != target.ID {
 		t.Fatalf("rollback based_on mismatch: %+v", rolled.BasedOnReleaseID)
 	}
 	if rolled.ReleaseNo != current.ReleaseNo+1 {
@@ -328,7 +233,7 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 
 	if _, err := service.Rollback(ctx, app.RollbackInput{
 		TargetReleaseID: rolled.ID, Actor: testActor,
-		BreakGlass: true, BreakGlassReason: "should conflict",
+		Reason: "should conflict",
 	}); !errors.Is(err, apperr.ErrConflict) {
 		t.Fatalf("rolling back to active release must conflict, got %v", err)
 	}
@@ -336,13 +241,13 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 	if _, err := service.Rollback(ctx, app.RollbackInput{
 		TargetReleaseID: target.ID, Actor: testActor,
 	}); !errors.Is(err, apperr.ErrBadRequest) {
-		t.Fatalf("rollback without break_glass must be bad request, got %v", err)
+		t.Fatalf("rollback without reason must be bad request, got %v", err)
 	}
 
 	draft := createDraftRelease(t, service, itemID, "从未发布")
 	if _, err := service.Rollback(ctx, app.RollbackInput{
 		TargetReleaseID: draft.ID, Actor: testActor,
-		BreakGlass: true, BreakGlassReason: "never published",
+		Reason: "never published",
 	}); !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("rolling back to never-published release must be bad request, got %v", err)
 	}
@@ -364,8 +269,8 @@ func TestCancelRelease(t *testing.T) {
 	if cancelled.Status != domain.ReleaseStatusCancelled {
 		t.Fatalf("cancelled status = %s", cancelled.Status)
 	}
-	if _, err := service.Submit(ctx, release.ID, testActor); err == nil {
-		t.Fatal("cancelled release must not be submitted")
+	if _, err := service.Publish(ctx, release.ID, nil, testActor); err == nil {
+		t.Fatal("cancelled release must not be published")
 	}
 	if _, err := service.Cancel(ctx, release.ID, "再次取消", testActor); err == nil {
 		t.Fatal("cancelled release must not be cancelled twice")
@@ -424,7 +329,6 @@ func TestPublishDryRunRejectsInvalidValue(t *testing.T) {
 	// 直接播种非法枚举，绕过 CreateItem 校验，模拟脏数据进入快照。
 	itemID := seedItem(t, repos, 2001, "log.level", "verbose")
 	release := createDraftRelease(t, service, itemID, "脏值发布")
-	approveRelease(t, service, release.ID)
 	_, err := service.Publish(ctx, release.ID, nil, testActor)
 	if err == nil || !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("dry-run must reject invalid enum, got %v", err)

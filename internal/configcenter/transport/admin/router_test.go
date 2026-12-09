@@ -219,7 +219,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. 管理面创建键并把值更新到版本 2。
-	status, created := do(t, http.MethodPost, base+"/admin/v1/configs/items", "u1",
+	status, created := do(t, http.MethodPost, base+"/config/v1/items", "u1",
 		[]string{"config:read", "config:write"},
 		map[string]any{"env": "dev", "namespace": "platform", "key": "log.level",
 			"value": "info", "owner": "team-platform"})
@@ -228,7 +228,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	}
 	item := decodeData[itemDTO](t, created)
 	status, updated := do(t, http.MethodPut,
-		base+"/admin/v1/configs/items/"+strconv.FormatInt(item.ID, 10), "u1",
+		base+"/config/v1/items/"+strconv.FormatInt(item.ID, 10), "u1",
 		[]string{"config:write"},
 		map[string]any{"value": "debug", "change_summary": "debug", "expected_version": 1})
 	if status != http.StatusOK {
@@ -243,7 +243,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 
 	createRelease := func(name string, itemVersion int64) releaseDTO {
 		t.Helper()
-		status, envelope := do(t, http.MethodPost, base+"/admin/v1/configs/releases", "u1",
+		status, envelope := do(t, http.MethodPost, base+"/config/v1/releases", "u1",
 			[]string{"config:write"},
 			map[string]any{"env": "dev", "namespace": "platform", "name": name, "strategy": "all",
 				"entries": []map[string]any{
@@ -255,28 +255,10 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 		}
 		return decodeData[releaseDTO](t, envelope)
 	}
-	submit := func(releaseID int64) {
-		t.Helper()
-		status, envelope := do(t, http.MethodPost,
-			base+"/admin/v1/configs/releases/"+strconv.FormatInt(releaseID, 10)+"/submit", "u1",
-			[]string{"config:write"}, map[string]any{})
-		if status != http.StatusOK {
-			t.Fatalf("submit release status = %d (%s)", status, envelope.Message)
-		}
-	}
-	approve := func(releaseID int64) {
-		t.Helper()
-		status, envelope := do(t, http.MethodPost,
-			base+"/admin/v1/configs/releases/"+strconv.FormatInt(releaseID, 10)+"/approve", "u2",
-			[]string{"config:approve"}, map[string]any{"decision": "approved", "comment": "ok"})
-		if status != http.StatusOK {
-			t.Fatalf("approve release status = %d (%s)", status, envelope.Message)
-		}
-	}
 	publish := func(releaseID int64) releaseDTO {
 		t.Helper()
 		status, envelope := do(t, http.MethodPost,
-			base+"/admin/v1/configs/releases/"+strconv.FormatInt(releaseID, 10)+"/publish", "u3",
+			base+"/config/v1/releases/"+strconv.FormatInt(releaseID, 10)+"/publish", "u3",
 			[]string{"config:publish"}, map[string]any{})
 		if status != http.StatusOK {
 			t.Fatalf("publish release status = %d (%s)", status, envelope.Message)
@@ -285,8 +267,6 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	}
 
 	releaseA := createRelease("首个发布", 2)
-	submit(releaseA.ID)
-	approve(releaseA.ID)
 	publishedA := publish(releaseA.ID)
 	if publishedA.Status != string(domain.ReleaseStatusActive) {
 		t.Fatalf("release A status = %q, want active", publishedA.Status)
@@ -329,25 +309,23 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	}
 
 	// 4. 权限边界：读权限不能发布，未认证请求被拒。
-	publishPath := base + "/admin/v1/configs/releases/" + strconv.FormatInt(releaseA.ID, 10) + "/publish"
+	publishPath := base + "/config/v1/releases/" + strconv.FormatInt(releaseA.ID, 10) + "/publish"
 	if status, _ := do(t, http.MethodPost, publishPath, "u1", []string{"config:read"}, map[string]any{}); status != http.StatusForbidden {
 		t.Fatalf("publish without permission status = %d, want 403", status)
 	}
-	if status, _ := do(t, http.MethodGet, base+"/admin/v1/configs/namespaces", "", nil, nil); status != http.StatusUnauthorized {
+	if status, _ := do(t, http.MethodGet, base+"/config/v1/namespaces", "", nil, nil); status != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated status = %d, want 401", status)
 	}
 
 	// 5. 第二次发布后 SDK 重新拉取，取值随之收敛。
 	status, updated = do(t, http.MethodPut,
-		base+"/admin/v1/configs/items/"+strconv.FormatInt(item.ID, 10), "u1",
+		base+"/config/v1/items/"+strconv.FormatInt(item.ID, 10), "u1",
 		[]string{"config:write"},
 		map[string]any{"value": "warn", "change_summary": "warn", "expected_version": 2})
 	if status != http.StatusOK {
 		t.Fatalf("second update status = %d (%s)", status, updated.Message)
 	}
 	releaseB := createRelease("第二个发布", 3)
-	submit(releaseB.ID)
-	approve(releaseB.ID)
 	publish(releaseB.ID)
 	if err := client.Refresh(ctx); err != nil {
 		t.Fatalf("sdk refresh after B: %v", err)
@@ -358,9 +336,9 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 
 	// 6. 回滚到 A：SDK 再次拉取应回到 A 的取值。
 	status, rolledBack := do(t, http.MethodPost,
-		base+"/admin/v1/configs/releases/"+strconv.FormatInt(releaseA.ID, 10)+"/rollback", "u3",
+		base+"/config/v1/releases/"+strconv.FormatInt(releaseA.ID, 10)+"/rollback", "u3",
 		[]string{"config:publish"}, map[string]any{
-			"comment": "rollback to A", "break_glass": true, "break_glass_reason": "sdk integration drill",
+			"reason": "rollback to A",
 		})
 	if status != http.StatusOK {
 		t.Fatalf("rollback status = %d (%s)", status, rolledBack.Message)

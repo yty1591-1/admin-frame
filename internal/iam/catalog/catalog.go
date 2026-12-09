@@ -488,14 +488,6 @@ var entries = []Entry{
 		Description: "将配置草稿发布为不可变 Release；不包含审批与密钥操作。",
 	},
 	{
-		Code:        iam.PermConfigApprove,
-		Name:        "审批配置发布",
-		Channel:     ChannelAdmin,
-		Status:      StatusActive,
-		Sort:        385,
-		Description: "审批配置发布单；普通主体申请人不得自审，system_admin 可自批并记审计；与 config:publish 分离。",
-	},
-	{
 		Code:        iam.PermConfigSecretRead,
 		Name:        "查看密钥元数据",
 		Channel:     ChannelAdmin,

@@ -27,7 +27,7 @@
 | API-03 | 业务响应使用统一信封：`code` / `message` / `data` / `trace_id`（`pkg/httpx`；本仓库经 `internal/shared/apiresp`） | Review + 契约 schema |
 | API-04 | 稳定业务错误码来自 `internal/shared/apperr`；已发布码禁止改语义；新码只追加 | Review + 单测 |
 | API-05 | 列表强制分页查询参数 `page`、`page_size`；`page_size` 上限 **100**，超限返回 `40000` | 实现 + OpenAPI `maximum` |
-| API-06 | URL 前缀：`/admin/v1`、`/biz/v1`、`/c/v1`；资源名词复数；动作用 HTTP Method | Review + 契约 paths |
+| API-06 | URL 前缀：`/admin/v1`、`/biz/v1`、`/c/v1`、`/config/v1`；资源名词复数；动作用 HTTP Method | Review + 契约 paths |
 | API-07 | 相对默认分支基线的 **breaking change** 阻断合并；例外仅当该端 `info.version` **major** 已提升 | oasdiff `--fail-on ERR` |
 | API-08 | OpenAPI 必须通过语法/引用校验（oasdiff validate） | `make openapi` |
 | API-09 | 弃用字段/路径须标 `deprecated: true`，并写 `x-deprecated-since`（ISO 日期）；最短保留 **一个 major 或 90 天**（取更长） | Review + oasdiff deprecation |
@@ -43,6 +43,7 @@
 | 端 | 文件 | 前缀 | 强调 |
 |----|------|------|------|
 | A | `api/openapi/admin.yaml` | `/admin/v1` | 可含运营字段；关键写/导出须可审计（产品与 AUD 专文） |
+| 配置台 | `api/openapi/config.yaml` | `/config/v1` | 配置中心管理接口，独立于 Admin API |
 | B | `api/openapi/biz.yaml` | `/biz/v1` | 数据范围 = Token `merchant_id`；禁止跨商户列表 |
 | C | `api/openapi/c.yaml` | `/c/v1` | 字段最小化；幂等；错误文案笼统 |
 

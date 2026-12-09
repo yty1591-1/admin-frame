@@ -1,10 +1,10 @@
 # 配置中心管理台接口与字段设计（web-config）
 
 > **状态**：已评审通过（2026-12-09），生效中。
-> **适用范围**：`frontend/apps/web-config` 五个页面（概览、配置项、发布单、审计；版本历史并入配置项抽屉）所需的 A 端管理接口 `/admin/v1/configs/*` 与审计查询 `/admin/v1/audit/events`，以及配置台登录鉴权与超级管理员引导（§9）。
+> **适用范围**：`frontend/apps/web-config` 五个页面（概览、配置项、发布单、审计；版本历史并入配置项抽屉）所需的配置台接口 `/config/v1/*` 与审计查询 `/admin/v1/audit/events`，以及配置台登录鉴权与超级管理员引导（§9）。
 > **承载进程**：目标态由 **config-api 控制台面**承载上述接口与登录接口，admin-api 不再注册配置管理路由；其它服务取配置的方式不变（§9.1）。
 > **效力**：前端联调与后端改造的依据。与 [配置中心规划与评审](../../plans/configcenter/config-center-plan.md) §6.7「M0 冻结契约」冲突的条目已在本文拍板，实施时按 §7 同步修订 OpenAPI 与规划文档。
-> **关联**：OpenAPI `api/openapi/paths/admin/configcenter.yaml`、`api/openapi/schemas/admin/configcenter.yaml`；后端路由 `internal/configcenter/transport/admin/router.go`；前端 mock `frontend/apps/web-config/src/api/configcenter/*`；设计稿 `designs/config-center/config-center.pen`（Spec 帧）。
+> **关联**：OpenAPI `api/openapi/config.yaml`、`api/openapi/paths/config/configcenter.yaml`、`api/openapi/schemas/config/configcenter.yaml`；后端路由 `internal/configcenter/transport/admin/router.go`；前端 mock `frontend/apps/web-config/src/api/configcenter/*`；设计稿 `designs/config-center/config-center.pen`（Spec 帧）。
 
 ## 0. 结论摘要
 
@@ -95,8 +95,6 @@
 | `config:console:access`（新增） | 登录配置台；无此码不签发令牌（§9.2） |
 
 - 无权限的按钮**直接不渲染**，不画禁用态。前端从当前用户权限码列表判断。
-- `config:approve`、`config:secret:approve` 随审批流一起下线（§7）。
-
 ### 2.6 写操作原因
 
 - 回滚、密钥轮换、新增授权、归档、吊销授权必须带原因；原因为空前端不可提交，后端也要校验（返回 `40000`）。
@@ -137,35 +135,34 @@
 
 | # | 方法 | 路径 | 权限 | 用途 | 现状 |
 |---|---|---|---|---|---|
-| 1 | GET | `/admin/v1/configs/namespaces` | `config:read` | 命名空间列表与键数量 | 需改：补 `title` |
-| 2 | GET | `/admin/v1/configs/namespaces/{namespace}/keys` | `config:read` | 代码声明的配置键（元数据） | 需改：补 `group`、`related_keys` |
-| 3 | GET | `/admin/v1/configs/items` | `config:read` | 配置项分页列表 | 需改：支持 `keyword`；支持 `include_value=true` 返回非敏感值；支持 `all=true` 整命名空间返回 |
-| 4 | POST | `/admin/v1/configs/items` | `config:write` | 新建配置键（首版本） | 已有 |
-| 5 | GET | `/admin/v1/configs/items/{id}` | `config:read` | 配置项详情（含当前值） | 已有 |
-| 6 | PUT | `/admin/v1/configs/items/{id}` | `config:write` | 改值，追加新版本 | 已有 |
-| 7 | POST | `/admin/v1/configs/items/{id}/transition` | `config:write` | 状态迁移（含归档） | 需改：补 `reason` |
-| 8 | GET | `/admin/v1/configs/items/{id}/versions` | `config:read` | 版本历史 | 需改：列表返回非敏感 `value`（对比用） |
-| 9 | GET | `/admin/v1/configs/items/{id}/versions/{version}` | `config:read` | 单版本详情 | 已有 |
-| 10 | POST | `/admin/v1/configs/releases` | `config:write` | 创建发布单（草稿） | 已有 |
-| 11 | GET | `/admin/v1/configs/releases` | `config:read` | 发布单分页列表 | 需改：补 `item_count` |
-| 12 | GET | `/admin/v1/configs/releases/{id}` | `config:read` | 发布单详情（含成员） | 需改：`reviews` 字段下线 |
-| 13 | POST | `/admin/v1/configs/releases/{id}/publish` | `config:publish` | 发布，切换生效指针 | 需改：允许从 `draft` 直接发布 |
-| 13b | POST | `/admin/v1/configs/releases/{id}/rollback` | `config:publish` | 回滚到 `{id}` 指向的历史快照（可选任意历史快照） | 需改：`reason` 必填；下线 `break_glass` |
-| 13c | POST | `/admin/v1/configs/releases/{id}/cancel` | `config:write` | 取消草稿 | 已有（前端暂未接入，见 §8） |
-| — | POST | `/admin/v1/configs/releases/{id}/submit` | `config:write` | 送审 | **废弃** |
-| — | POST | `/admin/v1/configs/releases/{id}/approve` | `config:approve` | 审批 | **废弃** |
-| 14 | GET | `/admin/v1/configs/secrets` | `config:secret:read` | 密钥元数据列表 | 需改：补 `algorithm`、`last_rotated_at`；支持 `all=true` |
-| 15 | GET | `/admin/v1/configs/secrets/{id}` | `config:secret:read` | 密钥详情 | 需改：同 #14 |
-| 16 | GET | `/admin/v1/configs/secrets/{id}/versions` | `config:secret:read` | 密钥版本元数据 | 已有 |
-| 17 | POST | `/admin/v1/configs/secrets/{id}/rotate` | `config:secret:write` | 轮换 | 需改：按算法支持生成 / 明文 / 文件三种来源；文件走 `multipart/form-data` |
-| 18 | GET | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 | 需改：只返回未吊销授权 |
-| 19 | POST | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:write` | 新增授权 | 需改：补 `reason` |
-| 20 | POST | `/admin/v1/configs/secrets/{id}/grants/{grant_id}/revoke` | `config:secret:write` | 吊销授权 | 需改：`reason` 必填 |
-| 21 | GET | `/admin/v1/configs/secrets/{id}/accesses` | `config:secret:read` | 解析访问记录 | 已有 |
-| — | POST | `/admin/v1/configs/secrets/{id}/submit` | `config:secret:write` | 送审 | **废弃** |
-| — | POST | `/admin/v1/configs/secrets/{id}/approve` | `config:secret:approve` | 审批 | **废弃** |
+| 1 | GET | `/config/v1/namespaces` | `config:read` | 命名空间列表与键数量 | 需改：补 `title` |
+| 2 | GET | `/config/v1/namespaces/{namespace}/keys` | `config:read` | 代码声明的配置键（元数据） | 需改：补 `group`、`related_keys` |
+| 3 | GET | `/config/v1/items` | `config:read` | 配置项分页列表 | 需改：支持 `keyword`；支持 `include_value=true` 返回非敏感值；支持 `all=true` 整命名空间返回 |
+| 4 | POST | `/config/v1/items` | `config:write` | 新建配置键（首版本） | 已有 |
+| 5 | GET | `/config/v1/items/{id}` | `config:read` | 配置项详情（含当前值） | 已有 |
+| 6 | PUT | `/config/v1/items/{id}` | `config:write` | 改值，追加新版本 | 已有 |
+| 7 | POST | `/config/v1/items/{id}/transition` | `config:write` | 状态迁移（含归档） | 需改：补 `reason` |
+| 8 | GET | `/config/v1/items/{id}/versions` | `config:read` | 版本历史 | 需改：列表返回非敏感 `value`（对比用） |
+| 9 | GET | `/config/v1/items/{id}/versions/{version}` | `config:read` | 单版本详情 | 已有 |
+| 10 | POST | `/config/v1/releases` | `config:write` | 创建发布单（草稿） | 已有 |
+| 11 | GET | `/config/v1/releases` | `config:read` | 发布单分页列表 | 需改：补 `item_count` |
+| 12 | GET | `/config/v1/releases/{id}` | `config:read` | 发布单详情（含成员） | 需改：`reviews` 字段下线 |
+| 13 | POST | `/config/v1/releases/{id}/publish` | `config:publish` | 发布，切换生效指针 | 需改：允许从 `draft` 直接发布 |
+| 13b | POST | `/config/v1/releases/{id}/rollback` | `config:publish` | 回滚到 `{id}` 指向的历史快照（可选任意历史快照） | 需改：`reason` 必填；下线 `break_glass` |
+| 13c | POST | `/config/v1/releases/{id}/cancel` | `config:write` | 取消草稿 | 已有（前端暂未接入，见 §8） |
+| — | POST | `/config/v1/releases/{id}/submit` | `config:write` | 送审 | **废弃** |
+| 14 | GET | `/config/v1/secrets` | `config:secret:read` | 密钥元数据列表 | 需改：补 `algorithm`、`last_rotated_at`；支持 `all=true` |
+| 15 | GET | `/config/v1/secrets/{id}` | `config:secret:read` | 密钥详情 | 需改：同 #14 |
+| 16 | GET | `/config/v1/secrets/{id}/versions` | `config:secret:read` | 密钥版本元数据 | 已有 |
+| 17 | POST | `/config/v1/secrets/{id}/rotate` | `config:secret:write` | 轮换 | 需改：按算法支持生成 / 明文 / 文件三种来源；文件走 `multipart/form-data` |
+| 18 | GET | `/config/v1/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 | 需改：只返回未吊销授权 |
+| 19 | POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增授权 | 需改：补 `reason` |
+| 20 | POST | `/config/v1/secrets/{id}/grants/{grant_id}/revoke` | `config:secret:write` | 吊销授权 | 需改：`reason` 必填 |
+| 21 | GET | `/config/v1/secrets/{id}/accesses` | `config:secret:read` | 解析访问记录 | 已有 |
+| — | POST | `/config/v1/secrets/{id}/submit` | `config:secret:write` | 送审 | **废弃** |
+| — | POST | `/config/v1/secrets/{id}/approve` | `config:secret:approve` | 审批 | **废弃** |
 | 22 | GET | `/admin/v1/audit/events` | `audit:read` | 审计事件查询 | 需改：支持 `action_prefix`、`resource_keyword`、`actor_name`；返回 `actor_name`；见 §6.11 |
-| 23 | GET | `/admin/v1/configs/overview` | `config:read` | 概览统计 | **新增（可选）** |
+| 23 | GET | `/config/v1/overview` | `config:read` | 概览统计 | **新增（可选）** |
 
 > 后端已有但本期页面不用的接口（`POST /secrets`、`/secrets/{id}/revoke`、`/secrets/{id}/versions/{version}/activate`）保持不动，不在本文展开。
 
@@ -600,7 +597,7 @@ draft ──► active ──► deprecated
 
 | 序 | 改造 | 涉及 | 破坏性 |
 |---|---|---|---|
-| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由与 `config:approve`；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`，写迁移审计） | **是**，需 `!` 与 `BREAKING CHANGE` |
+| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`） | **是**，需 `!` 与 `BREAKING CHANGE` |
 | 2 | 密钥去审批：轮换 / 授权直接生效；下线 `secrets/{id}/submit` / `approve` 与 `config:secret:approve` | 同上（存量 `pending_review` 同样转 `cancelled`） | **是** |
 | 3 | 写操作统一 `reason`：回滚、轮换、授权、吊销授权、归档均必填；兼容 `comment` 一个版本 | handler 请求体、app 入参、审计 `reason` | 否（兼容期内） |
 | 4 | 配置项 / 密钥列表：`keyword`、`include_value`、`all=true` 整命名空间返回 | `ListItems`、`ListSecrets`、仓储查询 | 否 |
@@ -609,7 +606,7 @@ draft ──► active ──► deprecated
 | 7 | 开关关联键服务端校验 | `app` 改值入口 | 否（行为收紧，需在 body 说明） |
 | 8 | 密钥 VO 补 `algorithm`、`last_rotated_at`；轮换支持 `source`，文件来源走 `multipart/form-data`；发布单列表补 `item_count`；授权列表只返回未吊销 | `secretResponse`、`RotateSecret`、`secret_rule` 生成器、`ListReleases`、`ListBySecret` | 否 |
 | 9 | 审计查询 `action_prefix`、`resource_keyword`、`actor_name`；审计事件新增 `actor_name` 列（展示名快照）；配置中心审计 `attrs.resource_path`；补齐缺失的 `config.*` 动作常量 | `internal/audit`（迁移加列与索引）、`internal/shared/audit/actions.go`、`configcenter/app` | 否 |
-| 10 | （可选）`GET /admin/v1/configs/overview` | 新 handler | 否 |
+| 10 | （可选）`GET /config/v1/overview` | 新 handler | 否 |
 | 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **是**（管理接口换承载进程与域名） |
 | 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | 否（新增能力，ADR-0016 需修订） |
 | 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | 否（新增 audience 与权限码） |
@@ -619,7 +616,7 @@ draft ──► active ──► deprecated
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
 | 18 | 安装向导迁到配置台：控制台面注册 `/admin/v1/install/*`；admin-api 移除安装代理；向导页面从 web-admin 迁到 web-config | `cmd/config-api`、`cmd/internal/configboot/install_proxy.go`、`cmd/admin-api/register.go`、`frontend/apps/web-admin/src/api/configcenter/install.ts`、ADR-0017 / 0018、运行手册与 compose 安装脚本 | **是**（安装入口换域名） |
 
-每项改造须同步 `api/openapi/paths/admin/configcenter.yaml` 与 schema，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
+每项改造须同步 `api/openapi/config.yaml` 及其 paths / schemas，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
 
 前端对应改造（接真实接口时）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；回滚弹窗加目标下拉；轮换按 `source` 组装请求，文件走 `multipart/form-data`；吊销授权补 420 原因弹窗；审计改调 `/admin/v1/audit/events`，筛选区补时间范围（默认 7 天），操作者按用户名过滤并显示 `actor_name`；新增安装向导页与首登改密引导页。
 
@@ -660,7 +657,7 @@ config-api 一个进程开两个监听，职责隔离：
 | 监听 | 地址（暂定） | 路由 | 传输 | 访问方 |
 |---|---|---|---|---|
 | 内部面（现状） | `:8085` | `/internal/v1/configs/*`、`/internal/v1/configs/repair/*` | mTLS | 各服务拉配置 |
-| 控制台面（新增） | `:8086` | §4 A1～A8、`/admin/v1/configs/*`、`/admin/v1/audit/events`、`/admin/v1/install/*` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
+| 控制台面（新增） | `:8086` | §4 A1～A8、`/config/v1/*`、`/admin/v1/audit/events`、`/admin/v1/install/*` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
 
 安装向导（已定：直连控制台面）：
 

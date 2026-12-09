@@ -10,7 +10,7 @@ cd "${ROOT}"
 OASDIFF_VERSION="${OASDIFF_VERSION:-v1.33.0}"
 SEVERITY_FILE="api/openapi/.oasdiff-severity.txt"
 OUT_DIR="${OPENAPI_CHANGELOG_DIR:-dist/openapi/changelog}"
-SPECS=(api/openapi/admin.yaml api/openapi/biz.yaml api/openapi/c.yaml)
+SPECS=(api/openapi/admin.yaml api/openapi/config.yaml api/openapi/biz.yaml api/openapi/c.yaml)
 BUNDLER="./scripts/openapi/bundle"
 
 TMP_DIR="$(mktemp -d)"

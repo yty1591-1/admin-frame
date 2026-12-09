@@ -429,17 +429,11 @@ func (r *ReleaseRepository) Transition(ctx context.Context, id int64, from, to d
 	}
 	sets := []string{"status = ?", "updated_at = ?"}
 	args := []any{string(to), at.UTC()}
-	switch to {
-	case domain.ReleaseStatusPendingReview:
-		sets = append(sets, "submitted_by = ?")
-		args = append(args, actor)
-	case domain.ReleaseStatusApproved:
-		sets = append(sets, "approved_by = ?", "approved_at = ?")
-		args = append(args, actor, at.UTC())
-	case domain.ReleaseStatusActive:
+	if to == domain.ReleaseStatusActive {
 		sets = append(sets, "published_at = ?")
 		args = append(args, at.UTC())
 	}
+	_ = actor // 发布迁移不再回写 submitted_by / approved_by
 	args = append(args, id, string(from))
 	res, err := execFrom(ctx, r.db).ExecContext(ctx,
 		`UPDATE config_release SET `+strings.Join(sets, ", ")+` WHERE id = ? AND status = ?`,
@@ -487,45 +481,6 @@ func (r *ReleaseRepository) ListItems(ctx context.Context, releaseID int64) ([]d
 		items = append(items, item)
 	}
 	return items, rows.Err()
-}
-
-// AppendReview 追加审批记录；ID 冲突返回 ErrDuplicateKey。
-func (r *ReleaseRepository) AppendReview(ctx context.Context, review domain.ReleaseReview) error {
-	_, err := execFrom(ctx, r.db).ExecContext(ctx,
-		`INSERT INTO config_release_review (id, release_id, reviewer, decision, comment, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		review.ID, review.ReleaseID, review.Reviewer, string(review.Decision),
-		review.Comment, review.CreatedAt.UTC())
-	if err != nil {
-		if isDuplicateEntry(err) {
-			return domain.ErrDuplicateKey
-		}
-		return fmt.Errorf("configcenter: append review: %w", err)
-	}
-	return nil
-}
-
-// ListReviews 返回审批记录（按 created_at、id 升序）。
-func (r *ReleaseRepository) ListReviews(ctx context.Context, releaseID int64) ([]domain.ReleaseReview, error) {
-	rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
-		`SELECT id, release_id, reviewer, decision, comment, created_at
-		 FROM config_release_review WHERE release_id = ? ORDER BY created_at, id`, releaseID)
-	if err != nil {
-		return nil, fmt.Errorf("configcenter: list reviews: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	reviews := make([]domain.ReleaseReview, 0, 4)
-	for rows.Next() {
-		var review domain.ReleaseReview
-		var decision string
-		if err := rows.Scan(&review.ID, &review.ReleaseID, &review.Reviewer,
-			&decision, &review.Comment, &review.CreatedAt); err != nil {
-			return nil, fmt.Errorf("configcenter: scan review: %w", err)
-		}
-		review.Decision = domain.ReviewDecision(decision)
-		reviews = append(reviews, review)
-	}
-	return reviews, rows.Err()
 }
 
 // ---------------------------------------------------------------- pointer

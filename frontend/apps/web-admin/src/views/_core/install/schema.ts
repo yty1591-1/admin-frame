@@ -10,7 +10,7 @@ import type {
   InstallMode,
   InstallSchema,
   SchemaField,
-} from '#/api/configcenter/install';
+} from '#/api/install';
 
 export type FieldGroup = {
   fields: SchemaField[];

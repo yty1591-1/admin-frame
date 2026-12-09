@@ -57,7 +57,7 @@ func toSecretView(s domain.Secret) secretResponse {
 	}
 }
 
-// ListSecrets 处理 GET /admin/v1/configs/secrets。
+// ListSecrets 处理 GET /config/v1/secrets。
 func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	if h.secrets == nil {
@@ -88,7 +88,7 @@ func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {
 	}, traceID)
 }
 
-// CreateSecret 处理 POST /admin/v1/configs/secrets。
+// CreateSecret 处理 POST /config/v1/secrets。
 func (h *Handler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	if h.secrets == nil {
@@ -133,7 +133,7 @@ func (h *Handler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, toSecretView(secret), traceID)
 }
 
-// GetSecret 处理 GET /admin/v1/configs/secrets/{id}。
+// GetSecret 处理 GET /config/v1/secrets/{id}。
 func (h *Handler) GetSecret(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
 	if h.secrets == nil {
