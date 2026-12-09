@@ -280,27 +280,52 @@ func (h *Handler) itemDetail(ctx context.Context, item domain.Item) (itemRespons
 // ListItems 处理 GET /config/v1/items。
 func (h *Handler) ListItems(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
-	page, err := pagination.ParseWith(r, h.pageCfg)
+	window, err := listWindow(r, h.pageCfg)
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
 	query := r.URL.Query()
-	items, total, err := h.items.List(r.Context(),
-		strings.TrimSpace(query.Get("env")),
-		strings.TrimSpace(query.Get("namespace")),
-		domain.ItemStatus(strings.TrimSpace(query.Get("status"))),
-		page.Limit(), page.Offset())
+	includeValue, err := parseQueryBool(query.Get("include_value"))
+	if err != nil {
+		apiresp.FromError(w, apperr.BadRequest("invalid include_value"), traceID)
+		return
+	}
+	items, total, err := h.items.List(r.Context(), domain.ItemListFilter{
+		Env:       strings.TrimSpace(query.Get("env")),
+		Namespace: strings.TrimSpace(query.Get("namespace")),
+		Status:    domain.ItemStatus(strings.TrimSpace(query.Get("status"))),
+		Keyword:   query.Get("keyword"),
+	}, window.Limit, window.Offset)
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
+	page, pageSize, err := applyListAll(window.All, total, window.Page, window.PageSize)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	var values map[int64]app.ItemCurrentValue
+	if includeValue {
+		values, err = h.items.CurrentValues(r.Context(), items)
+		if err != nil {
+			apiresp.FromError(w, err, traceID)
+			return
+		}
+	}
 	views := make([]itemResponse, 0, len(items))
 	for _, item := range items {
-		views = append(views, toItemView(item))
+		view := toItemView(item)
+		if current, ok := values[item.ID]; ok {
+			value := current.Text
+			view.Value = &value
+			view.ValueHash = current.Hash
+		}
+		views = append(views, view)
 	}
 	apiresp.OK(w, itemListResponse{
-		Items: views, Total: total, Page: page.Page, PageSize: page.PageSize,
+		Items: views, Total: total, Page: page, PageSize: pageSize,
 	}, traceID)
 }
 

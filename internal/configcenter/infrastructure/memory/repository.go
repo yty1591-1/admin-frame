@@ -115,16 +115,22 @@ func (r *itemRepository) GetByKey(_ context.Context, env, namespace, key string)
 	return cloneItem(r.store.items[id]), nil
 }
 
-// List 按状态过滤列出配置键，按 key 升序稳定分页；status 为空表示全部。
-func (r *itemRepository) List(_ context.Context, env, namespace string, status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
+// List 按状态与关键字过滤列出配置键，按 key 升序稳定分页；status 为空表示全部。
+func (r *itemRepository) List(_ context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
 	r.store.mu.RLock()
 	defer r.store.mu.RUnlock()
+	keyword := strings.ToLower(strings.TrimSpace(filter.Keyword))
 	all := make([]domain.Item, 0, len(r.store.items))
 	for _, item := range r.store.items {
-		if item.Env != env || item.Namespace != namespace {
+		if item.Env != filter.Env || item.Namespace != filter.Namespace {
 			continue
 		}
-		if status != "" && item.Status != status {
+		if filter.Status != "" && item.Status != filter.Status {
+			continue
+		}
+		if keyword != "" &&
+			!strings.Contains(strings.ToLower(item.Key), keyword) &&
+			!strings.Contains(strings.ToLower(item.Description), keyword) {
 			continue
 		}
 		all = append(all, cloneItem(item))
@@ -188,6 +194,22 @@ func (r *itemRepository) GetVersion(_ context.Context, itemID, version int64) (d
 		}
 	}
 	return domain.ItemVersion{}, domain.ErrNotFound
+}
+
+// CurrentValues 按 (item_id, version) 批量读取版本值。
+func (r *itemRepository) CurrentValues(_ context.Context, refs []domain.VersionRef) (map[int64]domain.ItemVersion, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	out := make(map[int64]domain.ItemVersion, len(refs))
+	for _, ref := range refs {
+		for _, existing := range r.store.versions[ref.ItemID] {
+			if existing.Version == ref.Version {
+				out[ref.ItemID] = existing
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // ListVersions 按版本升序列出并稳定分页。

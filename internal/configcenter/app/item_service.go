@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
@@ -319,20 +320,55 @@ func (s *ItemService) GetVersion(ctx context.Context, itemID, version int64) (do
 	return itemVersion, nil
 }
 
-// List 按状态过滤列出配置键。
-func (s *ItemService) List(ctx context.Context, env, namespace string,
-	status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
-	if !domain.ValidEnv(env) || !domain.ValidNamespace(namespace) {
+// ListAllCap 是 all=true 一次返回的硬上限（admin-console-api §2.2）。
+const ListAllCap = 5000
+
+// ListKeywordMaxRunes 是列表 keyword 的字符上限。
+const ListKeywordMaxRunes = 64
+
+// ItemCurrentValue 是列表在 include_value 时附带的当前值。
+type ItemCurrentValue struct {
+	Text string
+	Hash string
+}
+
+// List 按环境、命名空间、状态与关键字列出配置键。
+func (s *ItemService) List(ctx context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
+	if !domain.ValidEnv(filter.Env) || !domain.ValidNamespace(filter.Namespace) {
 		return nil, 0, apperr.BadRequest("invalid env or namespace")
 	}
-	if status != "" && !status.Valid() {
-		return nil, 0, apperr.BadRequest(fmt.Sprintf("invalid item status %q", status))
+	if filter.Status != "" && !filter.Status.Valid() {
+		return nil, 0, apperr.BadRequest(fmt.Sprintf("invalid item status %q", filter.Status))
 	}
-	items, total, err := s.items.List(ctx, env, namespace, status, limit, offset)
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if utf8.RuneCountInString(filter.Keyword) > ListKeywordMaxRunes {
+		return nil, 0, apperr.BadRequest("keyword must be at most 64 characters")
+	}
+	items, total, err := s.items.List(ctx, filter, limit, offset)
 	if err != nil {
 		return nil, 0, translate(err)
 	}
 	return items, total, nil
+}
+
+// CurrentValues 读取非敏感项的当前版本值。敏感项与尚无版本的项不出现在结果中。
+func (s *ItemService) CurrentValues(ctx context.Context, items []domain.Item) (map[int64]ItemCurrentValue, error) {
+	refs := make([]domain.VersionRef, 0, len(items))
+	for _, item := range items {
+		if item.Sensitive || item.CurrentVersion <= 0 {
+			continue
+		}
+		refs = append(refs, domain.VersionRef{ItemID: item.ID, Version: item.CurrentVersion})
+	}
+	loaded, err := s.items.CurrentValues(ctx, refs)
+	if err != nil {
+		return nil, translate(err)
+	}
+	out := make(map[int64]ItemCurrentValue, len(loaded))
+	for id, version := range loaded {
+		out[id] = ItemCurrentValue{Text: version.ValueText, Hash: version.ValueHash}
+	}
+	return out, nil
 }
 
 // ListVersions 列出版本（版本升序）。

@@ -170,17 +170,25 @@ func TestItemRepositoryListPaginationAndFilter(t *testing.T) {
 		}
 	}
 
-	all, total, err := repos.Items.List(ctx, domain.EnvDev, "platform", "", 2, 0)
+	all, total, err := repos.Items.List(ctx, domain.ItemListFilter{Env: domain.EnvDev, Namespace: "platform"}, 2, 0)
 	if err != nil || total != 3 || len(all) != 2 || all[0].Key != "a.one" || all[1].Key != "b.two" {
 		t.Fatalf("first page mismatch: %v total=%d items=%+v", err, total, all)
 	}
-	second, _, err := repos.Items.List(ctx, domain.EnvDev, "platform", "", 2, 2)
+	second, _, err := repos.Items.List(ctx, domain.ItemListFilter{Env: domain.EnvDev, Namespace: "platform"}, 2, 2)
 	if err != nil || len(second) != 1 || second[0].Key != "c.three" {
 		t.Fatalf("second page mismatch: %v %+v", err, second)
 	}
-	active, total, err := repos.Items.List(ctx, domain.EnvDev, "platform", domain.ItemStatusActive, 20, 0)
+	active, total, err := repos.Items.List(ctx, domain.ItemListFilter{
+		Env: domain.EnvDev, Namespace: "platform", Status: domain.ItemStatusActive,
+	}, 20, 0)
 	if err != nil || total != 1 || len(active) != 1 || active[0].Key != "c.three" {
 		t.Fatalf("status filter mismatch: %v total=%d items=%+v", err, total, active)
+	}
+	matched, total, err := repos.Items.List(ctx, domain.ItemListFilter{
+		Env: domain.EnvDev, Namespace: "platform", Keyword: "TWO",
+	}, 20, 0)
+	if err != nil || total != 1 || len(matched) != 1 || matched[0].Key != "b.two" {
+		t.Fatalf("keyword filter mismatch: %v total=%d items=%+v", err, total, matched)
 	}
 }
 

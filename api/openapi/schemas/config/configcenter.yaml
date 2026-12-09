@@ -79,7 +79,8 @@ components:
     ConfigItem:
       type: object
       description: |
-        配置键元数据。敏感项不返回 value；value_hash 用于核对内容而不泄露明文。
+        配置键元数据。敏感项不返回 value。
+        详情返回 value_hash；列表仅在 include_value=true 时对非敏感项返回 value 与 value_hash。
       properties:
         id:
           type: integer
@@ -112,7 +113,7 @@ components:
           description: 元数据乐观锁版本。
         sensitive:
           type: boolean
-          description: true 时不返回 value，仅返回 value_hash。
+          description: true 时不返回 value。详情仍返回 value_hash；列表不返回 value 与 value_hash。
         expires_at:
           type: string
           format: date-time
@@ -129,11 +130,11 @@ components:
           format: date-time
         value_hash:
           type: string
-          description: 当前版本值的 SHA-256；敏感项也返回。
+          description: 当前版本值的 SHA-256。详情含敏感项也返回；列表仅 include_value=true 的非敏感项返回。
         value:
           type: string
           nullable: true
-          description: 仅非敏感项返回当前值；敏感项不出现该字段。
+          description: 仅非敏感项返回当前值。列表还要求 include_value=true。敏感项不出现该字段。
       required:
         - id
         - env

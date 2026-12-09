@@ -278,6 +278,101 @@ func TestPaginationRejectsOversizedPage(t *testing.T) {
 	}
 }
 
+func TestListItemsKeywordValueAndAll(t *testing.T) {
+	f := newFixture(t)
+	f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
+	f.seedSensitiveItem(t)
+
+	plain := adminRequestAs("u1", http.MethodGet,
+		"/config/v1/items?env=prod&namespace=platform&keyword=LEVEL", "")
+	plainRecorder := httptest.NewRecorder()
+	f.handler.ListItems(plainRecorder, plain)
+	if plainRecorder.Code != http.StatusOK {
+		t.Fatalf("keyword status = %d body=%s", plainRecorder.Code, plainRecorder.Body.String())
+	}
+	var plainData struct {
+		Items []map[string]any `json:"items"`
+		Total int              `json:"total"`
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, plainRecorder).Data, &plainData); err != nil {
+		t.Fatalf("decode keyword list: %v", err)
+	}
+	if plainData.Total != 1 || plainData.Items[0]["key"] != "log.level" {
+		t.Fatalf("keyword list = %+v", plainData)
+	}
+	if _, exists := plainData.Items[0]["value"]; exists {
+		t.Fatal("list must omit value unless include_value=true")
+	}
+
+	withValue := adminRequestAs("u1", http.MethodGet,
+		"/config/v1/items?env=prod&namespace=platform&keyword=log.level&include_value=true", "")
+	valueRecorder := httptest.NewRecorder()
+	f.handler.ListItems(valueRecorder, withValue)
+	if valueRecorder.Code != http.StatusOK {
+		t.Fatalf("include_value status = %d body=%s", valueRecorder.Code, valueRecorder.Body.String())
+	}
+	var valueData struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, valueRecorder).Data, &valueData); err != nil {
+		t.Fatalf("decode include_value list: %v", err)
+	}
+	if valueData.Items[0]["value"] != "info" || valueData.Items[0]["value_hash"] == "" {
+		t.Fatalf("include_value item = %+v", valueData.Items[0])
+	}
+
+	sensitive := adminRequestAs("u1", http.MethodGet,
+		"/config/v1/items?env=prod&namespace=platform&keyword=password&include_value=true", "")
+	sensitiveRecorder := httptest.NewRecorder()
+	f.handler.ListItems(sensitiveRecorder, sensitive)
+	if sensitiveRecorder.Code != http.StatusOK {
+		t.Fatalf("sensitive list status = %d body=%s", sensitiveRecorder.Code, sensitiveRecorder.Body.String())
+	}
+	var sensitiveData struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, sensitiveRecorder).Data, &sensitiveData); err != nil {
+		t.Fatalf("decode sensitive list: %v", err)
+	}
+	if len(sensitiveData.Items) != 1 {
+		t.Fatalf("sensitive keyword list = %+v", sensitiveData.Items)
+	}
+	if _, exists := sensitiveData.Items[0]["value"]; exists {
+		t.Fatalf("sensitive list must not expose value: %+v", sensitiveData.Items[0])
+	}
+	if _, exists := sensitiveData.Items[0]["value_hash"]; exists {
+		t.Fatalf("sensitive list must not expose value_hash: %+v", sensitiveData.Items[0])
+	}
+
+	tooLong := adminRequestAs("u1", http.MethodGet,
+		"/config/v1/items?env=prod&namespace=platform&keyword="+strings.Repeat("k", 65), "")
+	longRecorder := httptest.NewRecorder()
+	f.handler.ListItems(longRecorder, tooLong)
+	if longRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("long keyword status = %d", longRecorder.Code)
+	}
+
+	all := adminRequestAs("u1", http.MethodGet,
+		"/config/v1/items?env=prod&namespace=platform&all=true&page_size=101", "")
+	allRecorder := httptest.NewRecorder()
+	f.handler.ListItems(allRecorder, all)
+	if allRecorder.Code != http.StatusOK {
+		t.Fatalf("all=true status = %d body=%s", allRecorder.Code, allRecorder.Body.String())
+	}
+	var allData struct {
+		Total    int `json:"total"`
+		Page     int `json:"page"`
+		PageSize int `json:"page_size"`
+		Items    []map[string]any
+	}
+	if err := json.Unmarshal(decodeEnvelope(t, allRecorder).Data, &allData); err != nil {
+		t.Fatalf("decode all list: %v", err)
+	}
+	if allData.Total != 2 || allData.Page != 1 || allData.PageSize != 2 || len(allData.Items) != 2 {
+		t.Fatalf("all=true page = %+v", allData)
+	}
+}
+
 func TestSensitiveItemNeverReturnsValue(t *testing.T) {
 	f := newFixture(t)
 	itemID, _ := f.seedSensitiveItem(t)

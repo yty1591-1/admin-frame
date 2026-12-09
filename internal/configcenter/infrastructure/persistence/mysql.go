@@ -149,13 +149,17 @@ func (r *ItemRepository) GetByKey(ctx context.Context, env, namespace, key strin
 	return item, nil
 }
 
-// List 按状态过滤列出配置键（key 字典序，稳定分页）；status 为空表示全部。
-func (r *ItemRepository) List(ctx context.Context, env, namespace string, status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
+// List 按状态与关键字过滤列出配置键（key 字典序，稳定分页）；status 为空表示全部。
+func (r *ItemRepository) List(ctx context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
 	where := " WHERE env = ? AND namespace = ?"
-	args := []any{env, namespace}
-	if status != "" {
+	args := []any{filter.Env, filter.Namespace}
+	if filter.Status != "" {
 		where += " AND status = ?"
-		args = append(args, string(status))
+		args = append(args, string(filter.Status))
+	}
+	if keyword := strings.ToLower(strings.TrimSpace(filter.Keyword)); keyword != "" {
+		where += " AND (INSTR(LOWER(`key`), ?) > 0 OR INSTR(LOWER(description), ?) > 0)"
+		args = append(args, keyword, keyword)
 	}
 	var total int
 	if err := queryFrom(ctx, r.db).QueryRowContext(ctx,
@@ -251,6 +255,49 @@ func (r *ItemRepository) GetVersion(ctx context.Context, itemID, version int64) 
 		return domain.ItemVersion{}, err
 	}
 	return item, nil
+}
+
+// CurrentValues 按 (item_id, version) 批量读取版本值。
+func (r *ItemRepository) CurrentValues(ctx context.Context, refs []domain.VersionRef) (map[int64]domain.ItemVersion, error) {
+	out := make(map[int64]domain.ItemVersion, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 200
+	for start := 0; start < len(refs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(refs) {
+			end = len(refs)
+		}
+		chunk := refs[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)*2)
+		for i, ref := range chunk {
+			placeholders[i] = "(?, ?)"
+			args = append(args, ref.ItemID, ref.Version)
+		}
+		rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
+			`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+			 FROM config_item_version WHERE (item_id, version) IN (`+strings.Join(placeholders, ",")+`)`,
+			args...)
+		if err != nil {
+			return nil, fmt.Errorf("configcenter: current item values: %w", err)
+		}
+		for rows.Next() {
+			version, scanErr := scanItemVersion(rows)
+			if scanErr != nil {
+				_ = rows.Close()
+				return nil, scanErr
+			}
+			out[version.ItemID] = version
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
 }
 
 // ListVersions 按版本升序列出并稳定分页。

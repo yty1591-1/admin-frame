@@ -14,10 +14,12 @@ type ItemRepository interface {
 	Create(ctx context.Context, item Item) error
 	GetByID(ctx context.Context, id int64) (Item, error)
 	GetByKey(ctx context.Context, env, namespace, key string) (Item, error)
-	List(ctx context.Context, env, namespace string, status ItemStatus, limit, offset int) ([]Item, int, error)
+	List(ctx context.Context, filter ItemListFilter, limit, offset int) ([]Item, int, error)
 	UpdateCAS(ctx context.Context, item Item, expectedVersion int64) error
 	AppendVersion(ctx context.Context, version ItemVersion) error
 	GetVersion(ctx context.Context, itemID, version int64) (ItemVersion, error)
+	// CurrentValues 按 (item_id, version) 批量读取版本值。未命中的引用不出现在结果中。
+	CurrentValues(ctx context.Context, refs []VersionRef) (map[int64]ItemVersion, error)
 	ListVersions(ctx context.Context, itemID int64, limit, offset int) ([]ItemVersion, int, error)
 }
 

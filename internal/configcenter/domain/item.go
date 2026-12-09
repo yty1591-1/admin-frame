@@ -133,6 +133,20 @@ func (s ItemStatus) CanTransitionTo(target ItemStatus) bool {
 	return false
 }
 
+// ItemListFilter 是配置项列表过滤条件。Keyword 为空表示不按关键字过滤。
+type ItemListFilter struct {
+	Env       string
+	Namespace string
+	Status    ItemStatus
+	Keyword   string
+}
+
+// VersionRef 指向某一配置项的指定版本。
+type VersionRef struct {
+	ItemID  int64
+	Version int64
+}
+
 // Item 是配置键元数据聚合根。
 //
 // CurrentVersion 指向最近一次写入的 config_item_version.version；

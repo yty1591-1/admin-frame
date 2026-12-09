@@ -235,11 +235,13 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 			t.Fatalf("create extra item: %v", err)
 		}
 	}
-	page, total, err := repos.Items.List(ctx, item.Env, item.Namespace, "", 2, 0)
+	page, total, err := repos.Items.List(ctx, domain.ItemListFilter{Env: item.Env, Namespace: item.Namespace}, 2, 0)
 	if err != nil || total != 3 || len(page) != 2 || page[0].Key != "a.first" {
 		t.Fatalf("list page mismatch: %v total=%d page=%+v", err, total, page)
 	}
-	active, total, err := repos.Items.List(ctx, item.Env, item.Namespace, domain.ItemStatusActive, 20, 0)
+	active, total, err := repos.Items.List(ctx, domain.ItemListFilter{
+		Env: item.Env, Namespace: item.Namespace, Status: domain.ItemStatusActive,
+	}, 20, 0)
 	if err != nil || total != 0 || len(active) != 0 {
 		t.Fatalf("status filter mismatch: %v total=%d items=%+v", err, total, active)
 	}

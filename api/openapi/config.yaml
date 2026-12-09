@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Config API (console)
-  version: 3.0.0
+  version: 3.1.0
   description: |
     配置台管理接口（`/config/v1`），由 config-api 控制台面承载，不挂在 admin-api。
     破坏性变更须提升本文件 `info.version` 的 **major**。
+    3.1.0：配置项列表支持 keyword、include_value 与 all=true；
+    密钥列表支持 all=true。all=true 忽略分页，超过 5000 条返回 40000。
     3.0.0：回滚、轮换、授权、吊销授权、归档的 reason 必填（1～500 字符）。
     这些请求不再接受 comment。调用方改为传 reason。
     2.0.0：密钥无审批。移除 `/secrets/{id}/submit` 与 `/approve`；

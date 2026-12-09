@@ -61,17 +61,27 @@ func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, apperr.Internal("secret service unavailable", nil), traceID)
 		return
 	}
-	page, err := pagination.ParseWith(r, h.pageCfg)
+	window, err := listWindow(r, h.pageCfg)
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
 	query := r.URL.Query()
+	env := strings.TrimSpace(query.Get("env"))
+	namespace := strings.TrimSpace(query.Get("namespace"))
+	if window.All && (!domain.ValidEnv(env) || !domain.ValidNamespace(namespace)) {
+		apiresp.FromError(w, apperr.BadRequest("invalid env or namespace"), traceID)
+		return
+	}
 	items, total, err := h.secrets.List(r.Context(),
-		strings.TrimSpace(query.Get("env")),
-		strings.TrimSpace(query.Get("namespace")),
+		env, namespace,
 		domain.SecretStatus(strings.TrimSpace(query.Get("status"))),
-		page.Limit(), page.Offset())
+		window.Limit, window.Offset)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	page, pageSize, err := applyListAll(window.All, total, window.Page, window.PageSize)
 	if err != nil {
 		apiresp.FromError(w, err, traceID)
 		return
@@ -81,7 +91,7 @@ func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {
 		views = append(views, toSecretView(item))
 	}
 	apiresp.OK(w, secretListResponse{
-		Items: views, Total: total, Page: page.Page, PageSize: page.PageSize,
+		Items: views, Total: total, Page: page, PageSize: pageSize,
 	}, traceID)
 }
 
