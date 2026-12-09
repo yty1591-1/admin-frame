@@ -436,8 +436,8 @@ catalogs:
       specifier: ^4.21.6
       version: 4.21.6
     vxe-table:
-      specifier: ^4.21.2
-      version: 4.21.2
+      specifier: ^4.24.10
+      version: 4.24.10
     watermark-js-plus:
       specifier: ^1.6.6
       version: 1.6.6
@@ -1691,7 +1691,7 @@ importers:
         version: 4.21.6(vue@3.5.46(typescript@6.0.3))
       vxe-table:
         specifier: 'catalog:'
-        version: 4.21.2
+        version: 4.24.10
 
   packages/effects/request:
     dependencies:
@@ -9814,8 +9814,8 @@ packages:
   vxe-pc-ui@4.21.6:
     resolution: {integrity: sha512-iPerVt+01aoDglIGj6fCub5xoaiuvcqQLNc59GQ6YQtsMu1CwiZ+BUb9bTUUpLeLACw6p0u06kb7Nlt8lInIbQ==}
 
-  vxe-table@4.21.2:
-    resolution: {integrity: sha512-QhaysMEMehHp9w2D7/AETjIm0hUwdvhpzNTurCJ2nLF3RwQH22Ka4ChXiUGfk8iASfYUiBbocU1tq50/HiTB/g==}
+  vxe-table@4.24.10:
+    resolution: {integrity: sha512-ksEwNuRBqPPga6BtSyDPJHNz9IZnbhQU0y2q51go4FUcqhU4hKU6wscC0vRrmvg2xElO7rZ5Cjft4dCeGa1SJw==}
 
   w3c-keyname@2.2.8:
     resolution: {integrity: sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==}
@@ -17993,7 +17993,7 @@ snapshots:
     transitivePeerDependencies:
       - vue
 
-  vxe-table@4.21.2: {}
+  vxe-table@4.24.10: {}
 
   w3c-keyname@2.2.8: {}
 
