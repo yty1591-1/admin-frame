@@ -469,7 +469,7 @@ jobs:
         # 用 vars 开关而不是 secrets 做 if：secrets 在表达式里判空行为因平台而异，
         # 且会把「未配置密钥」伪装成「条件不匹配、步骤被跳过、看起来像成功」。
         if: github.server_url == 'https://github.com' || vars.COSIGN_KEY_SIGNING == 'true'
-        uses: sigstore/cosign-installer@v3.9.1
+        uses: sigstore/cosign-installer@v4.1.4
         with:
           cosign-release: ${{ env.COSIGN_VERSION }}
 
