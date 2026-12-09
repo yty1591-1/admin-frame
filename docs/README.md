@@ -31,7 +31,7 @@
 - 授权与租户：[IAM 权限模型](./design/iam/rbac-iam.md)、[租户数据生命周期](./design/tenant/tenant-data-lifecycle.md)。
 - 文件与基础设施：[文件存储域](./design/filestore/filestore.md)、[对象存储驱动](./design/storage/storage-s3-oss.md)、[通知渠道](./design/notification/notification-channels.md)。
 - 机器人网关：[平台四层接口目标态](./design/robotgateway/platform-api-surfaces.md)、[后端接入需求基线](./design/robotgateway/backend-integration-requirements.md)。
-- 配置中心：[配置中心规划与评审](./plans/configcenter/config-center-plan.md)同时承载设计基线与后续计划，相关决策和约束见 [`adr/`](./adr/) 与[配置规范](./standards/config-standards.md)。
+- 配置中心：[配置中心规划与评审](./plans/configcenter/config-center-plan.md)同时承载设计基线与后续计划，相关决策和约束见 [`adr/`](./adr/) 与[配置规范](./standards/config-standards.md)；管理台（web-config）接口与字段见[管理台接口与字段设计](./design/configcenter/admin-console-api.md)。
 
 ### 参考清单
 

@@ -1,0 +1,16 @@
+{
+  "auth": {
+    "login": "登录"
+  },
+  "configcenter": {
+    "title": "配置中心",
+    "overview": "概览",
+    "items": "配置项",
+    "releases": "发布单",
+    "versions": "版本",
+    "audit": "审计"
+  },
+  "profile": {
+    "title": "个人中心"
+  }
+}
