@@ -221,6 +221,11 @@ components:
           type: integer
           format: int64
           description: 元数据乐观锁版本；不匹配返回 40900。
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: to=archived 时必填，写入审计。
 
     ConfigItemVersion:
       type: object
@@ -436,9 +441,6 @@ components:
           minLength: 1
           maxLength: 500
           description: 回滚原因，写入审计。
-        comment:
-          type: string
-          description: 兼容一个版本；与 reason 同时出现时以 reason 为准。
 
     ConfigReleaseCancel:
       type: object

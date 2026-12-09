@@ -124,7 +124,8 @@ func (s *SecretService) ensureBootstrapGrant(ctx context.Context, secret domain.
 			continue
 		}
 		if _, err := s.CreateGrant(ctx, CreateGrantInput{
-			SecretID: secret.ID, ServiceIdentity: identity, Actor: submitter,
+			SecretID: secret.ID, ServiceIdentity: identity,
+			Reason: "config bootstrap grant", Actor: submitter,
 		}); err != nil {
 			return err
 		}

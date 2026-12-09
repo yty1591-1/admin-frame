@@ -208,13 +208,17 @@ func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, 
 type RotateSecretInput struct {
 	ID        int64
 	Plaintext string
-	Comment   string
+	Reason    string
 	Actor     Actor
 }
 
 // RotateSecret 立即轮换：新版本生效，旧版本进入 grace。
 func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) (domain.Secret, error) {
 	if err := requireActor(in.Actor); err != nil {
+		return domain.Secret{}, err
+	}
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
 		return domain.Secret{}, err
 	}
 	if strings.TrimSpace(in.Plaintext) == "" {
@@ -270,7 +274,7 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 		return domain.Secret{}, mapSecretErr(err)
 	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, in.Comment, map[string]string{
+		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, map[string]string{
 			"name": secret.Name, "old_version": strconv.FormatInt(oldVersion, 10),
 			"new_version": strconv.FormatInt(newVersionNo, 10), "fingerprint": blob.ValueHash,
 		}); err != nil {
@@ -374,12 +378,17 @@ type CreateGrantInput struct {
 	SecretID        int64
 	ServiceIdentity string
 	ExpiresAt       *time.Time
+	Reason          string
 	Actor           Actor
 }
 
 // CreateGrant 立即授予服务解析权限。
 func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (domain.SecretGrant, error) {
 	if err := requireActor(in.Actor); err != nil {
+		return domain.SecretGrant{}, err
+	}
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
 		return domain.SecretGrant{}, err
 	}
 	secret, err := s.secrets.GetByID(ctx, in.SecretID)
@@ -410,7 +419,7 @@ func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (d
 		return domain.SecretGrant{}, apperr.Internal("create grant failed", err)
 	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
-		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, "", map[string]string{
+		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
 			"secret_id":        strconv.FormatInt(secret.ID, 10),
 			"service_identity": grant.ServiceIdentity, "op": "create",
 		}); err != nil {
@@ -419,11 +428,24 @@ func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (d
 	return grant, nil
 }
 
+// RevokeGrantInput 吊销授权入参。
+type RevokeGrantInput struct {
+	SecretID int64
+	GrantID  int64
+	Reason   string
+	Actor    Actor
+}
+
 // RevokeGrant 收回授权。
-func (s *SecretService) RevokeGrant(ctx context.Context, secretID, grantID int64, actor Actor) (domain.SecretGrant, error) {
-	if err := requireActor(actor); err != nil {
+func (s *SecretService) RevokeGrant(ctx context.Context, in RevokeGrantInput) (domain.SecretGrant, error) {
+	if err := requireActor(in.Actor); err != nil {
 		return domain.SecretGrant{}, err
 	}
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
+		return domain.SecretGrant{}, err
+	}
+	secretID, grantID, actor := in.SecretID, in.GrantID, in.Actor
 	grant, err := s.grants.GetByID(ctx, grantID)
 	if err != nil {
 		return domain.SecretGrant{}, mapSecretErr(err)
@@ -437,7 +459,7 @@ func (s *SecretService) RevokeGrant(ctx context.Context, secretID, grantID int64
 	}
 	grant.RevokedAt = &now
 	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
-		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, "", map[string]string{
+		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
 			"secret_id": strconv.FormatInt(secretID, 10), "op": "revoke",
 		}); err != nil {
 		return domain.SecretGrant{}, err

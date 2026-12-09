@@ -391,6 +391,7 @@ type updateValueRequest struct {
 type transitionItemRequest struct {
 	To              string `json:"to"`
 	ExpectedVersion *int64 `json:"expected_version"`
+	Reason          string `json:"reason"`
 }
 
 // UpdateValue 处理 PUT /config/v1/items/{id}（只追加新版本）。
@@ -479,6 +480,7 @@ func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 			Key:             current.Key,
 			To:              to,
 			ExpectedVersion: body.ExpectedVersion,
+			Reason:          body.Reason,
 			Actor:           auditActor,
 		})
 		if transitionErr != nil {
@@ -598,25 +600,25 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- release
 
 type releaseResponse struct {
-	ID                int64               `json:"id"`
-	Env               string              `json:"env"`
-	Namespace         string              `json:"namespace"`
-	ReleaseNo         int64               `json:"release_no"`
-	Name              string              `json:"name"`
-	Description       string              `json:"description"`
-	Status            string              `json:"status"`
-	Strategy          string              `json:"strategy"`
-	TargetRuleJSON    string              `json:"target_rule_json"`
-	SnapshotHash      string              `json:"snapshot_hash"`
-	SnapshotSize      int                 `json:"snapshot_size"`
-	SnapshotKeyID     string              `json:"snapshot_key_id,omitempty"`
-	SnapshotSignature string              `json:"snapshot_signature,omitempty"`
-	BasedOnReleaseID  *int64              `json:"based_on_release_id"`
-	CreatedBy        string            `json:"created_by"`
-	PublishedAt      *string           `json:"published_at"`
-	CreatedAt        string            `json:"created_at"`
-	UpdatedAt        string            `json:"updated_at"`
-	Items            []releaseItemView `json:"items,omitempty"`
+	ID                int64             `json:"id"`
+	Env               string            `json:"env"`
+	Namespace         string            `json:"namespace"`
+	ReleaseNo         int64             `json:"release_no"`
+	Name              string            `json:"name"`
+	Description       string            `json:"description"`
+	Status            string            `json:"status"`
+	Strategy          string            `json:"strategy"`
+	TargetRuleJSON    string            `json:"target_rule_json"`
+	SnapshotHash      string            `json:"snapshot_hash"`
+	SnapshotSize      int               `json:"snapshot_size"`
+	SnapshotKeyID     string            `json:"snapshot_key_id,omitempty"`
+	SnapshotSignature string            `json:"snapshot_signature,omitempty"`
+	BasedOnReleaseID  *int64            `json:"based_on_release_id"`
+	CreatedBy         string            `json:"created_by"`
+	PublishedAt       *string           `json:"published_at"`
+	CreatedAt         string            `json:"created_at"`
+	UpdatedAt         string            `json:"updated_at"`
+	Items             []releaseItemView `json:"items,omitempty"`
 }
 
 type releaseItemView struct {
@@ -862,7 +864,6 @@ func (h *Handler) PublishRelease(w http.ResponseWriter, r *http.Request) {
 type rollbackRequest struct {
 	ExpectedPointerVersion *int64 `json:"expected_pointer_version"`
 	Reason                 string `json:"reason"`
-	Comment                string `json:"comment"` // 兼容一个版本；与 reason 同时出现时以 reason 为准
 }
 
 // RollbackRelease 处理 POST /config/v1/releases/{id}/rollback。
@@ -883,16 +884,11 @@ func (h *Handler) RollbackRelease(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
 	}
-	reason := strings.TrimSpace(body.Reason)
-	if reason == "" {
-		reason = strings.TrimSpace(body.Comment)
-	}
 	var release domain.Release
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		updated, rollbackErr := h.releases.Rollback(ctx, app.RollbackInput{
 			TargetReleaseID:        id,
-			Reason:                 reason,
-			Description:            reason,
+			Reason:                 body.Reason,
 			ExpectedPointerVersion: body.ExpectedPointerVersion,
 			Actor:                  auditActor,
 		})

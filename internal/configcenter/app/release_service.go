@@ -217,7 +217,7 @@ type RollbackInput struct {
 	TargetReleaseID        int64
 	Name                   string
 	Description            string
-	Reason                 string // 审计原因；兼容期也可由 Description / comment 填入
+	Reason                 string
 	ExpectedPointerVersion *int64
 	Actor                  Actor
 }
@@ -230,12 +230,9 @@ func (s *ReleaseService) Rollback(ctx context.Context, in RollbackInput) (domain
 	if err := requireActor(in.Actor); err != nil {
 		return domain.Release{}, err
 	}
-	reason := strings.TrimSpace(in.Reason)
-	if reason == "" {
-		reason = strings.TrimSpace(in.Description)
-	}
-	if reason == "" {
-		return domain.Release{}, apperr.BadRequest("rollback reason is required")
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
+		return domain.Release{}, err
 	}
 	target, err := s.getRelease(ctx, in.TargetReleaseID)
 	if err != nil {

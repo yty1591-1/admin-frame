@@ -102,7 +102,7 @@ func (s *SecretService) ApplyInstallPlaintexts(ctx context.Context, env string,
 			continue
 		}
 		if _, rerr := s.RotateSecret(ctx, RotateSecretInput{
-			ID: secret.ID, Plaintext: plaintext, Comment: "install wizard override", Actor: actor,
+			ID: secret.ID, Plaintext: plaintext, Reason: "install wizard override", Actor: actor,
 		}); rerr != nil {
 			return rerr
 		}

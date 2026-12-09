@@ -73,7 +73,8 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	}
 
 	grant, err := svc.CreateGrant(ctx, app.CreateGrantInput{
-		SecretID: secret.ID, ServiceIdentity: "spiffe://local/biz-api", Actor: creator,
+		SecretID: secret.ID, ServiceIdentity: "spiffe://local/biz-api",
+		Reason: "grant biz-api", Actor: creator,
 	})
 	if err != nil {
 		t.Fatalf("CreateGrant: %v", err)
@@ -100,7 +101,7 @@ func TestSecretLifecycleAndResolve(t *testing.T) {
 	}
 
 	secret, err = svc.RotateSecret(ctx, app.RotateSecretInput{
-		ID: secret.ID, Plaintext: "rotated-secret-value", Actor: creator,
+		ID: secret.ID, Plaintext: "rotated-secret-value", Reason: "rotate drill", Actor: creator,
 	})
 	if err != nil {
 		t.Fatalf("Rotate: %v", err)
@@ -152,7 +153,7 @@ func TestActivateVersionRequiresBreakGlass(t *testing.T) {
 		t.Fatalf("CreateSecret: %v", err)
 	}
 	secret, err = svc.RotateSecret(ctx, app.RotateSecretInput{
-		ID: secret.ID, Plaintext: "rotated-secret-value", Actor: creator,
+		ID: secret.ID, Plaintext: "rotated-secret-value", Reason: "rotate drill", Actor: creator,
 	})
 	if err != nil {
 		t.Fatalf("Rotate: %v", err)

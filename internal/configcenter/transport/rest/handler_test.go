@@ -168,7 +168,11 @@ func TestTransitionItemStateMachine(t *testing.T) {
 
 	transition := func(to string, expected int64) map[string]any {
 		t.Helper()
-		body := `{"to":"` + to + `","expected_version":` + strconv.FormatInt(expected, 10) + `}`
+		body := `{"to":"` + to + `","expected_version":` + strconv.FormatInt(expected, 10)
+		if to == "archived" {
+			body += `,"reason":"不再使用"`
+		}
+		body += `}`
 		request := adminRequestAs("u1", http.MethodPost,
 			"/config/v1/items/"+strconv.FormatInt(itemID, 10)+"/transition", body)
 		request.SetPathValue("id", strconv.FormatInt(itemID, 10))

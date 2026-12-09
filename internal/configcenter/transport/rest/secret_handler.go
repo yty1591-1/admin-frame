@@ -169,7 +169,7 @@ func (h *Handler) RotateSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Plaintext string `json:"plaintext"`
-		Comment   string `json:"comment"`
+		Reason    string `json:"reason"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
@@ -179,7 +179,7 @@ func (h *Handler) RotateSecret(w http.ResponseWriter, r *http.Request) {
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		var cerr error
 		secret, cerr = h.secrets.RotateSecret(ctx, app.RotateSecretInput{
-			ID: id, Plaintext: body.Plaintext, Comment: body.Comment, Actor: a,
+			ID: id, Plaintext: body.Plaintext, Reason: body.Reason, Actor: a,
 		})
 		return cerr
 	})
@@ -379,6 +379,7 @@ func (h *Handler) CreateSecretGrant(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ServiceIdentity string     `json:"service_identity"`
 		ExpiresAt       *time.Time `json:"expires_at"`
+		Reason          string     `json:"reason"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
@@ -388,7 +389,8 @@ func (h *Handler) CreateSecretGrant(w http.ResponseWriter, r *http.Request) {
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		var cerr error
 		grant, cerr = h.secrets.CreateGrant(ctx, app.CreateGrantInput{
-			SecretID: id, ServiceIdentity: body.ServiceIdentity, ExpiresAt: body.ExpiresAt, Actor: a,
+			SecretID: id, ServiceIdentity: body.ServiceIdentity, ExpiresAt: body.ExpiresAt,
+			Reason: body.Reason, Actor: a,
 		})
 		return cerr
 	})
@@ -421,10 +423,19 @@ func (h *Handler) RevokeSecretGrant(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
+	var body struct {
+		Reason string `json:"reason"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
+		return
+	}
 	var grant domain.SecretGrant
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		var cerr error
-		grant, cerr = h.secrets.RevokeGrant(ctx, id, grantID, a)
+		grant, cerr = h.secrets.RevokeGrant(ctx, app.RevokeGrantInput{
+			SecretID: id, GrantID: grantID, Reason: body.Reason, Actor: a,
+		})
 		return cerr
 	})
 	if err != nil {

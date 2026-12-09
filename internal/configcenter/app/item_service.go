@@ -235,6 +235,7 @@ type TransitionInput struct {
 	Key             string
 	To              domain.ItemStatus
 	ExpectedVersion *int64
+	Reason          string
 	Actor           Actor
 }
 
@@ -253,6 +254,13 @@ func (s *ItemService) Transition(ctx context.Context, in TransitionInput) (domai
 	if !item.Status.CanTransitionTo(in.To) {
 		return domain.Item{}, apperr.Conflict(
 			fmt.Sprintf("cannot transition item from %s to %s", item.Status, in.To))
+	}
+	auditReason := "transition"
+	if in.To == domain.ItemStatusArchived {
+		auditReason, err = normalizeAuditReason(in.Reason)
+		if err != nil {
+			return domain.Item{}, err
+		}
 	}
 
 	expected := item.Version
@@ -276,7 +284,7 @@ func (s *ItemService) Transition(ctx context.Context, in TransitionInput) (domai
 		"to":        string(updated.Status),
 	}
 	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeItem,
-		itemResourceID(updated), audit.OutcomeSuccess, "transition", attrs); err != nil {
+		itemResourceID(updated), audit.OutcomeSuccess, auditReason, attrs); err != nil {
 		return domain.Item{}, apperr.Internal("emit config audit failed", err)
 	}
 	return updated, nil

@@ -248,6 +248,7 @@ admin-v1-configs-items-by-id-transition:
     description: |
       需要 `config:write`。按状态机迁移 draft/active/deprecated/archived；
       非法迁移返回 40900。写 `config.change` 审计（action=transition）。
+      `to=archived` 时 reason 必填（1～500 字符）。
     operationId: adminTransitionConfigItem
     security:
       - bearerAuth: []
@@ -582,7 +583,7 @@ admin-v1-configs-releases-by-id-rollback:
       需要 `config:publish`。路径 `{id}` 是要恢复的历史快照（任意曾发布过的
       superseded / rolled_back，不可是当前生效单）。服务端按目标快照生成新
       Release 并立即生效，旧 active 转 rolled_back；`based_on_release_id` 指向目标。
-      `reason` 必填（兼容期可传 `comment`）。指针 CAS 失败返回 40900。
+      `reason` 必填（1～500 字符）。指针 CAS 失败返回 40900。
       写 `config.release.rollback` 审计。
     operationId: adminRollbackConfigRelease
     security:

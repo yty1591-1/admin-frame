@@ -2,10 +2,12 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
+	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 )
 
@@ -184,9 +186,16 @@ func TestTransitionItemStateMachine(t *testing.T) {
 		t.Fatalf("activate: %v %+v", err, activated)
 	}
 
-	archived, err := service.Transition(ctx, app.TransitionInput{
+	if _, err := service.Transition(ctx, app.TransitionInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout",
 		To: domain.ItemStatusArchived, Actor: testActor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("archive without reason must be bad request, got %v", err)
+	}
+
+	archived, err := service.Transition(ctx, app.TransitionInput{
+		Env: "dev", Namespace: "platform", Key: "http.timeout",
+		To: domain.ItemStatusArchived, Reason: "不再使用", Actor: testActor,
 	})
 	if err != nil || archived.Status != domain.ItemStatusArchived {
 		t.Fatalf("archive: %v %+v", err, archived)

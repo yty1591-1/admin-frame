@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
@@ -242,6 +243,12 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 		TargetReleaseID: target.ID, Actor: testActor,
 	}); !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("rollback without reason must be bad request, got %v", err)
+	}
+	if _, err := service.Rollback(ctx, app.RollbackInput{
+		TargetReleaseID: target.ID, Actor: testActor,
+		Reason: strings.Repeat("因", 501),
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("rollback reason over 500 characters must be bad request, got %v", err)
 	}
 
 	draft := createDraftRelease(t, service, itemID, "从未发布")
