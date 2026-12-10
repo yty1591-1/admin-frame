@@ -111,39 +111,29 @@ func copyStringMap(in map[string]string) map[string]string {
 }
 
 // prodLikeDefaults contains defaults not yet moved into module declarations.
+// Most platform keys now live on platform FieldSpecs.EnvDefaults.
+// auth.jwt.issuer/audience stay here because Required cannot combine with EnvDefaults.
 var prodLikeDefaults = map[string]string{
-	"db.driver": "mysql", "storage.driver": "s3",
-	"async.enabled": "true", "async.driver": "db",
-	"auth.mode": "jwt", "auth.jwt.alg": "HS256", "auth.jwt.issuer": "admin-frame",
-	"auth.jwt.audience":   `["admin","biz","c","worker","internal"]`,
-	"idempotency.enabled": "true", "idempotency.required": "true", "idempotency.driver": "redis",
-	"rate_limit.driver": "redis", "identity.mfa.admin_required": "true",
-	"notification.channels.email.driver": "disabled", "notification.channels.sms.driver": "disabled",
-	"notification.channels.push.driver": "disabled", "log.level": "info",
+	"auth.jwt.issuer":                    "admin-frame",
+	"auth.jwt.audience":                  `["admin","biz","c","worker","internal"]`,
+	"identity.mfa.admin_required":        "true",
+	"notification.channels.email.driver": "disabled",
+	"notification.channels.sms.driver":   "disabled",
+	"notification.channels.push.driver":  "disabled",
 }
 
 // nonProdDefaults contains defaults not yet moved into module declarations.
 var nonProdDefaults = map[string]string{
-	"db.driver": "memory", "storage.driver": "memory",
-	"async.enabled": "false", "async.driver": "db",
-	"auth.mode": "demo", "auth.jwt.alg": "HS256", "auth.jwt.issuer": "admin-frame",
-	"auth.jwt.audience":   `["admin","biz","c","worker","internal"]`,
-	"idempotency.enabled": "false", "idempotency.required": "false", "idempotency.driver": "memory",
-	"rate_limit.enabled": "false", "rate_limit.driver": "memory", "identity.mfa.admin_required": "false",
-	"notification.channels.email.driver": "memory", "notification.channels.sms.driver": "memory",
-	"notification.channels.push.driver": "memory", "log.level": "debug",
+	"auth.jwt.issuer":                    "admin-frame",
+	"auth.jwt.audience":                  `["admin","biz","c","worker","internal"]`,
+	"identity.mfa.admin_required":        "false",
+	"notification.channels.email.driver": "memory",
+	"notification.channels.sms.driver":   "memory",
+	"notification.channels.push.driver":  "memory",
 }
 
 var emptyRecommendReasons = map[string]string{
-	"auth.expected_channel":                      "跟随部署 channel，禁止共享快照写死端别",
 	"iam.mode":                                   "端别互斥；admin/biz 进程补齐 enforce，c/worker 保持 off",
-	"redis.addr":                                 "运维按环境填写；叠加强制地址易导致连通性失败",
-	"redis.username":                             "可空表示匿名；由运维按 Redis ACL 填写",
-	"storage.key_prefix":                         "可选前缀，无统一推荐",
-	"storage.s3.bucket":                          "条件必填（driver=s3/minio），由 MissingStorageRefs 判定",
-	"storage.s3.region":                          "条件必填（driver=s3/minio），由 MissingStorageRefs 判定",
-	"storage.s3.endpoint":                        "可空表示云厂商默认端点",
-	"tracing.endpoint":                           "条件必填（exporter=otlp），无统一推荐",
 	"filestore.bucket":                           "激活时为空表示用 default 桶，无需每环境填具体桶名",
 	"identity.sms.template_id":                   "厂商模板，启用短信后由运维填写",
 	"identity.sms.sign_name":                     "短信签名，启用短信后由运维填写",
@@ -170,6 +160,7 @@ var overlayForbiddenKeys = map[string]string{
 	"identity.sms.daily_budget": "c 端进程补齐", "auth.expected_channel": "跟随部署 channel",
 }
 
+// OverlayForbiddenReason reports why a key must not enter shared environment overlays.
 func OverlayForbiddenReason(key string) (string, bool) {
 	reason, forbidden := overlayForbiddenKeys[key]
 	return reason, forbidden

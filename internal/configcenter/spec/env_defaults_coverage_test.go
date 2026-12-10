@@ -103,7 +103,10 @@ func TestEnvDefaultCoverage(t *testing.T) {
 					continue
 				}
 
-				// value == "" → 必须在故意留空白名单。
+				// value == "" → 必须在故意留空白名单，或字段声明了 NoDefaultReason。
+				if keySpec.NoDefaultReason != "" {
+					continue
+				}
 				if _, ok := emptyRecommendReasons[keySpec.Key]; !ok {
 					unexpectedEmpty = append(unexpectedEmpty, env+":"+keySpec.Key)
 				}
@@ -124,37 +127,45 @@ func TestEnvDefaultCoverage(t *testing.T) {
 	}
 }
 
-// TestEnvDefaultProdDiffersFromLocalFriendly 守护 §4.4：生产叠加必须覆盖本地危险默认。
+// TestEnvDefaultProdDiffersFromLocalFriendly 守护 §4.4：生产推荐值必须覆盖本地危险默认。
 func TestEnvDefaultProdDiffersFromLocalFriendly(t *testing.T) {
-	must := map[string]string{
-		"db.driver":                          "mysql",
-		"storage.driver":                     "s3",
-		"async.enabled":                      "true",
-		"auth.mode":                          "jwt",
-		"idempotency.enabled":                "true",
-		"idempotency.required":               "true",
-		"idempotency.driver":                 "redis",
-		"identity.mfa.admin_required":        "true",
-		"notification.channels.email.driver": "disabled",
-		"notification.channels.sms.driver":   "disabled",
-		"notification.channels.push.driver":  "disabled",
+	registry, err := Platform()
+	if err != nil {
+		t.Fatalf("Platform: %v", err)
+	}
+	must := map[string]struct {
+		namespace string
+		prod      string
+		nonProd   string
+	}{
+		"db.driver":                          {NamespacePlatform, "mysql", "memory"},
+		"storage.driver":                     {NamespacePlatform, "s3", "memory"},
+		"async.enabled":                      {NamespacePlatform, "true", "false"},
+		"auth.mode":                          {NamespacePlatform, "jwt", "demo"},
+		"idempotency.enabled":                {NamespacePlatform, "true", "false"},
+		"idempotency.required":               {NamespacePlatform, "true", "false"},
+		"idempotency.driver":                 {NamespacePlatform, "redis", "memory"},
+		"identity.mfa.admin_required":        {"identity", "true", "false"},
+		"notification.channels.email.driver": {"notification", "disabled", "memory"},
+		"notification.channels.sms.driver":   {"notification", "disabled", "memory"},
+		"notification.channels.push.driver":  {"notification", "disabled", "memory"},
 	}
 	for key, want := range must {
-		if got := prodLikeDefaults[key]; got != want {
-			t.Errorf("prodLikeDefaults[%q]=%q, want %q", key, got, want)
+		keySpec, ok := registry.Lookup(want.namespace, key)
+		if !ok {
+			t.Fatalf("missing key %s/%s", want.namespace, key)
 		}
-		if got := nonProdDefaults[key]; got == want {
-			t.Errorf("nonProdDefaults[%q] must not equal prod value %q", key, want)
+		prodValue, _ := ResolveDefault(domain.EnvProd, keySpec)
+		devValue, _ := ResolveDefault(domain.EnvDev, keySpec)
+		if prodValue != want.prod {
+			t.Errorf("%s prod=%q, want %q", key, prodValue, want.prod)
 		}
-	}
-	if nonProdDefaults["auth.mode"] != "demo" {
-		t.Fatalf("nonProdDefaults auth.mode=%q, want demo", nonProdDefaults["auth.mode"])
-	}
-	if nonProdDefaults["db.driver"] != "memory" {
-		t.Fatalf("nonProdDefaults db.driver=%q, want memory", nonProdDefaults["db.driver"])
-	}
-	if nonProdDefaults["storage.driver"] != "memory" {
-		t.Fatalf("nonProdDefaults storage.driver=%q, want memory", nonProdDefaults["storage.driver"])
+		if devValue != want.nonProd {
+			t.Errorf("%s non-prod=%q, want %q", key, devValue, want.nonProd)
+		}
+		if prodValue == devValue {
+			t.Errorf("%s prod and non-prod must differ", key)
+		}
 	}
 }
 

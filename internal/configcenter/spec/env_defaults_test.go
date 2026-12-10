@@ -7,40 +7,36 @@ import (
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 )
 
-func TestResolveDefaultProdLikeOverlay(t *testing.T) {
-	key := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "db.driver",
-		ValueType: domain.ValueTypeString,
-		Default:   "memory",
+func TestResolveDefaultPlatformEnvDefaults(t *testing.T) {
+	registry, err := spec.Platform()
+	if err != nil {
+		t.Fatalf("platform registry: %v", err)
 	}
-	value, source := spec.ResolveDefault(domain.EnvProd, key)
+	dbDriver, ok := registry.Lookup(spec.NamespacePlatform, "db.driver")
+	if !ok {
+		t.Fatal("db.driver missing")
+	}
+	value, source := spec.ResolveDefault(domain.EnvProd, dbDriver)
 	if value != "mysql" || source != spec.DefaultSourceProd {
 		t.Fatalf("prod db.driver=%q/%q", value, source)
 	}
-	value, source = spec.ResolveDefault(domain.EnvStaging, key)
-	if value != "mysql" || source != spec.DefaultSourceProd {
-		t.Fatalf("staging db.driver=%q/%q", value, source)
+	value, source = spec.ResolveDefault(domain.EnvDev, dbDriver)
+	if value != "memory" || source != spec.DefaultSourceDev {
+		t.Fatalf("dev db.driver=%q/%q", value, source)
 	}
-}
 
-func TestResolveDefaultNonProdOverlay(t *testing.T) {
-	authMode := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "auth.mode",
-		ValueType: domain.ValueTypeString,
-		Default:   "",
+	authMode, ok := registry.Lookup(spec.NamespacePlatform, "auth.mode")
+	if !ok {
+		t.Fatal("auth.mode missing")
 	}
-	value, source := spec.ResolveDefault(domain.EnvDev, authMode)
+	value, source = spec.ResolveDefault(domain.EnvDev, authMode)
 	if value != "demo" || source != spec.DefaultSourceDev {
 		t.Fatalf("dev auth.mode=%q/%q", value, source)
 	}
 
-	logLevel := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "log.level",
-		ValueType: domain.ValueTypeString,
-		Default:   "info",
+	logLevel, ok := registry.Lookup(spec.NamespacePlatform, "log.level")
+	if !ok {
+		t.Fatal("log.level missing")
 	}
 	value, source = spec.ResolveDefault(domain.EnvLocal, logLevel)
 	if value != "debug" || source != spec.DefaultSourceDev {
@@ -48,7 +44,23 @@ func TestResolveDefaultNonProdOverlay(t *testing.T) {
 	}
 	value, source = spec.ResolveDefault(domain.EnvProd, logLevel)
 	if value != "info" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod log.level should use prod overlay, got %q/%q", value, source)
+		t.Fatalf("prod log.level=%q/%q", value, source)
+	}
+
+	issuer, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.issuer")
+	if !ok {
+		t.Fatal("auth.jwt.issuer missing")
+	}
+	if !issuer.Required {
+		t.Fatal("auth.jwt.issuer must remain required until EnvDefaults can combine with Required")
+	}
+	value, source = spec.ResolveDefault(domain.EnvProd, issuer)
+	if value != "admin-frame" || source != spec.DefaultSourceProd {
+		t.Fatalf("prod issuer=%q/%q", value, source)
+	}
+	value, source = spec.ResolveDefault(domain.EnvDev, issuer)
+	if value != "admin-frame" || source != spec.DefaultSourceDev {
+		t.Fatalf("dev issuer=%q/%q", value, source)
 	}
 }
 
@@ -79,20 +91,16 @@ func TestResolveDefaultSkipsSensitive(t *testing.T) {
 	}
 }
 
-func TestResolveDefaultRequiredKeyFromOverlay(t *testing.T) {
+func TestResolveDefaultRemainingBusinessOverlay(t *testing.T) {
 	key := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "auth.jwt.issuer",
-		ValueType: domain.ValueTypeString,
-		Required:  true,
+		Namespace: "identity",
+		Key:       "identity.mfa.admin_required",
+		ValueType: domain.ValueTypeBool,
+		Default:   "false",
 	}
 	value, source := spec.ResolveDefault(domain.EnvProd, key)
-	if value != "admin-frame" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod issuer=%q/%q", value, source)
-	}
-	value, source = spec.ResolveDefault(domain.EnvDev, key)
-	if value != "admin-frame" || source != spec.DefaultSourceDev {
-		t.Fatalf("dev issuer=%q/%q", value, source)
+	if value != "true" || source != spec.DefaultSourceProd {
+		t.Fatalf("prod identity.mfa.admin_required=%q/%q", value, source)
 	}
 }
 

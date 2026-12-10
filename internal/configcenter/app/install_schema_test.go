@@ -24,11 +24,13 @@ func schemaSpecs(t *testing.T) *spec.Registry {
 		domain.KeySpec{
 			Namespace: "platform", Key: "db.driver", ValueType: domain.ValueTypeString,
 			Default: "memory", Description: "数据库驱动", Owner: "team-platform",
+			EnvDefaults: map[string]string{"non-prod": "memory", "prod-like": "mysql"},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
 			Default: "info", Description: "日志级别", Owner: "team-platform",
-			Enum: []string{"debug", "info", "warn"},
+			Enum:        []string{"debug", "info", "warn"},
+			EnvDefaults: map[string]string{"non-prod": "debug", "prod-like": "info"},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,

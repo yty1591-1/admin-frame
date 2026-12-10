@@ -139,7 +139,7 @@ func ImportExcludedKey(key string) (reason string, excluded bool) {
 
 // ReverseYAMLPath 把文件路径映射回逻辑键（与 YAMLPath 对偶）。
 func ReverseYAMLPath(path string) string {
-	for key, alias := range yamlPathAliases {
+	for key, alias := range ValueAliases() {
 		if alias == path {
 			return key
 		}

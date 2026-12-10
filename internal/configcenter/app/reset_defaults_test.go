@@ -24,6 +24,7 @@ func newResetFixture(t *testing.T) (*app.BootstrapService, *memory.Repositories,
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
 			Default: "info", Description: "日志级别", Owner: "team-platform",
+			EnvDefaults: map[string]string{"non-prod": "debug", "prod-like": "info"},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeString,

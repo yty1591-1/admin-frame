@@ -31,6 +31,7 @@ func newInstallFixture(t *testing.T) *rest.InstallHandler {
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
 			Default: "info", Description: "日志级别", Owner: "team-platform",
+			EnvDefaults: map[string]string{"non-prod": "debug", "prod-like": "info"},
 		},
 	)
 	options := app.Options{Service: "config-api", Now: func() time.Time { return time.Unix(0, 0).UTC() }}
