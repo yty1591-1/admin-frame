@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 10.0.0
+  version: 10.1.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    10.1.0：审计查询与导出新增 `action_prefix`、`actor_name`、`resource_keyword`（纯增量）；
+    事件响应增加可选 `actor_name`（展示名快照，空则回退 `actor_id`）。
     10.0.0：配置管理契约拆至 `api/openapi/config.yaml`（`/config/v1`），本文件不再包含
     `/admin/v1/configs/*` 与 `/config/v1/*`（破坏性）。
     9.10.0：新增 `GET /admin/v1/robots/models`（纯增量）——内置四足导盲/展示/消防

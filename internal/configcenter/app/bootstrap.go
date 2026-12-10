@@ -57,7 +57,7 @@ func NewBootstrapService(items domain.ItemRepository, releases domain.ReleaseRep
 		releases: releases,
 		pointers: pointers,
 		specs:    specs,
-		audit:    auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit:    newAuditContext(emitter, ids, opts, now),
 		ids:      ids,
 		now:      now,
 	}, nil

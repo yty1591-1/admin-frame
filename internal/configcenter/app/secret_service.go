@@ -76,7 +76,7 @@ func NewSecretService(
 		access:   access,
 		kek:      kek,
 		specs:    opts.Specs,
-		audit:    auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit:    newAuditContext(emitter, ids, opts, now),
 		ids:      ids,
 		now:      now,
 		observer: opts.SecretObserver,
@@ -200,7 +200,7 @@ func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, 
 	secret.Status = domain.SecretStatusRevoked
 	return s.requireAudit(ctx, actor, audit.ActionConfigSecretRevoke, ResourceTypeSecret,
 		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, comment, map[string]string{
-			"name": secret.Name,
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 		})
 }
 
@@ -280,7 +280,8 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 		return domain.Secret{}, mapSecretErr(err)
 	}
 	attrs := map[string]string{
-		"name": secret.Name, "old_version": strconv.FormatInt(oldVersion, 10),
+		"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
+		"old_version": strconv.FormatInt(oldVersion, 10),
 		"new_version": strconv.FormatInt(newVersionNo, 10), "fingerprint": blob.ValueHash,
 	}
 	if source := strings.TrimSpace(in.Source); source != "" {
@@ -378,7 +379,8 @@ func (s *SecretService) ActivateVersion(ctx context.Context, in ActivateVersionI
 	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
 		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, "break_glass_activate", map[string]string{
-			"name": secret.Name, "version": strconv.FormatInt(in.Version, 10),
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
+			"version":     strconv.FormatInt(in.Version, 10),
 			"break_glass": "true", "break_glass_reason": strings.TrimSpace(in.BreakGlassReason),
 		}); err != nil {
 		return domain.Secret{}, err
@@ -433,6 +435,7 @@ func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (d
 	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
 		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 			"secret_id":        strconv.FormatInt(secret.ID, 10),
 			"service_identity": grant.ServiceIdentity, "op": "create",
 		}); err != nil {
@@ -466,13 +469,18 @@ func (s *SecretService) RevokeGrant(ctx context.Context, in RevokeGrantInput) (d
 	if grant.SecretID != secretID {
 		return domain.SecretGrant{}, apperr.NotFound("grant not found")
 	}
+	secret, err := s.secrets.GetByID(ctx, secretID)
+	if err != nil {
+		return domain.SecretGrant{}, mapSecretErr(err)
+	}
 	now := s.now().UTC()
 	if err := s.grants.Revoke(ctx, grantID, now); err != nil {
 		return domain.SecretGrant{}, mapSecretErr(err)
 	}
 	grant.RevokedAt = &now
-	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
+	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretGrantRevoke, ResourceTypeGrant,
 		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 			"secret_id": strconv.FormatInt(secretID, 10), "op": "revoke",
 		}); err != nil {
 		return domain.SecretGrant{}, err
@@ -539,7 +547,8 @@ func (s *SecretService) Resolve(ctx context.Context, in ResolveInput) ([]Resolve
 			if auditErr := s.requireAudit(ctx, Actor{SubjectID: in.ServiceIdentity, ActorType: "service", TraceID: in.TraceID},
 				audit.ActionConfigSecretResolve, ResourceTypeSecret, strconv.FormatInt(secret.ID, 10),
 				audit.OutcomeDenied, "missing grant", map[string]string{
-					"name": name, "service_identity": in.ServiceIdentity,
+					"env": in.Env, "namespace": in.Namespace, "name": name,
+					"service_identity": in.ServiceIdentity,
 				}); auditErr != nil {
 				observe("error")
 				return nil, auditErr
@@ -582,7 +591,8 @@ func (s *SecretService) Resolve(ctx context.Context, in ResolveInput) ([]Resolve
 		if auditErr := s.requireAudit(ctx, Actor{SubjectID: in.ServiceIdentity, ActorType: "service", TraceID: in.TraceID},
 			audit.ActionConfigSecretResolve, ResourceTypeSecret, strconv.FormatInt(secret.ID, 10),
 			audit.OutcomeSuccess, "", map[string]string{
-				"name": name, "version": strconv.FormatInt(version.Version, 10),
+				"env": in.Env, "namespace": in.Namespace, "name": name,
+				"version":          strconv.FormatInt(version.Version, 10),
 				"service_identity": in.ServiceIdentity,
 			}); auditErr != nil {
 			observe("error")

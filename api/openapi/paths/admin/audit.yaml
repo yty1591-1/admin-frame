@@ -6,6 +6,8 @@ admin-v1-audit-events:
       需要 `audit:read`。时间窗 `from` / `to` 必填（RFC3339），跨度不得超过
       `audit.query.max_range_days`（默认 31 天）；无时间窗查询返回 40000，
       避免全表扫描拖垮业务库。按 `occurred_at` 倒序返回。
+      `action_prefix` 为前缀匹配，`actor_name` 为展示名精确匹配，
+      `resource_keyword` 同时匹配资源 ID 与 `attrs.resource_path`。
     operationId: adminListAuditEvents
     security:
       - bearerAuth: []
@@ -30,6 +32,24 @@ admin-v1-audit-events:
         name: action
         schema:
           type: string
+      - in: query
+        name: action_prefix
+        description: 动作前缀，如 `config.`。与 `action` 同时出现时两者都生效。
+        schema:
+          type: string
+          maxLength: 64
+      - in: query
+        name: actor_name
+        description: 展示名精确匹配，忽略大小写。不是登录主体。
+        schema:
+          type: string
+          maxLength: 128
+      - in: query
+        name: resource_keyword
+        description: 模糊匹配 resource_id 与 attrs.resource_path，忽略大小写。
+        schema:
+          type: string
+          maxLength: 128
       - in: query
         name: channel
         schema:
@@ -86,7 +106,7 @@ admin-v1-audit-events-export:
     description: |
       需要 `audit:read`。时间窗必填，跨度不得超过 `audit.export.max_range_days`，
       行数不得超过 `audit.export.max_rows`；超限返回 40000 而不是静默截断。
-      响应为 `text/csv` 流式下载，列顺序固定；导出行为本身记 `data.export` 审计事件
+      响应为 `text/csv` 流式下载，列顺序固定，末列为 `actor_name`；导出行为本身记 `data.export` 审计事件
       （导出人、范围、条数），供合规追溯。
     operationId: adminExportAuditEvents
     security:
@@ -112,6 +132,24 @@ admin-v1-audit-events-export:
         name: action
         schema:
           type: string
+      - in: query
+        name: action_prefix
+        description: 动作前缀，如 `config.`。与 `action` 同时出现时两者都生效。
+        schema:
+          type: string
+          maxLength: 64
+      - in: query
+        name: actor_name
+        description: 展示名精确匹配，忽略大小写。不是登录主体。
+        schema:
+          type: string
+          maxLength: 128
+      - in: query
+        name: resource_keyword
+        description: 模糊匹配 resource_id 与 attrs.resource_path，忽略大小写。
+        schema:
+          type: string
+          maxLength: 128
       - in: query
         name: channel
         schema:
@@ -188,6 +226,24 @@ admin-v1-audit-events-export:
         name: action
         schema:
           type: string
+      - in: query
+        name: action_prefix
+        description: 动作前缀，如 `config.`。与 `action` 同时出现时两者都生效。
+        schema:
+          type: string
+          maxLength: 64
+      - in: query
+        name: actor_name
+        description: 展示名精确匹配，忽略大小写。不是登录主体。
+        schema:
+          type: string
+          maxLength: 128
+      - in: query
+        name: resource_keyword
+        description: 模糊匹配 resource_id 与 attrs.resource_path，忽略大小写。
+        schema:
+          type: string
+          maxLength: 128
       - in: query
         name: channel
         schema:

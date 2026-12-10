@@ -93,7 +93,7 @@ func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 		bootstrap: cfg.Bootstrap,
 		secrets:   cfg.Secrets,
 		specs:     cfg.Specs,
-		audit:     auditContext{emitter: cfg.Emitter, ids: cfg.IDs, service: cfg.Options.Service, now: now},
+		audit:     newAuditContext(cfg.Emitter, cfg.IDs, cfg.Options, now),
 		ids:       cfg.IDs,
 		now:       now,
 		lease:     lease,

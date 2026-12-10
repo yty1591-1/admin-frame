@@ -47,9 +47,56 @@ func TestCreateItemWithValue(t *testing.T) {
 	}
 
 	events := emitter.all()
-	if len(events) != 1 || events[0].Action != audit.ActionConfigChange ||
-		events[0].ResourceID != "dev/platform/http.timeout" || events[0].Reason != "create" {
+	if len(events) != 1 || events[0].Action != audit.ActionConfigItemCreate ||
+		events[0].ResourceID != "dev/platform/http.timeout" || events[0].Reason != "create" ||
+		events[0].Attrs["resource_path"] != "dev/platform/http.timeout" {
 		t.Fatalf("unexpected audit events: %+v", events)
+	}
+}
+
+type stubNamer struct {
+	name string
+	err  error
+}
+
+func (s stubNamer) DisplayName(context.Context, string) (string, error) {
+	return s.name, s.err
+}
+
+func TestCreateItemSnapshotsDisplayName(t *testing.T) {
+	repos := memory.New()
+	emitter := &fakeEmitter{}
+	service, err := app.NewItemService(repos.Items, testSpecs(t), emitter, newIDs(), app.Options{
+		Service: "admin-api", Now: func() time.Time { return testNow },
+		DisplayNamer: stubNamer{name: "配置管理员"},
+	})
+	if err != nil {
+		t.Fatalf("new item service: %v", err)
+	}
+	value := "30s"
+	if _, err := service.CreateItem(context.Background(), app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: testActor,
+	}); err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	events := emitter.all()
+	if len(events) != 1 || events[0].ActorName != "配置管理员" {
+		t.Fatalf("actor name snapshot: %+v", events)
+	}
+
+	failing := &fakeEmitter{}
+	denied, err := app.NewItemService(repos.Items, testSpecs(t), failing, newIDs(), app.Options{
+		Service: "admin-api", Now: func() time.Time { return testNow },
+		DisplayNamer: stubNamer{err: errors.New("identity down")},
+	})
+	if err != nil {
+		t.Fatalf("new item service: %v", err)
+	}
+	level := "info"
+	if _, err := denied.CreateItem(context.Background(), app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "log.level", Value: &level, Actor: testActor,
+	}); err == nil {
+		t.Fatal("display name lookup failure must fail the write")
 	}
 }
 
@@ -172,7 +219,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 }
 
 func TestTransitionItemStateMachine(t *testing.T) {
-	service, _, _ := newItemService(t)
+	service, _, emitter := newItemService(t)
 	ctx := context.Background()
 	value := "10s"
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
@@ -202,6 +249,11 @@ func TestTransitionItemStateMachine(t *testing.T) {
 	})
 	if err != nil || archived.Status != domain.ItemStatusArchived {
 		t.Fatalf("archive: %v %+v", err, archived)
+	}
+	events := emitter.all()
+	last := events[len(events)-1]
+	if last.Action != audit.ActionConfigItemArchive || last.Attrs["resource_path"] != "dev/platform/http.timeout" {
+		t.Fatalf("archive audit: %+v", last)
 	}
 
 	if _, err := service.Transition(ctx, app.TransitionInput{

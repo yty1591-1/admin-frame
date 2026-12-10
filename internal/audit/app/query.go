@@ -187,6 +187,9 @@ func describeFilters(filter domain.Filter) string {
 	}{
 		{"actor_id", filter.ActorID},
 		{"action", filter.Action},
+		{"action_prefix", filter.ActionPrefix},
+		{"actor_name", filter.ActorName},
+		{"resource_keyword", filter.ResourceKeyword},
 		{"channel", filter.Channel},
 		{"outcome", filter.Outcome},
 		{"merchant_id", filter.MerchantID},

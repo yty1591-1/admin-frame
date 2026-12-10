@@ -41,18 +41,21 @@ func TestExportStatusMatrix(t *testing.T) {
 func TestSnapshotRoundTrip(t *testing.T) {
 	local := time.FixedZone("UTC+8", 8*3600)
 	filter := domain.Filter{
-		From:         time.Date(2026, 11, 4, 8, 0, 0, 0, local),
-		To:           time.Date(2026, 11, 4, 18, 0, 0, 0, local),
-		ActorID:      "admin-1",
-		Action:       "tenant.create",
-		Channel:      "admin",
-		Outcome:      "success",
-		MerchantID:   "m-1",
-		ResourceType: "tenant",
-		ResourceID:   "t-1",
-		TraceID:      "trace-1",
-		Limit:        500,
-		Offset:       40,
+		From:            time.Date(2026, 11, 4, 8, 0, 0, 0, local),
+		To:              time.Date(2026, 11, 4, 18, 0, 0, 0, local),
+		ActorID:         "admin-1",
+		Action:          "tenant.create",
+		ActionPrefix:    "tenant.",
+		ActorName:       "运营",
+		ResourceKeyword: "t-1",
+		Channel:         "admin",
+		Outcome:         "success",
+		MerchantID:      "m-1",
+		ResourceType:    "tenant",
+		ResourceID:      "t-1",
+		TraceID:         "trace-1",
+		Limit:           500,
+		Offset:          40,
 	}
 	snapshot := domain.Snapshot(filter)
 	if snapshot.From.Location() != time.UTC || snapshot.To.Location() != time.UTC {
@@ -69,7 +72,9 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	if restored.ActorID != filter.ActorID || restored.TraceID != filter.TraceID ||
 		restored.MerchantID != filter.MerchantID || restored.ResourceType != filter.ResourceType ||
 		restored.ResourceID != filter.ResourceID || restored.Action != filter.Action ||
-		restored.Channel != filter.Channel || restored.Outcome != filter.Outcome {
+		restored.Channel != filter.Channel || restored.Outcome != filter.Outcome ||
+		restored.ActionPrefix != filter.ActionPrefix || restored.ActorName != filter.ActorName ||
+		restored.ResourceKeyword != filter.ResourceKeyword {
 		t.Fatalf("Filter() lost fields: %+v", restored)
 	}
 	if !restored.From.Equal(filter.From) || !restored.To.Equal(filter.To) {

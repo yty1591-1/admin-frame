@@ -123,6 +123,9 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 		return nil, err
 	}
 	appOpts := app.Options{Service: service, SecretObserver: metrics, Specs: registry}
+	if sqlDB != nil {
+		appOpts.DisplayNamer = accountDisplayNamer{db: sqlDB}
+	}
 
 	itemService, err := app.NewItemService(repos.items, registry, emitter, deps.IDs, appOpts)
 	if err != nil {

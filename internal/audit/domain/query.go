@@ -26,8 +26,14 @@ type Filter struct {
 	To time.Time
 	// ActorID 操作者主体 ID。
 	ActorID string
-	// Action 稳定动作枚举，如 auth.login。
+	// Action 稳定动作枚举，如 auth.login。精确匹配。
 	Action string
+	// ActionPrefix 动作前缀，如 config.。与 Action 同时出现时两者都生效。
+	ActionPrefix string
+	// ActorName 展示名精确匹配，忽略大小写。不是登录主体。
+	ActorName string
+	// ResourceKeyword 模糊匹配 resource_id 与 attrs.resource_path。
+	ResourceKeyword string
 	// Channel 端别：admin / biz / c / worker。
 	Channel string
 	// Outcome 结果：success / failure / denied。
@@ -75,16 +81,38 @@ func (f Filter) Validate(maxRange time.Duration) error {
 	default:
 		return fmt.Errorf("unsupported channel: %s", f.Channel)
 	}
+	if err := validateActionPrefix(f.ActionPrefix); err != nil {
+		return err
+	}
 	for name, value := range map[string]string{
-		"actor_id":      f.ActorID,
-		"action":        f.Action,
-		"merchant_id":   f.MerchantID,
-		"resource_type": f.ResourceType,
-		"resource_id":   f.ResourceID,
-		"trace_id":      f.TraceID,
+		"actor_id":         f.ActorID,
+		"action":           f.Action,
+		"action_prefix":    f.ActionPrefix,
+		"actor_name":       f.ActorName,
+		"resource_keyword": f.ResourceKeyword,
+		"merchant_id":      f.MerchantID,
+		"resource_type":    f.ResourceType,
+		"resource_id":      f.ResourceID,
+		"trace_id":         f.TraceID,
 	} {
 		if len(value) > MaxFilterTextLen {
 			return fmt.Errorf("%s exceeds %d characters", name, MaxFilterTextLen)
+		}
+	}
+	return nil
+}
+
+// validateActionPrefix 只允许动作名里会出现的字符，避免前缀匹配被当成通配符。
+func validateActionPrefix(prefix string) error {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" {
+		return nil
+	}
+	for _, r := range prefix {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_':
+		default:
+			return fmt.Errorf("action_prefix contains unsupported characters")
 		}
 	}
 	return nil

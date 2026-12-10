@@ -16,6 +16,9 @@ components:
         actor_id:
           type: string
           description: 操作者主体 ID。
+        actor_name:
+          type: string
+          description: 操作者展示名快照。写入时取账号昵称，之后改名不回写。空则前端回退 actor_id。不是登录主体。
         actor_type:
           type: string
           description: 操作者类型：user / admin / system。

@@ -45,7 +45,7 @@ func NewItemService(items domain.ItemRepository, specs *spec.Registry,
 	return &ItemService{
 		items: items,
 		specs: specs,
-		audit: auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit: newAuditContext(emitter, ids, opts, now),
 		ids:   ids,
 		now:   now,
 	}, nil
@@ -155,7 +155,7 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 		attrs["value_hash"] = version.ValueHash
 	}
 
-	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeItem,
+	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigItemCreate, ResourceTypeItem,
 		itemResourceID(item), audit.OutcomeSuccess, "create", attrs); err != nil {
 		return domain.Item{}, apperr.Internal("emit config audit failed", err)
 	}
@@ -294,7 +294,11 @@ func (s *ItemService) Transition(ctx context.Context, in TransitionInput) (domai
 		"from":      string(item.Status),
 		"to":        string(updated.Status),
 	}
-	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeItem,
+	action := audit.ActionConfigChange
+	if updated.Status == domain.ItemStatusArchived {
+		action = audit.ActionConfigItemArchive
+	}
+	if err := s.audit.emit(ctx, in.Actor, action, ResourceTypeItem,
 		itemResourceID(updated), audit.OutcomeSuccess, auditReason, attrs); err != nil {
 		return domain.Item{}, apperr.Internal("emit config audit failed", err)
 	}

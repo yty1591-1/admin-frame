@@ -61,6 +61,8 @@ const (
 	// ActionRBACCertification 访问复核：创建 / 激活 / 关闭活动、裁决任务与证据导出。
 	ActionRBACCertification = "rbac.certification"
 	ActionConfigChange      = "config.change"
+	ActionConfigItemCreate  = "config.item.create"
+	ActionConfigItemArchive = "config.item.archive"
 	// 配置中心（ADR-0013）：初始化、发布、回滚与审批。
 	ActionConfigBootstrapCompleted = "config.bootstrap.completed"
 	ActionConfigInstallBegin       = "config.install.begin"
@@ -68,18 +70,20 @@ const (
 	ActionConfigInstallImport      = "config.install.import"
 	ActionConfigInstallComplete    = "config.install.complete"
 	ActionConfigInstallFail        = "config.install.fail"
+	ActionConfigReleaseCreate      = "config.release.create"
 	ActionConfigReleasePublish     = "config.release.publish"
 	ActionConfigReleaseRollback    = "config.release.rollback"
 	// 业务密钥（ADR-0014）：创建、轮换、吊销、授权与解析访问。
-	ActionConfigSecretCreate  = "config.secret.create"  //nolint:gosec // G101: 审计动作名，非凭据。
-	ActionConfigSecretRotate  = "config.secret.rotate"  //nolint:gosec // G101: 审计动作名，非凭据。
-	ActionConfigSecretRevoke  = "config.secret.revoke"  //nolint:gosec // G101: 审计动作名，非凭据。
-	ActionConfigSecretGrant   = "config.secret.grant"   //nolint:gosec // G101: 审计动作名，非凭据。
-	ActionConfigSecretResolve = "config.secret.resolve" //nolint:gosec // G101: 审计动作名，非凭据。
-	ActionDataExport          = "data.export"
-	ActionDataQueryScope      = "data.query_scope"
-	ActionPaymentCapture      = "payment.capture"
-	ActionPaymentRefund       = "payment.refund"
+	ActionConfigSecretCreate      = "config.secret.create"       //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionConfigSecretRotate      = "config.secret.rotate"       //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionConfigSecretRevoke      = "config.secret.revoke"       //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionConfigSecretGrant       = "config.secret.grant"        //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionConfigSecretGrantRevoke = "config.secret.grant.revoke" //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionConfigSecretResolve     = "config.secret.resolve"      //nolint:gosec // G101: 审计动作名，非凭据。
+	ActionDataExport              = "data.export"
+	ActionDataQueryScope          = "data.query_scope"
+	ActionPaymentCapture          = "payment.capture"
+	ActionPaymentRefund           = "payment.refund"
 	// ActionAuditQuery 审计事件查询（ENT-04）；记录查询范围摘要，不记过滤结果原文。
 	ActionAuditQuery = "audit.query"
 	// ActionAuditExport 审计事件导出（ENT-04）；含导出范围、条数与操作者。
@@ -186,18 +190,22 @@ func KnownActions() []string {
 		ActionRBACSodChange,
 		ActionRBACCertification,
 		ActionConfigChange,
+		ActionConfigItemCreate,
+		ActionConfigItemArchive,
 		ActionConfigBootstrapCompleted,
 		ActionConfigInstallBegin,
 		ActionConfigInstallApply,
 		ActionConfigInstallImport,
 		ActionConfigInstallComplete,
 		ActionConfigInstallFail,
+		ActionConfigReleaseCreate,
 		ActionConfigReleasePublish,
 		ActionConfigReleaseRollback,
 		ActionConfigSecretCreate,
 		ActionConfigSecretRotate,
 		ActionConfigSecretRevoke,
 		ActionConfigSecretGrant,
+		ActionConfigSecretGrantRevoke,
 		ActionConfigSecretResolve,
 		ActionDataExport,
 		ActionDataQueryScope,

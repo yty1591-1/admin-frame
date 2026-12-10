@@ -68,7 +68,9 @@ func TestReleaseLifecycle(t *testing.T) {
 	if len(events) != 2 {
 		t.Fatalf("expected 2 audit events, got %d", len(events))
 	}
-	if events[0].Reason != "create_release" || events[0].ResourceType != app.ResourceTypeRelease {
+	if events[0].Action != audit.ActionConfigReleaseCreate || events[0].Reason != "create_release" ||
+		events[0].ResourceType != app.ResourceTypeRelease ||
+		events[0].Attrs["resource_path"] != "dev/platform/R-1" {
 		t.Fatalf("unexpected create audit: %+v", events[0])
 	}
 	if events[1].Action != audit.ActionConfigReleasePublish {

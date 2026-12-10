@@ -54,7 +54,7 @@ func NewReleaseService(items domain.ItemRepository, releases domain.ReleaseRepos
 		releases: releases,
 		pointers: pointers,
 		specs:    opts.Specs,
-		audit:    auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit:    newAuditContext(emitter, ids, opts, now),
 		ids:      ids,
 		now:      now,
 	}, nil
@@ -148,7 +148,7 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, in CreateReleaseInpu
 		"snapshot_size": fmt.Sprintf("%d", release.SnapshotSize),
 		"strategy":      string(release.Strategy),
 	}
-	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeRelease,
+	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigReleaseCreate, ResourceTypeRelease,
 		releaseResourceID(release), audit.OutcomeSuccess, "create_release", attrs); err != nil {
 		return domain.Release{}, apperr.Internal("emit config audit failed", err)
 	}
@@ -197,6 +197,8 @@ func (s *ReleaseService) Publish(ctx context.Context, releaseID int64, expectedP
 	}
 	now := s.now().UTC()
 	attrs := map[string]string{
+		"env":             release.Env,
+		"namespace":       release.Namespace,
 		"release_no":      fmt.Sprintf("%d", release.ReleaseNo),
 		"pointer_version": fmt.Sprintf("%d", pointer.Version),
 	}
@@ -335,6 +337,9 @@ func (s *ReleaseService) Rollback(ctx context.Context, in RollbackInput) (domain
 		return domain.Release{}, err
 	}
 	attrs := map[string]string{
+		"env":               newRelease.Env,
+		"namespace":         newRelease.Namespace,
+		"release_no":        fmt.Sprintf("%d", newRelease.ReleaseNo),
 		"target_release_no": fmt.Sprintf("%d", target.ReleaseNo),
 		"new_release_no":    fmt.Sprintf("%d", newRelease.ReleaseNo),
 		"pointer_version":   fmt.Sprintf("%d", switched.Version),
@@ -375,8 +380,10 @@ func (s *ReleaseService) Cancel(ctx context.Context, releaseID int64, reason str
 		return domain.Release{}, translate(err)
 	}
 	if err := s.audit.emit(ctx, actor, audit.ActionConfigChange, ResourceTypeRelease,
-		releaseResourceID(release), audit.OutcomeSuccess, reason,
-		map[string]string{"release_no": fmt.Sprintf("%d", release.ReleaseNo)}); err != nil {
+		releaseResourceID(release), audit.OutcomeSuccess, reason, map[string]string{
+			"env": release.Env, "namespace": release.Namespace,
+			"release_no": fmt.Sprintf("%d", release.ReleaseNo),
+		}); err != nil {
 		return domain.Release{}, apperr.Internal("emit config audit failed", err)
 	}
 	release.Status = domain.ReleaseStatusCancelled

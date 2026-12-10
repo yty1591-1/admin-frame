@@ -70,6 +70,23 @@ func TestFilterValidate(t *testing.T) {
 			},
 			wantErr: "actor_id exceeds",
 		},
+		{
+			name:    "action prefix",
+			mutate:  func(f *domain.Filter) { f.ActionPrefix = "config." },
+			wantErr: "",
+		},
+		{
+			name:    "action prefix wildcard",
+			mutate:  func(f *domain.Filter) { f.ActionPrefix = "config.%" },
+			wantErr: "action_prefix contains unsupported characters",
+		},
+		{
+			name: "resource keyword too long",
+			mutate: func(f *domain.Filter) {
+				f.ResourceKeyword = strings.Repeat("k", domain.MaxFilterTextLen+1)
+			},
+			wantErr: "resource_keyword exceeds",
+		},
 	}
 
 	for _, tc := range tests {

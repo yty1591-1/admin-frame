@@ -7,6 +7,7 @@ type EventDTO struct {
 	EventID      string            `json:"event_id"`
 	Action       string            `json:"action"`
 	ActorID      string            `json:"actor_id"`
+	ActorName    string            `json:"actor_name,omitempty"`
 	ActorType    string            `json:"actor_type,omitempty"`
 	Channel      string            `json:"channel"`
 	MerchantID   string            `json:"merchant_id,omitempty"`
