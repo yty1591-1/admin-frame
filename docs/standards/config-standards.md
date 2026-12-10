@@ -129,8 +129,9 @@ key / value_type / default / validation / required / owner / reloadable(startup|
 1. 扫描代码 key spec，校验 key 唯一、类型与默认值合法、secret_rule 完整
 2. 解析播种取值：请求 Overrides > prod-like overlay > KeySpec.Default
 3. 为每个 namespace 生成 baseline Release（status=active）；Sensitive 键跳过 Item
-4. 密钥：local/dev/test 仅 auto_generate=true；prod/staging 凡有 SecretRule 的缺失敏感键
-   均 GenerateForBootstrap 占位（含第三方口令 / PEM / FCM JSON），信封入库并审计 placeholder=true
+4. 密钥：按 SecretRule.EnvMissing（空则兼容推导）补齐——generate 生成本地材料，
+   placeholder 仅在显式声明时写入占位，require 缺失 fail-fast，skip 留给运维录入；
+   第三方凭据不得自动占位
 5. 无 SecretRule 且 Required 的敏感键缺失 → fail-fast
 6. 写 config_release_pointer（CAS 初始化）
 7. 审计 config.bootstrap.completed；安装完成另发 config.install.complete
@@ -186,11 +187,13 @@ value_hash  = SHA-256(plaintext)[:8]（仅比对，不可逆）
 
 ### 5.3 secret_rule 与自动生成
 
-- `secret_rule` 必须声明长度、编码（`base64url` / `hex`）、算法、前缀与 `auto_generate`。
-- 算法约定：空/`random`；`rsa-pem`；`ec-p256-pem`；`fcm-sa-json`（prod-like 占位）。
-- local/dev/test：仅 `auto_generate=true` 用 `crypto/rand` 生成；`auto_generate=false` 须人工录入。
-- prod/staging：凡声明 `secret_rule` 的缺失敏感键均 `GenerateForBootstrap` 占位（可忽略
-  `auto_generate`）；第三方占位不可真投递，须轮换。生成即版本 1 并审计 `placeholder=true`。
+- `secret_rule` 必须声明长度、编码（`base64url` / `hex` / `raw`）、算法、前缀、`auto_generate`，
+  以及允许来源 `allowed_sources` 与缺项策略 `env_missing`。
+- 算法约定：空/`random`；`rsa-pem`；`ec-p256-pem`；`fcm-sa-json`（仅文件导入）。
+- 来源约定：`generate` / `plaintext` / `file`；创建与轮换入口按声明拒绝未授权来源。
+- 缺项策略：`generate` 生成可用本地材料；`placeholder` 仅显式声明时写入不可投递占位；
+  `require` 缺失阻断；`skip` 留给运维后续提供。第三方凭据默认 `skip`，禁止自动占位。
+- 未声明 `allowed_sources` / `env_missing` 时按算法与 `auto_generate` 兼容推导，便于逐模块迁移。
 - 无 `secret_rule` 且 `required` 缺失时 fail-fast。
 - 生成值只返回指纹；不得回显、不得落日志、不得写入快照。
 
