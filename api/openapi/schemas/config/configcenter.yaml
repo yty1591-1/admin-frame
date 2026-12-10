@@ -4,6 +4,24 @@
 # 只返回 value_hash，value 字段不出现。时间均为 UTC RFC3339。
 components:
   schemas:
+    ConfigOverview:
+      type: object
+      description: 配置台概览计数。命名空间数来自代码声明，其余三项按 env 跨命名空间统计。
+      required: [item_total, namespaces, active_secrets, pending_releases]
+      properties:
+        item_total:
+          type: integer
+          description: 当前环境配置项总数。
+        namespaces:
+          type: integer
+          description: 代码声明的命名空间数。
+        active_secrets:
+          type: integer
+          description: 当前环境 status=active 的密钥数。
+        pending_releases:
+          type: integer
+          description: 当前环境 status=draft 的发布单数。
+
     ConfigNamespace:
       type: object
       description: 代码 key spec 已声明的 namespace 及其键数量。

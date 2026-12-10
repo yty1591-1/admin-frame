@@ -144,6 +144,19 @@ func (r *itemRepository) List(_ context.Context, filter domain.ItemListFilter, l
 	return paginate(all, limit, offset)
 }
 
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (r *itemRepository) CountByEnv(_ context.Context, env string) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, item := range r.store.items {
+		if item.Env == env {
+			total++
+		}
+	}
+	return total, nil
+}
+
 // UpdateCAS 以 expectedVersion 做乐观锁更新；版本不匹配返回 domain.ErrVersionConflict。
 func (r *itemRepository) UpdateCAS(_ context.Context, item domain.Item, expectedVersion int64) error {
 	r.store.mu.Lock()
@@ -298,6 +311,23 @@ func (r *releaseRepository) List(_ context.Context, filter domain.ReleaseListFil
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].ReleaseNo > all[j].ReleaseNo })
 	return paginate(all, limit, offset)
+}
+
+// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。
+func (r *releaseRepository) CountByEnv(_ context.Context, env string, status domain.ReleaseStatus) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, release := range r.store.releases {
+		if release.Env != env {
+			continue
+		}
+		if status != "" && release.Status != status {
+			continue
+		}
+		total++
+	}
+	return total, nil
 }
 
 // NextReleaseNo 返回同 (env, namespace) 的下一个候选发布号。

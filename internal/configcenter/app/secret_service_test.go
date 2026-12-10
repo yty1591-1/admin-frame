@@ -310,3 +310,36 @@ func TestRotateSourceAndGrantList(t *testing.T) {
 		t.Fatalf("active grants = %+v err=%v", grants, err)
 	}
 }
+
+func TestCountActiveSecretsByEnv(t *testing.T) {
+	svc, _ := newSecretService(t)
+	ctx := context.Background()
+	actor := app.Actor{SubjectID: "u-count", Channel: "admin", TraceID: "trace-count"}
+	active, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
+		Owner: "team-platform", Plaintext: "super-secret-value-active", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create active: %v", err)
+	}
+	revoked, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "platform", Name: "platform.demo.revoked",
+		Owner: "team-platform", Plaintext: "super-secret-value-revoked", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create revoked: %v", err)
+	}
+	if _, err := svc.RevokeSecret(ctx, revoked.ID, "retire", actor); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+	if _, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "prod", Namespace: "platform", Name: "platform.demo.hmac_key",
+		Owner: "team-platform", Plaintext: "super-secret-value-prod", Actor: actor,
+	}); err != nil {
+		t.Fatalf("create prod: %v", err)
+	}
+	total, err := svc.CountByEnv(ctx, "dev", domain.SecretStatusActive)
+	if err != nil || total != 1 {
+		t.Fatalf("active count = %d, %v (kept %d)", total, err, active.ID)
+	}
+}

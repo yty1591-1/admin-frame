@@ -15,6 +15,8 @@ type ItemRepository interface {
 	GetByID(ctx context.Context, id int64) (Item, error)
 	GetByKey(ctx context.Context, env, namespace, key string) (Item, error)
 	List(ctx context.Context, filter ItemListFilter, limit, offset int) ([]Item, int, error)
+	// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+	CountByEnv(ctx context.Context, env string) (int, error)
 	UpdateCAS(ctx context.Context, item Item, expectedVersion int64) error
 	AppendVersion(ctx context.Context, version ItemVersion) error
 	GetVersion(ctx context.Context, itemID, version int64) (ItemVersion, error)
@@ -32,6 +34,8 @@ type ReleaseRepository interface {
 	Get(ctx context.Context, id int64) (Release, error)
 	GetByNo(ctx context.Context, env, namespace string, releaseNo int64) (Release, error)
 	List(ctx context.Context, filter ReleaseListFilter, limit, offset int) ([]Release, int, error)
+	// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。status 为空时统计全部。
+	CountByEnv(ctx context.Context, env string, status ReleaseStatus) (int, error)
 	NextReleaseNo(ctx context.Context, env, namespace string) (int64, error)
 	Transition(ctx context.Context, id int64, from, to ReleaseStatus, actor string, at time.Time) error
 	// UpdateSnapshotSignature 在发布生效前写入 Ed25519 签名与 key id。

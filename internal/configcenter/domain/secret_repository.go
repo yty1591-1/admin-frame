@@ -13,6 +13,8 @@ type SecretRepository interface {
 	GetByID(ctx context.Context, id int64) (Secret, error)
 	GetByName(ctx context.Context, env, namespace, name string) (Secret, error)
 	List(ctx context.Context, env, namespace string, status SecretStatus, limit, offset int) ([]Secret, int, error)
+	// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。status 为空时统计全部。
+	CountByEnv(ctx context.Context, env string, status SecretStatus) (int, error)
 	// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。未轮换的密钥不出现在结果中。
 	LastRotatedAt(ctx context.Context, ids []int64) (map[int64]time.Time, error)
 	UpdateCAS(ctx context.Context, secret Secret, expectedVersion int64) error

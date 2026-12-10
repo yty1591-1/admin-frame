@@ -1,10 +1,11 @@
 openapi: 3.0.3
 info:
   title: Config API (console)
-  version: 3.5.0
+  version: 3.6.0
   description: |
     配置台管理接口（`/config/v1`），由 config-api 控制台面承载，不挂在 admin-api。
     破坏性变更须提升本文件 `info.version` 的 **major**。
+    3.6.0：新增 GET /config/v1/overview，按环境返回配置项、命名空间、生效密钥与草稿发布单数量。
     3.5.0：密钥返回 algorithm 与 last_rotated_at；轮换按 source 接收生成、明文或文件；
     发布单返回 item_count；授权列表只含未吊销授权。
     3.4.0：bool 开关改为 true 时关联键当前值必须非空；
@@ -32,6 +33,8 @@ tags:
       敏感项（`sensitive=true`）不返回明文，只返回 `value_hash`。
       指针与版本冲突返回 40900。
 paths:
+  /config/v1/overview:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-overview'
   /config/v1/namespaces:
     $ref: './paths/config/configcenter.yaml#/admin-v1-configs-namespaces'
   /config/v1/namespaces/{namespace}/keys:

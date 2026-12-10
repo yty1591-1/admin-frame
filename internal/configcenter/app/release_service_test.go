@@ -382,3 +382,20 @@ func TestCreateReleaseRejectsGradualStrategy(t *testing.T) {
 		t.Fatalf("strategy=all must be accepted: %v", err)
 	}
 }
+
+func TestCountDraftReleasesByEnv(t *testing.T) {
+	service, repos, _ := newReleaseService(t)
+	ctx := context.Background()
+	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
+	createDraftRelease(t, service, itemID, "仍是草稿")
+	published := createDraftRelease(t, service, itemID, "即将发布")
+	publishDraft(t, service, published.ID)
+
+	total, err := service.CountByEnv(ctx, "dev", domain.ReleaseStatusDraft)
+	if err != nil || total != 1 {
+		t.Fatalf("draft count = %d, %v", total, err)
+	}
+	if _, err := service.CountByEnv(ctx, "nope", domain.ReleaseStatusDraft); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("invalid env: %v", err)
+	}
+}

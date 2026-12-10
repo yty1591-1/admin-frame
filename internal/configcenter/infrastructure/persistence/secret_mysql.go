@@ -135,6 +135,21 @@ func (r *secretMySQL) List(ctx context.Context, env, namespace string, status do
 	return out, total, rows.Err()
 }
 
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (r *secretMySQL) CountByEnv(ctx context.Context, env string, status domain.SecretStatus) (int, error) {
+	query := `SELECT COUNT(1) FROM config_secret WHERE env=?`
+	args := []any{env}
+	if status != "" {
+		query += ` AND status=?`
+		args = append(args, string(status))
+	}
+	var total int
+	if err := r.conn(ctx).QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
 // LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
 func (r *secretMySQL) LastRotatedAt(ctx context.Context, ids []int64) (map[int64]time.Time, error) {
 	out := make(map[int64]time.Time, len(ids))

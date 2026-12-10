@@ -185,6 +185,16 @@ func (r *ItemRepository) List(ctx context.Context, filter domain.ItemListFilter,
 	return items, total, rows.Err()
 }
 
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (r *ItemRepository) CountByEnv(ctx context.Context, env string) (int, error) {
+	var total int
+	if err := queryFrom(ctx, r.db).QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM config_item WHERE env = ?`, env).Scan(&total); err != nil {
+		return 0, fmt.Errorf("configcenter: count items by env: %w", err)
+	}
+	return total, nil
+}
+
 // UpdateCAS 以 expectedVersion 做乐观锁更新；版本不匹配返回 ErrVersionConflict。
 func (r *ItemRepository) UpdateCAS(ctx context.Context, item domain.Item, expectedVersion int64) error {
 	res, err := execFrom(ctx, r.db).ExecContext(ctx,
@@ -454,6 +464,21 @@ func (r *ReleaseRepository) List(ctx context.Context, filter domain.ReleaseListF
 		releases = append(releases, release)
 	}
 	return releases, total, rows.Err()
+}
+
+// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。
+func (r *ReleaseRepository) CountByEnv(ctx context.Context, env string, status domain.ReleaseStatus) (int, error) {
+	query := `SELECT COUNT(*) FROM config_release WHERE env = ?`
+	args := []any{env}
+	if status != "" {
+		query += ` AND status = ?`
+		args = append(args, string(status))
+	}
+	var total int
+	if err := queryFrom(ctx, r.db).QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("configcenter: count releases by env: %w", err)
+	}
+	return total, nil
 }
 
 // NextReleaseNo 返回同 (env, namespace) 的下一个候选发布号。

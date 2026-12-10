@@ -55,13 +55,14 @@ func (h *InstallHandler) Status(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	out := installStateDTO(state)
 	if gaps == nil {
 		gaps = make([]app.RequiredGap, 0)
 	}
-	out["gaps"] = gaps
-	out["blocking_count"] = len(gaps)
-	apiresp.OK(w, out, traceID)
+	apiresp.OK(w, installStatusResponse{
+		installStateResponse: installStateDTO(state),
+		Gaps:                 gaps,
+		BlockingCount:        len(gaps),
+	}, traceID)
 }
 
 // Schema 处理 GET /internal/v1/install/schema。
@@ -89,12 +90,7 @@ func (h *InstallHandler) Begin(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Owner  string `json:"owner"`
-		Reason string `json:"reason"`
-		// DeclaredKeys 是运维声明的额外阻塞键（namespace/key），只在 repair 轮次有效。
-		DeclaredKeys []string `json:"declared_keys"`
-	}
+	var body beginInstallRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	var state domain.InstallState
 	err := h.withinTx(r.Context(), func(ctx context.Context) error {
@@ -119,12 +115,7 @@ func (h *InstallHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Owner string `json:"owner"`
-		// Values 按 namespace 分组（新契约）；Overrides 是扁平键值（兼容旧客户端）。
-		Values    map[string]map[string]string `json:"values"`
-		Overrides map[string]string            `json:"overrides"`
-	}
+	var body applyInstallRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && r.ContentLength != 0 {
 		apiresp.FromError(w, apperr.BadRequest("invalid apply body"), traceID)
 		return
@@ -155,11 +146,11 @@ func (h *InstallHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if remaining == nil {
 		remaining = make([]app.RequiredGap, 0)
 	}
-	apiresp.OK(w, map[string]any{
-		"namespaces":     result.Namespaces,
-		"item_count":     result.ItemCount,
-		"remaining_gaps": remaining,
-		"state":          installStateDTO(result.State),
+	apiresp.OK(w, applyInstallResponse{
+		Namespaces:    result.Namespaces,
+		ItemCount:     result.ItemCount,
+		RemainingGaps: remaining,
+		State:         installStateDTO(result.State),
 	}, traceID)
 }
 
@@ -173,11 +164,7 @@ func (h *InstallHandler) Import(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Owner   string `json:"owner"`
-		Content string `json:"content"`
-		Apply   bool   `json:"apply"`
-	}
+	var body importInstallRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest("invalid import body"), traceID)
 		return
@@ -209,9 +196,7 @@ func (h *InstallHandler) Complete(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Owner string `json:"owner"`
-	}
+	var body completeInstallRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	var state domain.InstallState
 	err := h.withinTx(r.Context(), func(ctx context.Context) error {
@@ -237,7 +222,7 @@ func setupActor(traceID string) app.Actor {
 	}
 }
 
-func installStateDTO(state domain.InstallState) map[string]any {
+func installStateDTO(state domain.InstallState) installStateResponse {
 	mode := string(state.Mode)
 	if mode == "" {
 		mode = app.InstallModeFirstInstall
@@ -246,25 +231,27 @@ func installStateDTO(state domain.InstallState) map[string]any {
 		// ready 之后向导语义固定为「重配置」：既能修阻塞键，也允许只读预览。
 		mode = app.InstallModeRepair
 	}
-	out := map[string]any{
-		"env":        state.Env,
-		"mode":       mode,
-		"status":     string(state.Status),
-		"owner":      state.Owner,
-		"version":    state.Version,
-		"last_error": state.LastError,
-		"updated_at": state.UpdatedAt.UTC().Format(time.RFC3339Nano),
-	}
 	repairKeys := state.RepairKeys
 	if repairKeys == nil {
 		repairKeys = []string{}
 	}
-	out["repair_keys"] = repairKeys
+	out := installStateResponse{
+		Env:        state.Env,
+		Mode:       mode,
+		Status:     string(state.Status),
+		Owner:      state.Owner,
+		Version:    state.Version,
+		LastError:  state.LastError,
+		UpdatedAt:  state.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		RepairKeys: repairKeys,
+	}
 	if state.LeaseUntil != nil {
-		out["lease_until"] = state.LeaseUntil.UTC().Format(time.RFC3339Nano)
+		formatted := state.LeaseUntil.UTC().Format(time.RFC3339Nano)
+		out.LeaseUntil = &formatted
 	}
 	if state.CompletedAt != nil {
-		out["completed_at"] = state.CompletedAt.UTC().Format(time.RFC3339Nano)
+		formatted := state.CompletedAt.UTC().Format(time.RFC3339Nano)
+		out.CompletedAt = &formatted
 	}
 	return out
 }

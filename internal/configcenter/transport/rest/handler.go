@@ -130,19 +130,6 @@ func actor(r *http.Request) (app.Actor, error) {
 	}, nil
 }
 
-// ---------------------------------------------------------------- namespace
-
-type namespaceView struct {
-	Namespace string `json:"namespace"`
-	Title     string `json:"title"`
-	KeyCount  int    `json:"key_count"`
-}
-
-type namespaceListResponse struct {
-	Items []namespaceView `json:"items"`
-	Total int             `json:"total"`
-}
-
 // ListNamespaces 处理 GET /config/v1/namespaces。
 func (h *Handler) ListNamespaces(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
@@ -159,25 +146,35 @@ func (h *Handler) ListNamespaces(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, namespaceListResponse{Items: items, Total: len(items)}, traceID)
 }
 
-type declaredKeyView struct {
-	Key          string   `json:"key"`
-	Group        string   `json:"group"`
-	ValueType    string   `json:"value_type"`
-	Default      string   `json:"default,omitempty"`
-	Description  string   `json:"description"`
-	Owner        string   `json:"owner"`
-	ReloadMode   string   `json:"reload_mode"`
-	HotWhitelist bool     `json:"hot_whitelist"`
-	Sensitive    bool     `json:"sensitive"`
-	Required     bool     `json:"required"`
-	Deprecated   bool     `json:"deprecated"`
-	Enum         []string `json:"enum,omitempty"`
-	RelatedKeys  []string `json:"related_keys,omitempty"`
-}
-
-type declaredKeyListResponse struct {
-	Items []declaredKeyView `json:"items"`
-	Total int               `json:"total"`
+// Overview 处理 GET /config/v1/overview。
+func (h *Handler) Overview(w http.ResponseWriter, r *http.Request) {
+	traceID := apiresp.TraceIDFromContext(r.Context())
+	if h.secrets == nil {
+		apiresp.FromError(w, apperr.Internal("secret service unavailable", nil), traceID)
+		return
+	}
+	env := strings.TrimSpace(r.URL.Query().Get("env"))
+	itemTotal, err := h.items.CountByEnv(r.Context(), env)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	activeSecrets, err := h.secrets.CountByEnv(r.Context(), env, domain.SecretStatusActive)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	pendingReleases, err := h.releases.CountByEnv(r.Context(), env, domain.ReleaseStatusDraft)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
+	}
+	apiresp.OK(w, overviewResponse{
+		ItemTotal:       itemTotal,
+		Namespaces:      len(h.specs.Namespaces()),
+		ActiveSecrets:   activeSecrets,
+		PendingReleases: pendingReleases,
+	}, traceID)
 }
 
 // ListDeclaredKeys 处理 GET /config/v1/namespaces/{namespace}/keys（CC-R-12/17）。
@@ -210,38 +207,6 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	apiresp.OK(w, declaredKeyListResponse{Items: items, Total: len(items)}, traceID)
-}
-
-// ---------------------------------------------------------------- item
-
-// itemResponse 是配置键元数据视图；value / value_hash 仅在详情与
-// 非敏感场景出现，敏感项不得输出 value。
-type itemResponse struct {
-	ID             int64   `json:"id"`
-	Env            string  `json:"env"`
-	Namespace      string  `json:"namespace"`
-	Key            string  `json:"key"`
-	ValueType      string  `json:"value_type"`
-	Description    string  `json:"description"`
-	Owner          string  `json:"owner"`
-	Status         string  `json:"status"`
-	CurrentVersion int64   `json:"current_version"`
-	Version        int64   `json:"version"`
-	Sensitive      bool    `json:"sensitive"`
-	ExpiresAt      *string `json:"expires_at"`
-	CreatedBy      string  `json:"created_by"`
-	UpdatedBy      string  `json:"updated_by"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
-	ValueHash      string  `json:"value_hash,omitempty"`
-	Value          *string `json:"value,omitempty"`
-}
-
-type itemListResponse struct {
-	Items    []itemResponse `json:"items"`
-	Total    int            `json:"total"`
-	Page     int            `json:"page"`
-	PageSize int            `json:"page_size"`
 }
 
 // toItemView 聚合 → 元数据视图（不含值）。
@@ -336,18 +301,6 @@ func (h *Handler) ListItems(w http.ResponseWriter, r *http.Request) {
 	}, traceID)
 }
 
-type createItemRequest struct {
-	Env           string     `json:"env"`
-	Namespace     string     `json:"namespace"`
-	Key           string     `json:"key"`
-	Value         *string    `json:"value"`
-	Description   string     `json:"description"`
-	Owner         string     `json:"owner"`
-	Status        string     `json:"status"`
-	ExpiresAt     *time.Time `json:"expires_at"`
-	ChangeSummary string     `json:"change_summary"`
-}
-
 // CreateItem 处理 POST /config/v1/items。
 func (h *Handler) CreateItem(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
@@ -412,18 +365,6 @@ func (h *Handler) GetItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.OK(w, view, traceID)
-}
-
-type updateValueRequest struct {
-	Value           *string `json:"value"`
-	ChangeSummary   string  `json:"change_summary"`
-	ExpectedVersion *int64  `json:"expected_version"`
-}
-
-type transitionItemRequest struct {
-	To              string `json:"to"`
-	ExpectedVersion *int64 `json:"expected_version"`
-	Reason          string `json:"reason"`
 }
 
 // UpdateValue 处理 PUT /config/v1/items/{id}（只追加新版本）。
@@ -533,26 +474,6 @@ func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, view, traceID)
 }
 
-// ---------------------------------------------------------------- version
-
-type itemVersionResponse struct {
-	ID            int64   `json:"id"`
-	ItemID        int64   `json:"item_id"`
-	Version       int64   `json:"version"`
-	ValueHash     string  `json:"value_hash"`
-	ChangeSummary string  `json:"change_summary"`
-	CreatedBy     string  `json:"created_by"`
-	CreatedAt     string  `json:"created_at"`
-	Value         *string `json:"value,omitempty"`
-}
-
-type versionListResponse struct {
-	Items    []itemVersionResponse `json:"items"`
-	Total    int                   `json:"total"`
-	Page     int                   `json:"page"`
-	PageSize int                   `json:"page_size"`
-}
-
 // toVersionView 版本 → 视图；敏感项不输出 value。
 func toVersionView(version domain.ItemVersion, sensitive bool) itemVersionResponse {
 	view := itemVersionResponse{
@@ -629,45 +550,6 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, toVersionView(version, item.Sensitive), traceID)
 }
 
-// ---------------------------------------------------------------- release
-
-type releaseResponse struct {
-	ID                int64             `json:"id"`
-	Env               string            `json:"env"`
-	Namespace         string            `json:"namespace"`
-	ReleaseNo         int64             `json:"release_no"`
-	Name              string            `json:"name"`
-	Description       string            `json:"description"`
-	Status            string            `json:"status"`
-	Strategy          string            `json:"strategy"`
-	TargetRuleJSON    string            `json:"target_rule_json"`
-	SnapshotHash      string            `json:"snapshot_hash"`
-	SnapshotSize      int               `json:"snapshot_size"`
-	SnapshotKeyID     string            `json:"snapshot_key_id,omitempty"`
-	SnapshotSignature string            `json:"snapshot_signature,omitempty"`
-	BasedOnReleaseID  *int64            `json:"based_on_release_id"`
-	CreatedBy         string            `json:"created_by"`
-	PublishedAt       *string           `json:"published_at"`
-	CreatedAt         string            `json:"created_at"`
-	UpdatedAt         string            `json:"updated_at"`
-	ItemCount         int               `json:"item_count"`
-	Items             []releaseItemView `json:"items,omitempty"`
-}
-
-type releaseItemView struct {
-	ItemID      int64  `json:"item_id"`
-	ItemVersion int64  `json:"item_version"`
-	ConfigKey   string `json:"config_key"`
-	ValueHash   string `json:"value_hash"`
-}
-
-type releaseListResponse struct {
-	Items    []releaseResponse `json:"items"`
-	Total    int               `json:"total"`
-	Page     int               `json:"page"`
-	PageSize int               `json:"page_size"`
-}
-
 func toReleaseView(release domain.Release) releaseResponse {
 	return releaseResponse{
 		ID:                release.ID,
@@ -690,22 +572,6 @@ func toReleaseView(release domain.Release) releaseResponse {
 		UpdatedAt:         formatTime(release.UpdatedAt),
 		ItemCount:         release.ItemCount,
 	}
-}
-
-type releaseEntryRequest struct {
-	ItemID      int64 `json:"item_id"`
-	ItemVersion int64 `json:"item_version"`
-}
-
-type createReleaseRequest struct {
-	Env              string                `json:"env"`
-	Namespace        string                `json:"namespace"`
-	Name             string                `json:"name"`
-	Description      string                `json:"description"`
-	Strategy         string                `json:"strategy"`
-	TargetRuleJSON   string                `json:"target_rule_json"`
-	Entries          []releaseEntryRequest `json:"entries"`
-	BasedOnReleaseID *int64                `json:"based_on_release_id"`
 }
 
 // CreateRelease 处理 POST /config/v1/releases。
@@ -819,10 +685,6 @@ func (h *Handler) GetRelease(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, view, traceID)
 }
 
-type cancelReleaseRequest struct {
-	Reason string `json:"reason"`
-}
-
 // CancelRelease 处理 POST /config/v1/releases/{id}/cancel（CC-R-16）。
 func (h *Handler) CancelRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
@@ -857,10 +719,6 @@ func (h *Handler) CancelRelease(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, toReleaseView(release), traceID)
 }
 
-type publishRequest struct {
-	ExpectedPointerVersion *int64 `json:"expected_pointer_version"`
-}
-
 // PublishRelease 处理 POST /config/v1/releases/{id}/publish。
 func (h *Handler) PublishRelease(w http.ResponseWriter, r *http.Request) {
 	traceID := apiresp.TraceIDFromContext(r.Context())
@@ -893,11 +751,6 @@ func (h *Handler) PublishRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.OK(w, toReleaseView(release), traceID)
-}
-
-type rollbackRequest struct {
-	ExpectedPointerVersion *int64 `json:"expected_pointer_version"`
-	Reason                 string `json:"reason"`
 }
 
 // RollbackRelease 处理 POST /config/v1/releases/{id}/rollback。

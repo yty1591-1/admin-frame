@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
@@ -19,35 +18,6 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/pkg/pagination"
 )
-
-type secretResponse struct {
-	ID                 int64   `json:"id"`
-	Env                string  `json:"env"`
-	Namespace          string  `json:"namespace"`
-	Name               string  `json:"name"`
-	Description        string  `json:"description"`
-	Owner              string  `json:"owner"`
-	Status             string  `json:"status"`
-	ActiveVersion      *int64  `json:"active_version"`
-	Version            int64   `json:"version"`
-	Fingerprint        string  `json:"fingerprint"`
-	RotateIntervalDays int     `json:"rotate_interval_days"`
-	DualVersion        bool    `json:"dual_version"`
-	Algorithm          string  `json:"algorithm"`
-	LastRotatedAt      *string `json:"last_rotated_at"`
-	ExpiresAt          *string `json:"expires_at"`
-	CreatedBy          string  `json:"created_by"`
-	UpdatedBy          string  `json:"updated_by"`
-	CreatedAt          string  `json:"created_at"`
-	UpdatedAt          string  `json:"updated_at"`
-}
-
-type secretListResponse struct {
-	Items    []secretResponse `json:"items"`
-	Total    int              `json:"total"`
-	Page     int              `json:"page"`
-	PageSize int              `json:"page_size"`
-}
 
 func toSecretView(s domain.Secret, algorithm string) secretResponse {
 	return secretResponse{
@@ -126,17 +96,7 @@ func (h *Handler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Env                string     `json:"env"`
-		Namespace          string     `json:"namespace"`
-		Name               string     `json:"name"`
-		Description        string     `json:"description"`
-		Owner              string     `json:"owner"`
-		Plaintext          string     `json:"plaintext"`
-		DualVersion        bool       `json:"dual_version"`
-		RotateIntervalDays int        `json:"rotate_interval_days"`
-		ExpiresAt          *time.Time `json:"expires_at"`
-	}
+	var body createSecretRequest
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
@@ -217,13 +177,6 @@ func (h *Handler) RotateSecret(w http.ResponseWriter, r *http.Request) {
 	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
-type rotateRequest struct {
-	Source    string
-	Plaintext string
-	Reason    string
-	FileName  string
-}
-
 const rotateBodyLimit = 128 << 10
 
 func readRotateRequest(r *http.Request) (rotateRequest, error) {
@@ -234,11 +187,7 @@ func readRotateRequest(r *http.Request) (rotateRequest, error) {
 	if media == "multipart/form-data" {
 		return readRotateFile(r)
 	}
-	var body struct {
-		Source    string `json:"source"`
-		Plaintext string `json:"plaintext"`
-		Reason    string `json:"reason"`
-	}
+	var body rotateJSONRequest
 	if err := decodeJSON(r, &body); err != nil {
 		return rotateRequest{}, apperr.BadRequest(err.Error())
 	}
@@ -328,9 +277,7 @@ func (h *Handler) RevokeSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Comment string `json:"comment"`
-	}
+	var body revokeSecretRequest
 	_ = decodeOptionalJSON(r, &body)
 	var secret domain.Secret
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
@@ -343,16 +290,6 @@ func (h *Handler) RevokeSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
-}
-
-type secretVersionResponse struct {
-	Version     int64   `json:"version"`
-	Fingerprint string  `json:"fingerprint"`
-	Status      string  `json:"status"`
-	Algorithm   string  `json:"algorithm"`
-	CreatedBy   string  `json:"created_by"`
-	CreatedAt   string  `json:"created_at"`
-	RevokedAt   *string `json:"revoked_at"`
 }
 
 // ListSecretVersions 处理 GET .../versions。
@@ -385,12 +322,7 @@ func (h *Handler) ListSecretVersions(w http.ResponseWriter, r *http.Request) {
 			RevokedAt: formatTimePtr(item.RevokedAt),
 		})
 	}
-	apiresp.OK(w, map[string]any{"items": views, "total": total, "page": page.Page, "page_size": page.PageSize}, traceID)
-}
-
-type activateSecretVersionRequest struct {
-	BreakGlass       bool   `json:"break_glass"`
-	BreakGlassReason string `json:"break_glass_reason"`
+	apiresp.OK(w, secretVersionListResponse{Items: views, Total: total, Page: page.Page, PageSize: page.PageSize}, traceID)
 }
 
 // ActivateSecretVersion 处理 POST .../versions/{version}/activate。
@@ -436,17 +368,6 @@ func (h *Handler) ActivateSecretVersion(w http.ResponseWriter, r *http.Request) 
 	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
-type secretGrantResponse struct {
-	ID              int64   `json:"id"`
-	Env             string  `json:"env"`
-	Namespace       string  `json:"namespace"`
-	ServiceIdentity string  `json:"service_identity"`
-	Permission      string  `json:"permission"`
-	ExpiresAt       *string `json:"expires_at"`
-	CreatedBy       string  `json:"created_by"`
-	CreatedAt       string  `json:"created_at"`
-}
-
 func toSecretGrantView(g domain.SecretGrant) secretGrantResponse {
 	return secretGrantResponse{
 		ID: g.ID, Env: g.Env, Namespace: g.Namespace, ServiceIdentity: g.ServiceIdentity,
@@ -476,7 +397,7 @@ func (h *Handler) ListSecretGrants(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		views = append(views, toSecretGrantView(item))
 	}
-	apiresp.OK(w, map[string]any{"items": views, "total": len(views)}, traceID)
+	apiresp.OK(w, secretGrantListResponse{Items: views, Total: len(views)}, traceID)
 }
 
 // CreateSecretGrant 处理 POST .../grants。
@@ -496,11 +417,7 @@ func (h *Handler) CreateSecretGrant(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		ServiceIdentity string     `json:"service_identity"`
-		ExpiresAt       *time.Time `json:"expires_at"`
-		Reason          string     `json:"reason"`
-	}
+	var body createSecretGrantRequest
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
@@ -543,9 +460,7 @@ func (h *Handler) RevokeSecretGrant(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Reason string `json:"reason"`
-	}
+	var body revokeSecretGrantRequest
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
@@ -587,15 +502,15 @@ func (h *Handler) ListSecretAccesses(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	views := make([]map[string]any, 0, len(items))
+	views := make([]secretAccessView, 0, len(items))
 	for _, item := range items {
-		views = append(views, map[string]any{
-			"occurred_at": formatTime(item.OccurredAt), "service_identity": item.ServiceIdentity,
-			"secret_name": item.SecretName, "secret_version": item.SecretVersion,
-			"result": item.Result, "trace_id": item.TraceID,
+		views = append(views, secretAccessView{
+			OccurredAt: formatTime(item.OccurredAt), ServiceIdentity: item.ServiceIdentity,
+			SecretName: item.SecretName, SecretVersion: item.SecretVersion,
+			Result: item.Result, TraceID: item.TraceID,
 		})
 	}
-	apiresp.OK(w, map[string]any{"items": views, "total": total, "page": page.Page, "page_size": page.PageSize}, traceID)
+	apiresp.OK(w, secretAccessListResponse{Items: views, Total: total, Page: page.Page, PageSize: page.PageSize}, traceID)
 }
 
 // ResolveSecrets 处理 POST /internal/v1/configs/secrets/resolve。
@@ -610,11 +525,7 @@ func (h *Handler) ResolveSecrets(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Env       string   `json:"env"`
-		Namespace string   `json:"namespace"`
-		Names     []string `json:"names"`
-	}
+	var body resolveSecretsRequest
 	if err := decodeJSON(r, &body); err != nil {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
@@ -632,19 +543,20 @@ func (h *Handler) ResolveSecrets(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	views := make([]map[string]any, 0, len(items))
+	views := make([]resolvedSecretView, 0, len(items))
 	for _, item := range items {
-		row := map[string]any{
-			"name": item.Name, "version": item.Version, "value": item.Value,
-			"lease_expires_at": formatTime(item.LeaseExpiresAt),
+		row := resolvedSecretView{
+			Name: item.Name, Version: item.Version, Value: item.Value,
+			LeaseExpiresAt: formatTime(item.LeaseExpiresAt),
+			GraceVersion:   item.GraceVersion,
 		}
 		if item.GraceVersion != nil {
-			row["grace_version"] = *item.GraceVersion
-			row["grace_value"] = item.GraceValue
+			grace := item.GraceValue
+			row.GraceValue = &grace
 		}
 		views = append(views, row)
 	}
-	apiresp.OK(w, map[string]any{"items": views}, traceID)
+	apiresp.OK(w, resolvedSecretListResponse{Items: views}, traceID)
 }
 
 // resolveServiceIdentity 按 Q11：优先证书 SAN；mTLS=require 时禁止裸 header。

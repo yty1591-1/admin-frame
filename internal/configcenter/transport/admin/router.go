@@ -36,6 +36,8 @@ func Register(mux *http.ServeMux, h *rest.Handler, authMW func(http.Handler) htt
 	// 路由必须以 mux.Handle("METHOD /path", ...) 字面量注册：
 	// tests/contract 的静态扫描依赖该字面量比对实现与 OpenAPI 契约，
 	// 换成变量或辅助函数会让契约测试判定为「死契约」。
+	mux.Handle("GET /config/v1/overview",
+		observed(observer, RouteOverview, authMW(read(http.HandlerFunc(h.Overview)))))
 	mux.Handle("GET /config/v1/namespaces",
 		observed(observer, RouteNamespaces, authMW(read(http.HandlerFunc(h.ListNamespaces)))))
 	mux.Handle("GET /config/v1/namespaces/{namespace}/keys",
@@ -97,6 +99,7 @@ func Register(mux *http.ServeMux, h *rest.Handler, authMW func(http.Handler) htt
 
 // 路由标签与 observability 包保持一致（低基数、稳定）。
 const (
+	RouteOverview            = "overview"
 	RouteNamespaces          = "namespaces"
 	RouteDeclaredKeys        = "namespaces.keys"
 	RouteItemsList           = "items.list"

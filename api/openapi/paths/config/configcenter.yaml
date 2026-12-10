@@ -4,6 +4,42 @@
 # 草稿可直接发布，无审批环节。B/C 端无任何配置管理端点。
 # 敏感项（sensitive=true）不返回 value，只返回 value_hash。
 
+admin-v1-configs-overview:
+  get:
+    tags: [config]
+    summary: 查询配置台概览
+    description: |
+      需要 `config:read`。按 env 汇总当前环境的配置项总数、代码声明的命名空间数、
+      status=active 的密钥数，以及 status=draft 的发布单数。计数跨命名空间。
+    operationId: adminGetConfigOverview
+    security:
+      - bearerAuth: []
+    parameters:
+      - in: query
+        name: env
+        required: true
+        schema:
+          type: string
+          enum: [local, dev, test, staging, prod]
+    responses:
+      "200":
+        description: ok
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../../components.yaml#/components/schemas/Envelope"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../../schemas/config/configcenter.yaml#/components/schemas/ConfigOverview"
+      "400":
+        $ref: "../../components.yaml#/components/responses/BadRequest"
+      "401":
+        $ref: "../../components.yaml#/components/responses/Unauthorized"
+      "403":
+        $ref: "../../components.yaml#/components/responses/Forbidden"
+
 admin-v1-configs-namespaces:
   get:
     tags: [config]

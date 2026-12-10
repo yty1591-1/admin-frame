@@ -425,6 +425,21 @@ func (s *ReleaseService) List(ctx context.Context, filter domain.ReleaseListFilt
 	return releases, total, nil
 }
 
+// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。
+func (s *ReleaseService) CountByEnv(ctx context.Context, env string, status domain.ReleaseStatus) (int, error) {
+	if !domain.ValidEnv(env) {
+		return 0, apperr.BadRequest("invalid env")
+	}
+	if status != "" && !status.Valid() {
+		return 0, apperr.BadRequest(fmt.Sprintf("invalid release status %q", status))
+	}
+	total, err := s.releases.CountByEnv(ctx, env, status)
+	if err != nil {
+		return 0, translate(err)
+	}
+	return total, nil
+}
+
 // ListItems 返回发布快照条目。
 func (s *ReleaseService) ListItems(ctx context.Context, releaseID int64) ([]domain.ReleaseItem, error) {
 	items, err := s.releases.ListItems(ctx, releaseID)

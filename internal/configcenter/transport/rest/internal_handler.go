@@ -68,15 +68,15 @@ func (h *InternalHandler) GetNamespaceConfig(w http.ResponseWriter, r *http.Requ
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	apiresp.OK(w, map[string]any{
-		"env":             snap.Env,
-		"namespace":       snap.Namespace,
-		"release_id":      snap.ReleaseID,
-		"release_no":      snap.ReleaseNo,
-		"pointer_version": snap.PointerVersion,
-		"release_key":     app.ReleaseKey(snap.ReleaseID, snap.PointerVersion),
-		"values":          snap.Values,
-		"generated_at":    formatTime(snap.GeneratedAt),
+	apiresp.OK(w, namespaceConfigResponse{
+		Env:            snap.Env,
+		Namespace:      snap.Namespace,
+		ReleaseID:      snap.ReleaseID,
+		ReleaseNo:      snap.ReleaseNo,
+		PointerVersion: snap.PointerVersion,
+		ReleaseKey:     app.ReleaseKey(snap.ReleaseID, snap.PointerVersion),
+		Values:         snap.Values,
+		GeneratedAt:    formatTime(snap.GeneratedAt),
 	}, traceID)
 }
 
@@ -118,7 +118,7 @@ func (h *InternalHandler) Notifications(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	apiresp.OK(w, map[string]any{"items": notes}, traceID)
+	apiresp.OK(w, namespaceNotificationListResponse{Items: notes}, traceID)
 }
 
 // ResolveSecrets 代理到既有密钥解析实现，便于 config-api 单 Handler 注册。

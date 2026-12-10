@@ -365,6 +365,18 @@ func (s *ItemService) List(ctx context.Context, filter domain.ItemListFilter, li
 	return items, total, nil
 }
 
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (s *ItemService) CountByEnv(ctx context.Context, env string) (int, error) {
+	if !domain.ValidEnv(env) {
+		return 0, apperr.BadRequest("invalid env")
+	}
+	total, err := s.items.CountByEnv(ctx, env)
+	if err != nil {
+		return 0, translate(err)
+	}
+	return total, nil
+}
+
 // CurrentValues 读取非敏感项的当前版本值。敏感项与尚无版本的项不出现在结果中。
 func (s *ItemService) CurrentValues(ctx context.Context, items []domain.Item) (map[int64]ItemCurrentValue, error) {
 	refs := make([]domain.VersionRef, 0, len(items))

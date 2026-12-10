@@ -50,10 +50,7 @@ func (h *ResetDefaultsHandler) ResetDefaults(w http.ResponseWriter, r *http.Requ
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Env  string   `json:"env"`
-		Refs []string `json:"refs"`
-	}
+	var body resetDefaultsRequest
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	env := strings.TrimSpace(body.Env)
 	if env == "" {

@@ -651,6 +651,21 @@ func (s *SecretService) List(ctx context.Context, env, namespace string, status 
 	return items, total, nil
 }
 
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (s *SecretService) CountByEnv(ctx context.Context, env string, status domain.SecretStatus) (int, error) {
+	if !domain.ValidEnv(env) {
+		return 0, apperr.BadRequest("invalid env")
+	}
+	if status != "" && !status.Valid() {
+		return 0, apperr.BadRequest(fmt.Sprintf("invalid secret status %q", status))
+	}
+	total, err := s.secrets.CountByEnv(ctx, env, status)
+	if err != nil {
+		return 0, mapSecretErr(err)
+	}
+	return total, nil
+}
+
 // ListVersions 分页列出密文版本元数据。
 func (s *SecretService) ListVersions(ctx context.Context, secretID int64, limit, offset int) ([]domain.SecretVersion, int, error) {
 	if _, err := s.secrets.GetByID(ctx, secretID); err != nil {

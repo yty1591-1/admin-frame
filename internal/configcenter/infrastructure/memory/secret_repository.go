@@ -115,6 +115,23 @@ func (r *secretRepository) List(_ context.Context, env, namespace string, status
 	return all[offset:end], total, nil
 }
 
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (r *secretRepository) CountByEnv(_ context.Context, env string, status domain.SecretStatus) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, secret := range r.store.secrets {
+		if secret.Env != env {
+			continue
+		}
+		if status != "" && secret.Status != status {
+			continue
+		}
+		total++
+	}
+	return total, nil
+}
+
 // LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
 func (r *secretRepository) LastRotatedAt(_ context.Context, ids []int64) (map[int64]time.Time, error) {
 	r.store.mu.RLock()
