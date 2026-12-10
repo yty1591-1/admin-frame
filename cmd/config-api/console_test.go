@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	configcenterruntime "github.com/admin-frame/admin-frame/cmd/internal/configcenterruntime"
 )
 
 func TestForceConfigAuditPrefix(t *testing.T) {
@@ -45,7 +47,7 @@ func TestForceConfigAuditPrefix(t *testing.T) {
 
 func TestResolveConsoleJWTSecretLocal(t *testing.T) {
 	t.Setenv("CONFIG_API_CONSOLE_JWT_SECRET", "")
-	secret, err := resolveConsoleJWTSecret("dev")
+	secret, err := resolveConsoleJWTSecret("dev", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,13 +56,28 @@ func TestResolveConsoleJWTSecretLocal(t *testing.T) {
 	}
 }
 
-func TestResolveConsoleJWTSecretProdRequiresEnv(t *testing.T) {
+func TestResolveConsoleJWTSecretPrefersBootstrap(t *testing.T) {
+	t.Setenv("CONFIG_API_CONSOLE_JWT_SECRET", "env-override-should-not-win-when-boot-ready")
+	boot := &configcenterruntime.ConsoleBootstrap{
+		Ready:     true,
+		JWTSecret: "bootstrapped-jwt-secret-from-local-db!!",
+	}
+	secret, err := resolveConsoleJWTSecret("prod", boot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret != boot.JWTSecret {
+		t.Fatalf("secret=%q want bootstrap", secret)
+	}
+}
+
+func TestResolveConsoleJWTSecretProdRequiresBootstrapOrEnv(t *testing.T) {
 	t.Setenv("CONFIG_API_CONSOLE_JWT_SECRET", "")
-	if _, err := resolveConsoleJWTSecret("prod"); err == nil {
-		t.Fatal("prod must require CONFIG_API_CONSOLE_JWT_SECRET")
+	if _, err := resolveConsoleJWTSecret("prod", nil); err == nil {
+		t.Fatal("prod must require bootstrap or CONFIG_API_CONSOLE_JWT_SECRET")
 	}
 	t.Setenv("CONFIG_API_CONSOLE_JWT_SECRET", "prod-console-jwt-secret-at-least-32-bytes!!")
-	secret, err := resolveConsoleJWTSecret("prod")
+	secret, err := resolveConsoleJWTSecret("prod", &configcenterruntime.ConsoleBootstrap{Ready: false})
 	if err != nil {
 		t.Fatal(err)
 	}

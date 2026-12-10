@@ -317,7 +317,7 @@ internal/
 - **默认同进程协作**：共享 app/domain，或通过领域事件（worker 消费）最终一致。
 - **禁止** `admin-api` HTTP 调用 `biz-api` / `c-api`（或反向）作为内部实现路径。
 - 若未来拆成独立服务，协作改为同步 RPC（接口在消费侧）或事件总线，并另立 ADR。
-- 配置中心普通配置读与密钥解析均由独立 `cmd/config-api` 承担（ADR-0014 / ADR-0016），不属于 `admin-api` 与 B/C 端互调；业务进程不得调用 `admin-api` 获取配置或密钥，也不得直连配置库。`config-api` 提供内部 mTLS / SPIFFE 的配置拉取、长轮询与密钥解析，不承载管理面。
+- 配置中心普通配置读与密钥解析均由独立 `cmd/config-api` 承担（ADR-0014 / ADR-0016），不属于 `admin-api` 与 B/C 端互调；业务进程不得调用 `admin-api` 获取配置或密钥，也不得直连配置库。`config-api` 内部面提供 mTLS / SPIFFE 的配置拉取、长轮询与密钥解析；控制台面（第二监听）承载配置台管理与登录，进程内本地 Peek 身份密钥与 `redis.addr`（ADR-0016 修订、admin-console-api §7 #11～#12），不得经 HTTP 自调用。
 
 ### 4.5 数据范围（摘要）
 
@@ -944,7 +944,7 @@ Recover → RequestID/Trace → AccessLog → Metrics → AuthN(本端) → Auth
 
 ### 17.1 配置加载
 
-- 来源：**配置中心（唯一事实源）+ 代码 key spec 默认值**；管理面挂 `admin-api`，普通配置读与密钥解析均经 `cmd/config-api`（ADR-0016）。
+- 来源：**配置中心（唯一事实源）+ 代码 key spec 默认值**；配置管理面挂 `config-api` 控制台监听，普通配置读与密钥解析经内部面（ADR-0016）。
 - 优先级：**配置中心 > 代码默认值**；`ADMIN_FRAME_*` 仅放行 db/redis；不再支持配置文件与业务环境变量覆盖。
 - 首次启动：空库时按代码 key spec 默认值播种基线 Release；声明 `secret_rule` 的密钥自动生成并密文入库；初始化幂等、不覆盖已有值。
 - 启动期配置（`addr`、`db.host/port/name/user`、`redis.addr`、`storage.driver`、`auth.issuer/audience/mode`、`async.*`、`iam.mode`、`http.*`）由配置中心提供但只在启动期读取，变更需重启；热更只允许显式 `reloadable=hot` 的键。

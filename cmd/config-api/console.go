@@ -50,9 +50,9 @@ type consoleFace struct {
 // startConsoleFace 绑定控制台端口并挂到后台 Serve；绑定失败 fail-closed。
 //
 // 路由：identity / iam / configcenter 管理面，以及强制 action_prefix=config. 的审计查询。
-// 身份密钥与 Redis 完整自举见清单第 12 项；本项在依赖未齐时仍启动配置管理路由，
-// 登录面降级为告警（非 prod-like）或在 prod-like 要求 IAM 至少可用。
-func startConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime, build httpserver.BuildInfo) error {
+// boot 来自本地库自举（清单第 12 项）；安装未 ready 时仍挂配置管理路由，登录面可降级。
+func startConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime,
+	build httpserver.BuildInfo, boot *configcenterruntime.ConsoleBootstrap) error {
 	if deps == nil || deps.Config == nil {
 		return fmt.Errorf("config console requires platform deps")
 	}
@@ -69,7 +69,7 @@ func startConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 		return fmt.Errorf("console tls: %w", err)
 	}
 
-	face, err := buildConsoleFace(deps, configRT, build, addr, consoleTLS)
+	face, err := buildConsoleFace(deps, configRT, build, addr, consoleTLS, boot)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,8 @@ func startConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 	if err != nil {
 		return fmt.Errorf("console listen %s: %w", face.addr, err)
 	}
-	deps.Logger.Info("config console listener bound", "addr", ln.Addr().String())
+	deps.Logger.Info("config console listener bound",
+		"addr", ln.Addr().String(), "install_ready", boot != nil && boot.Ready)
 	deps.Background(func(ctx context.Context) error {
 		return httpserver.ServeListener(ctx, face.cfg, ln, face.handler, deps.Logger, face.tlsConfig)
 	})
@@ -85,7 +86,8 @@ func startConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 }
 
 func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime,
-	build httpserver.BuildInfo, addr string, consoleTLS *tls.Config) (*consoleFace, error) {
+	build httpserver.BuildInfo, addr string, consoleTLS *tls.Config,
+	boot *configcenterruntime.ConsoleBootstrap) (*consoleFace, error) {
 	consoleCfg := *deps.Config
 	consoleCfg.Channel = "admin"
 	consoleCfg.Addr = addr
@@ -102,7 +104,7 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 		consoleCfg.Auth.JWT.Audience = []string{"admin"}
 	}
 	if strings.TrimSpace(consoleCfg.Auth.JWT.Secret) == "" {
-		secret, serr := resolveConsoleJWTSecret(deps.Config.Env)
+		secret, serr := resolveConsoleJWTSecret(deps.Config.Env, boot)
 		if serr != nil {
 			return nil, serr
 		}
@@ -122,7 +124,6 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 
 	iamRT, iamErr := newConsoleIAM(&consoleDeps)
 	if iamErr != nil {
-		// Redis / 密钥完整自举见第 12 项；本项允许控制台先起来，权限中间件 fail-closed。
 		deps.Logger.Warn("config console iam unavailable; permission checks fail-closed", "error", iamErr)
 	}
 	var requirePermission auth.PermissionMiddleware
@@ -137,7 +138,7 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 		iamadmin.Register(mux, iamRT.Handler, authMW, requirePermission)
 	}
 
-	identityRT, identityErr := newConsoleIdentity(&consoleDeps)
+	identityRT, identityErr := newConsoleIdentity(&consoleDeps, boot)
 	if identityErr != nil {
 		deps.Logger.Warn("config console identity unavailable; login routes not registered",
 			"error", identityErr)
@@ -198,13 +199,16 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 	}, nil
 }
 
-func resolveConsoleJWTSecret(env string) (string, error) {
-	// 不经 HTTP 自取快照（避免 config-api 自调用）；完整密钥自举见第 12 项。
+func resolveConsoleJWTSecret(env string, boot *configcenterruntime.ConsoleBootstrap) (string, error) {
+	// 优先本地 Peek 的业务 JWT（与 admin-api 同源）；部署侧覆盖仅作演练逃生口。
+	if boot != nil && strings.TrimSpace(boot.JWTSecret) != "" {
+		return strings.TrimSpace(boot.JWTSecret), nil
+	}
 	if secret := strings.TrimSpace(os.Getenv("CONFIG_API_CONSOLE_JWT_SECRET")); secret != "" {
 		return secret, nil
 	}
 	if platformconfig.IsProdLikeEnv(env) {
-		return "", fmt.Errorf("CONFIG_API_CONSOLE_JWT_SECRET is required when env=%s (or complete local secret bootstrap)",
+		return "", fmt.Errorf("console jwt secret unavailable when env=%s (install not ready or local bootstrap missing)",
 			strings.TrimSpace(env))
 	}
 	return configboot.InstallPendingJWTSecret, nil
@@ -243,14 +247,14 @@ func consoleStaticChecker() *rbac.Checker {
 	return checker
 }
 
-func newConsoleIdentity(deps *platform.Deps) (*identityruntime.Runtime, error) {
+func newConsoleIdentity(deps *platform.Deps, boot *configcenterruntime.ConsoleBootstrap) (*identityruntime.Runtime, error) {
 	identityCfg := identityconfig.IdentityConfig{}
 	identityCfg.ApplyDefaults()
 	identityCfg.Enabled = true
-	// 不经 HTTP 自取快照（避免自调用）；prod-like 密钥自举见第 12 项。
-	applyConsoleIdentityPIIKeys(deps.Config.Env, &identityCfg)
-	if platformconfig.IsProdLikeEnv(deps.Config.Env) {
-		return nil, fmt.Errorf("console identity awaits local secret/redis bootstrap (checklist item 12)")
+	applyConsoleIdentitySecrets(deps.Config.Env, &identityCfg, boot)
+	if platformconfig.IsProdLikeEnv(deps.Config.Env) && (boot == nil || !boot.Ready) {
+		return nil, fmt.Errorf("console identity requires install ready and local secret bootstrap when env=%s",
+			deps.Config.Env)
 	}
 
 	if err := identityCfg.Validate(deps.Config.Env, deps.Config.Channel,
@@ -265,9 +269,26 @@ func newConsoleIdentity(deps *platform.Deps) (*identityruntime.Runtime, error) {
 	return identityruntime.New(deps, identityCfg, bind)
 }
 
-// applyConsoleIdentityPIIKeys 仅在 local/dev/test 且字段为空时注入固定开发密钥。
-func applyConsoleIdentityPIIKeys(env string, cfg *identityconfig.IdentityConfig) {
+// applyConsoleIdentitySecrets 注入与 admin-api 同源的身份密钥；未 ready 时仅 local 回退固定开发密钥。
+func applyConsoleIdentitySecrets(env string, cfg *identityconfig.IdentityConfig,
+	boot *configcenterruntime.ConsoleBootstrap) {
 	if cfg == nil || !cfg.Enabled {
+		return
+	}
+	if boot != nil && boot.Ready {
+		if cfg.HashKey == "" && boot.IdentityHashKey != "" {
+			cfg.HashKey = boot.IdentityHashKey
+			if cfg.HashKeyID == "" {
+				cfg.HashKeyID = "v1"
+			}
+		}
+		secretruntime.ApplyIdentitySubjectKey(cfg, boot.IdentitySubjectKey)
+		if boot.IdentityMFASecretKey != "" && cfg.MFA.SecretKey == "" {
+			cfg.MFA.SecretKey = boot.IdentityMFASecretKey
+		}
+		if platformconfig.IsProdLikeEnv(env) {
+			cfg.MFA.AdminRequired = true
+		}
 		return
 	}
 	if !platformconfig.IsLocalDevEnv(env) {

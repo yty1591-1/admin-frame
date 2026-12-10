@@ -10,10 +10,11 @@ import (
 // configAPIProcessJWTSecret 仅供 config-api 自举过 Validate；非业务签发密钥。
 const configAPIProcessJWTSecret = "config-api-process-jwt-rehearsal-secret-32b" //nolint:gosec // G101: 进程自举占位密钥，非业务签发凭据。
 
-// ApplyConfigAPIBootstrapValues 为 config-api 自举补齐 prod-like Validate 必填项。
+// ApplyConfigAPIBootstrapValues 为 config-api 内部面自举补齐 prod-like Validate 必填项。
 //
-// config-api 不消费配置中心快照，只能靠代码默认值 + 本函数注入；业务 JWT / 存储
-// 连接仍由播种与部署侧注入提供给其它进程。
+// 内部 mTLS 面仍不经 HTTP 消费快照（ADR-0016）；控制台面在装配后由
+// configcenterruntime.LoadConsoleBootstrap 从本地库 Peek 身份密钥与 redis.addr
+// （清单第 12 项），与本函数的进程占位 JWT 分离。
 func ApplyConfigAPIBootstrapValues(values map[string]string, env string) {
 	if values == nil {
 		return

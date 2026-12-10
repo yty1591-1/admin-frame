@@ -105,8 +105,15 @@ func run() error {
 				mux.Handle("POST /internal/v1/configs/repair/reset-defaults",
 					http.HandlerFunc(rt.ResetDefaults.ResetDefaults))
 			}
-			// 控制台面：:8086 承载 identity / iam / configcenter 管理路由（§7 #11）。
-			if err := startConsoleFace(deps, rt, build); err != nil {
+			// 控制台面：本地库加载身份密钥与 Redis（§7 #12），再挂 :8086 管理路由（§7 #11）。
+			boot, berr := configcenterruntime.LoadConsoleBootstrap(context.Background(), deps.Config.Env, rt)
+			if berr != nil {
+				return fmt.Errorf("config console bootstrap: %w", berr)
+			}
+			if err := configcenterruntime.ApplyConsoleRedis(context.Background(), deps, boot); err != nil {
+				return fmt.Errorf("config console redis: %w", err)
+			}
+			if err := startConsoleFace(deps, rt, build, boot); err != nil {
 				return fmt.Errorf("config console: %w", err)
 			}
 			return nil
