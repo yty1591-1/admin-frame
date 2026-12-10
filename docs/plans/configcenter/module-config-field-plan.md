@@ -1,6 +1,6 @@
 # 模块配置字段声明与配置中心播种重构规划
 
-> 版本 v0.4 · 2026-12-10 · 已评审通过（2026-12-10）；M2 平台字段已迁移
+> 版本 v0.9 · 2026-12-10 · 已评审通过（2026-12-10）；M2 常规字段迁移已完成
 >
 > 适用范围为各模块的字段声明、环境默认值、config-api 启动补齐及配置台元数据。与配置台改造 §7 第 12 项分别交付。本规划可通过现有 `KeySpec` 适配逐模块迁移。
 >
@@ -75,7 +75,7 @@
 
 推荐顺序为平台 → 租户 → IAM → 文件存储 → 通知 → 身份 → 机器人网关。先迁移字段结构和默认值较集中、外部依赖较少的模块，再迁移安全敏感及外部凭据较多的模块；每个模块独立完成声明、注册、覆盖测试和配置台元数据核对后再进入下一个模块。
 
-首个迁移目标为平台配置。当前进度：平台字段声明已迁入 `internal/platform/config.FieldSpecs`，YAML 别名、热更属性、密钥规则与环境推荐值随声明维护；`internal/configcenter/spec.Platform()` 仅在装配边界显式注册平台与尚未迁移的业务域声明。多数平台环境 overlay / 无默认理由已迁入声明；`auth.jwt.issuer` 与 `auth.jwt.audience` 因 `Required` 与 `EnvDefaults` 互斥，推荐值仍暂留中心 overlay。下一步按上表迁移租户，再迁移 IAM、文件存储、通知、身份与机器人网关，并逐步删除对应中心侧清单。
+当前进度：M2 已完成。平台、租户、IAM、文件存储、通知、身份与机器人网关字段声明均已迁入对应模块 `config.FieldSpecs`；`internal/configcenter/spec.Platform()` 仅在装配边界显式注册。多数环境 overlay / 无默认理由已迁入声明；`auth.jwt.issuer` 与 `auth.jwt.audience` 因 `Required` 与 `EnvDefaults` 互斥，推荐值仍暂留中心 overlay。进程强制项仍留在 `overlayForbiddenKeys`。下一步进入 M3（密钥策略接入），再进入 M4（启动补齐与安装向导下线）。
 
 ### M3 · 密钥策略接入
 
