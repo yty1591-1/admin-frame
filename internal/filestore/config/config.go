@@ -4,9 +4,9 @@ import "time"
 
 // Config 是文件中心域配置（ADR-0020 / docs/design/filestore/filestore.md §9.1）。
 //
-// 字段与 internal/configcenter/spec 中 filestore 命名空间的 13 个键一一对应，
-// yaml 路径必须逐段同名——配置中心快照按 yaml 路径覆盖，命名不一致会让
-// 「键已播种但运行期不生效」（CFG-02）。
+// 字段与 FieldSpecs 中 filestore 命名空间的 13 个键一一对应，yaml 路径必须
+// 逐段同名——配置中心快照按 yaml 路径覆盖，命名不一致会让「键已播种但
+// 运行期不生效」（CFG-02）。
 //
 // 三个字段用指针表达三态（nil = 未配置取默认）：`single_put_max_bytes=0`
 // 表示禁用单次路径、`trash_retention_days=0` 表示删除即物理清除、

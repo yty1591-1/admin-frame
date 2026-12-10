@@ -4,9 +4,9 @@ import "time"
 
 // 文件中心默认值（docs/design/filestore/filestore.md §9.1）。
 //
-// 这些常量与 internal/configcenter/spec 的 filestore 键默认值必须逐项一致：
-// 首装播种写入的就是这里经 ApplyDefaults 得到的值，两处漂移会导致
-// 「配置中心显示的默认值」与「进程实际生效值」不同（CFG-02）。
+// 这些常量与 FieldSpecs 默认值必须逐项一致：首装播种写入的就是这里经
+// ApplyDefaults 得到的值，两处漂移会导致「配置中心显示的默认值」与
+// 「进程实际生效值」不同（CFG-02）。
 const (
 	// DefaultMaxFileBytes 单文件全局硬上限 1 GiB（决议 1）。
 	DefaultMaxFileBytes int64 = 1 << 30
