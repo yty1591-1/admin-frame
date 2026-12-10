@@ -35,12 +35,14 @@ func adaptField(field configspec.Field) domain.KeySpec {
 	}
 	if field.SecretRule != nil {
 		keySpec.SecretRule = &domain.SecretRule{
-			MinLen:       field.SecretRule.MinLen,
-			MaxLen:       field.SecretRule.MaxLen,
-			Encoding:     field.SecretRule.Encoding,
-			Algorithm:    field.SecretRule.Algorithm,
-			Prefix:       field.SecretRule.Prefix,
-			AutoGenerate: field.SecretRule.AutoGenerate,
+			MinLen:         field.SecretRule.MinLen,
+			MaxLen:         field.SecretRule.MaxLen,
+			Encoding:       field.SecretRule.Encoding,
+			Algorithm:      field.SecretRule.Algorithm,
+			Prefix:         field.SecretRule.Prefix,
+			AutoGenerate:   field.SecretRule.AutoGenerate,
+			AllowedSources: append([]string(nil), field.SecretRule.AllowedSources...),
+			EnvMissing:     copyStringMap(field.SecretRule.EnvMissing),
 		}
 	}
 	return keySpec

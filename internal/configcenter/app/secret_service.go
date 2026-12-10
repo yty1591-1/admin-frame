@@ -706,39 +706,41 @@ func (s *SecretService) lookupRule(namespace, name string) *domain.SecretRule {
 func (s *SecretService) materialForRotate(secret domain.Secret, source, plaintext string) (string, error) {
 	source = strings.ToLower(strings.TrimSpace(source))
 	rule := s.lookupRule(secret.Namespace, secret.Name)
-	algorithm := domain.DisplayAlgorithm(rule)
 	switch source {
 	case "":
+		// 安装向导覆盖：空 source 仍接受明文，不受 AllowedSources 约束。
 		if strings.TrimSpace(plaintext) == "" {
 			return "", apperr.BadRequest("plaintext is required")
 		}
 		return plaintext, nil
-	case "generate":
-		if algorithm == domain.SecretAlgorithmFCMSAJSON {
-			return "", apperr.BadRequest("fcm-sa-json only accepts source=file")
+	case domain.SecretSourceGenerate, domain.SecretSourcePlaintext, domain.SecretSourceFile:
+		if rule == nil || !rule.AllowsSource(source) {
+			return "", apperr.BadRequest("source=" + source + " is not allowed for this secret")
 		}
-		if rule == nil || (algorithm == domain.SecretAlgorithmRandomBytes && !rule.AutoGenerate) {
-			return "", apperr.BadRequest("source=generate is not allowed for this secret")
-		}
+	default:
+		return "", apperr.BadRequest("invalid source")
+	}
+
+	switch source {
+	case domain.SecretSourceGenerate:
 		value, err := rule.GenerateMaterial()
 		if err != nil {
 			return "", apperr.BadRequest(err.Error())
 		}
 		return value, nil
-	case "plaintext":
-		if algorithm != domain.SecretAlgorithmRandomBytes || (rule != nil && rule.AutoGenerate) {
-			return "", apperr.BadRequest("source=plaintext is not allowed for this secret")
-		}
+	case domain.SecretSourcePlaintext:
 		if strings.TrimSpace(plaintext) == "" {
 			return "", apperr.BadRequest("plaintext is required")
 		}
 		return plaintext, nil
-	case "file":
-		if algorithm != domain.SecretAlgorithmFCMSAJSON {
-			return "", apperr.BadRequest("source=file is only allowed for fcm-sa-json")
+	case domain.SecretSourceFile:
+		if domain.DisplayAlgorithm(rule) == domain.SecretAlgorithmFCMSAJSON {
+			if err := domain.ValidateServiceAccountJSON(plaintext); err != nil {
+				return "", apperr.BadRequest(err.Error())
+			}
 		}
-		if err := domain.ValidateServiceAccountJSON(plaintext); err != nil {
-			return "", apperr.BadRequest(err.Error())
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
 		}
 		return plaintext, nil
 	default:

@@ -14,15 +14,17 @@ const (
 	ValueTypeJSON     ValueType = "json"
 )
 
-// SecretRule describes generation and format constraints for sensitive fields.
+// SecretRule describes generation, source, and missing-value policy for sensitive fields.
 // Generation and matching stay in the configcenter domain; modules only declare policy.
 type SecretRule struct {
-	MinLen       int
-	MaxLen       int
-	Encoding     string // base64url / hex / raw
-	Algorithm    string // empty (random) / rsa-pem / ec-p256-pem / fcm-sa-json
-	Prefix       string
-	AutoGenerate bool
+	MinLen         int
+	MaxLen         int
+	Encoding       string // base64url / hex / raw
+	Algorithm      string // empty (random) / rsa-pem / ec-p256-pem / fcm-sa-json
+	Prefix         string
+	AutoGenerate   bool
+	AllowedSources []string          // generate / plaintext / file; empty derives from algorithm
+	EnvMissing     map[string]string // env or group -> generate|placeholder|require|skip
 }
 
 // Field is a module-owned configuration declaration, independent of configcenter.

@@ -27,14 +27,31 @@ const (
 	SecretAlgorithmFCMSAJSON = "fcm-sa-json" //nolint:gosec // G101: 算法标识（FCM 服务账号 JSON 占位），非凭据。
 )
 
-// SecretRule 是敏感键的生成与格式约束（ADR-0014 决策 12）。
+// 密钥材料来源（创建 / 轮换 / 导入入口）。
+const (
+	SecretSourceGenerate  = "generate"
+	SecretSourcePlaintext = "plaintext"
+	SecretSourceFile      = "file"
+)
+
+// 启动缺项策略（精确环境或环境组）。
+const (
+	SecretMissingGenerate    = "generate"
+	SecretMissingPlaceholder = "placeholder"
+	SecretMissingRequire     = "require"
+	SecretMissingSkip        = "skip"
+)
+
+// SecretRule 是敏感键的生成、来源与缺项策略（ADR-0014 决策 12 + 模块字段规划 M3）。
 type SecretRule struct {
-	MinLen       int
-	MaxLen       int
-	Encoding     string // base64url / hex / raw
-	Algorithm    string // random（空）/ rsa-pem / ec-p256-pem / fcm-sa-json
-	Prefix       string
-	AutoGenerate bool
+	MinLen         int
+	MaxLen         int
+	Encoding       string // base64url / hex / raw
+	Algorithm      string // random（空）/ rsa-pem / ec-p256-pem / fcm-sa-json
+	Prefix         string
+	AutoGenerate   bool
+	AllowedSources []string          // generate / plaintext / file；空则按算法推导
+	EnvMissing     map[string]string // env 或环境组 → generate|placeholder|require|skip
 }
 
 // Validate 校验规则自身。
@@ -52,7 +69,99 @@ func (r SecretRule) Validate() error {
 	default:
 		return fmt.Errorf("configcenter: unsupported secret_rule algorithm %q", r.Algorithm)
 	}
+	for _, source := range r.AllowedSources {
+		switch strings.ToLower(strings.TrimSpace(source)) {
+		case SecretSourceGenerate, SecretSourcePlaintext, SecretSourceFile:
+		default:
+			return fmt.Errorf("configcenter: unsupported secret_rule allowed_source %q", source)
+		}
+	}
+	for env, policy := range r.EnvMissing {
+		if strings.TrimSpace(env) == "" {
+			return fmt.Errorf("configcenter: secret_rule env_missing key must not be empty")
+		}
+		switch strings.ToLower(strings.TrimSpace(policy)) {
+		case SecretMissingGenerate, SecretMissingPlaceholder, SecretMissingRequire, SecretMissingSkip:
+		default:
+			return fmt.Errorf("configcenter: unsupported secret_rule env_missing %q", policy)
+		}
+	}
 	return nil
+}
+
+// EffectiveAllowedSources 返回声明或按算法推导的允许来源。
+func (r SecretRule) EffectiveAllowedSources() []string {
+	if len(r.AllowedSources) > 0 {
+		out := make([]string, 0, len(r.AllowedSources))
+		seen := make(map[string]struct{}, len(r.AllowedSources))
+		for _, source := range r.AllowedSources {
+			normalized := strings.ToLower(strings.TrimSpace(source))
+			if normalized == "" {
+				continue
+			}
+			if _, ok := seen[normalized]; ok {
+				continue
+			}
+			seen[normalized] = struct{}{}
+			out = append(out, normalized)
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	switch DisplayAlgorithm(&r) {
+	case SecretAlgorithmFCMSAJSON:
+		return []string{SecretSourceFile}
+	case SecretAlgorithmRSAPEM, SecretAlgorithmECP256PEM:
+		return []string{SecretSourceGenerate}
+	default:
+		if r.AutoGenerate {
+			return []string{SecretSourceGenerate}
+		}
+		return []string{SecretSourcePlaintext}
+	}
+}
+
+// AllowsSource 报告来源是否被该规则允许。
+func (r SecretRule) AllowsSource(source string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(source))
+	if normalized == "" {
+		return false
+	}
+	for _, allowed := range r.EffectiveAllowedSources() {
+		if allowed == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+// EffectiveMissingPolicy 按精确环境 → 环境组 → 兼容推导解析缺项策略。
+func (r SecretRule) EffectiveMissingPolicy(env string) string {
+	env = strings.ToLower(strings.TrimSpace(env))
+	if value, ok := r.EnvMissing[env]; ok {
+		return strings.ToLower(strings.TrimSpace(value))
+	}
+	group := ""
+	switch env {
+	case EnvProd, EnvStaging:
+		group = "prod-like"
+	case EnvLocal, EnvDev, EnvTest:
+		group = "non-prod"
+	}
+	if group != "" {
+		if value, ok := r.EnvMissing[group]; ok {
+			return strings.ToLower(strings.TrimSpace(value))
+		}
+	}
+	if r.AutoGenerate {
+		return SecretMissingGenerate
+	}
+	if group == "prod-like" {
+		// 兼容旧声明：未标注 EnvMissing 的第三方键曾在 prod-like 占位。
+		return SecretMissingPlaceholder
+	}
+	return SecretMissingSkip
 }
 
 // DisplayAlgorithm 返回控制台使用的算法名。未声明时视为随机字节。
