@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// ApplyDefaults 填充审计默认值；缺省组合在 prod 仍会被校验拒绝。
+// ApplyDefaults 填充审计默认值；数值须与 FieldSpecs 声明保持一致。
+// 缺省组合在 prod 仍会被校验拒绝。
 func (c *AuditConfig) ApplyDefaults() {
 	if strings.TrimSpace(c.Store) == "" {
 		c.Store = AuditStoreAuto

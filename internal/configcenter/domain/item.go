@@ -77,6 +77,7 @@ type ValueType string
 const (
 	ValueTypeString   ValueType = "string"
 	ValueTypeInt      ValueType = "int"
+	ValueTypeNumber   ValueType = "number"
 	ValueTypeBool     ValueType = "bool"
 	ValueTypeDuration ValueType = "duration"
 	ValueTypeJSON     ValueType = "json"
@@ -85,7 +86,7 @@ const (
 // Valid 判断值类型枚举合法性。
 func (t ValueType) Valid() bool {
 	switch t {
-	case ValueTypeString, ValueTypeInt, ValueTypeBool, ValueTypeDuration, ValueTypeJSON:
+	case ValueTypeString, ValueTypeInt, ValueTypeNumber, ValueTypeBool, ValueTypeDuration, ValueTypeJSON:
 		return true
 	default:
 		return false

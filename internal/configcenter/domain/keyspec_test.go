@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +217,18 @@ func TestKeySpecValidateValue(t *testing.T) {
 		Description: "开关", Owner: "team"}
 	jsonSpec := KeySpec{Namespace: "platform", Key: "limits.json", ValueType: ValueTypeJSON,
 		Description: "限制", Owner: "team"}
+	minNumber, maxNumber := 0.0, 1.0
+	numberSpec := KeySpec{Namespace: "platform", Key: "sampling.ratio", ValueType: ValueTypeNumber,
+		Description: "采样比例", Owner: "team", MinNumber: &minNumber, MaxNumber: &maxNumber}
+	if err := numberSpec.Validate(); err != nil {
+		t.Fatalf("valid number spec rejected: %v", err)
+	}
+	nan := math.NaN()
+	invalidBounds := numberSpec
+	invalidBounds.MinNumber = &nan
+	if err := invalidBounds.Validate(); err == nil {
+		t.Fatal("non-finite number bound must be rejected")
+	}
 
 	if err := intSpec.ValidateValue(""); err != nil {
 		t.Fatalf("empty value must be allowed: %v", err)
@@ -247,6 +260,17 @@ func TestKeySpecValidateValue(t *testing.T) {
 		t.Fatal("pattern mismatch must be rejected")
 	}
 
+	for _, raw := range []string{"0", "0.25", "1"} {
+		if err := numberSpec.ValidateValue(raw); err != nil {
+			t.Errorf("valid number %q rejected: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{"-0.1", "1.1", "NaN", "+Inf", "bad"} {
+		if err := numberSpec.ValidateValue(raw); err == nil {
+			t.Errorf("invalid number %q accepted", raw)
+		}
+	}
+
 	if err := boolSpec.ValidateValue("true"); err != nil {
 		t.Fatalf("valid bool rejected: %v", err)
 	}
@@ -265,6 +289,18 @@ func TestKeySpecValidateValue(t *testing.T) {
 		Description: "SMTP 口令", Owner: "team", Sensitive: true}
 	if err := sensitive.ValidateValue("secret"); err == nil {
 		t.Fatal("sensitive value must be rejected in M1")
+	}
+}
+
+func TestNumberSpecRejectsNonFiniteBounds(t *testing.T) {
+	nan := math.NaN()
+	spec := validDurationSpec()
+	spec.Key = "sampling.ratio"
+	spec.ValueType = ValueTypeNumber
+	spec.Default = "0.5"
+	spec.MinNumber = &nan
+	if err := spec.Validate(); err == nil {
+		t.Fatal("non-finite number bound must be rejected")
 	}
 }
 

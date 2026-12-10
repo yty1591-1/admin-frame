@@ -2,7 +2,6 @@ package spec
 
 import (
 	"strconv"
-
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 )
 

@@ -130,7 +130,7 @@ func WidgetFor(keySpec domain.KeySpec) string {
 	switch keySpec.ValueType {
 	case domain.ValueTypeBool:
 		return "switch"
-	case domain.ValueTypeInt:
+	case domain.ValueTypeInt, domain.ValueTypeNumber:
 		return "number"
 	case domain.ValueTypeDuration:
 		return "duration"

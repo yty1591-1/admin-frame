@@ -96,6 +96,25 @@ func TestResolveDefaultRequiredKeyFromOverlay(t *testing.T) {
 	}
 }
 
+func TestResolveDefaultModuleEnvironmentOverlay(t *testing.T) {
+	key := domain.KeySpec{
+		Namespace:   spec.NamespacePlatform,
+		Key:         "audit.store",
+		ValueType:   domain.ValueTypeString,
+		Default:     "auto",
+		EnvDefaults: map[string]string{"prod-like": "db", "non-prod": ""},
+		Enum:        []string{"auto", "db", "log"},
+	}
+	value, source := spec.ResolveDefault(domain.EnvProd, key)
+	if value != "db" || source != spec.DefaultSourceProd {
+		t.Fatalf("prod module default=%q/%q", value, source)
+	}
+	value, source = spec.ResolveDefault(domain.EnvDev, key)
+	if value != "" || source != spec.DefaultSourceDev {
+		t.Fatalf("dev explicit empty default=%q/%q", value, source)
+	}
+}
+
 func TestEnvDefaultsCopies(t *testing.T) {
 	prod := spec.EnvDefaults(domain.EnvProd)
 	prod["db.driver"] = "tampered"

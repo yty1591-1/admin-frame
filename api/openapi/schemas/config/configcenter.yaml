@@ -61,7 +61,7 @@ components:
           description: 分组，配置项页按它折叠。未显式声明时取键名最后一个点之前的部分。
         value_type:
           type: string
-          enum: [string, int, bool, duration, json]
+          enum: [string, int, number, bool, duration, json]
         default:
           type: string
           description: 代码默认值；敏感键为空。
@@ -125,7 +125,7 @@ components:
           description: 小写点分配置键（如 http.timeout）。
         value_type:
           type: string
-          enum: [string, int, bool, duration, json]
+          enum: [string, int, number, bool, duration, json]
         description:
           type: string
         owner:

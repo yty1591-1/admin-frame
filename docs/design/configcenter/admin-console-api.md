@@ -614,11 +614,11 @@ draft ──► active ──► deprecated
 | 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | 否（行为收紧，需在 body 说明） |
 | 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | 否 |
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
-| 18 | 安装向导迁到配置台：控制台面注册 `/admin/v1/install/*`；admin-api 移除安装代理；向导页面从 web-admin 迁到 web-config | `cmd/config-api`、`cmd/internal/configboot/install_proxy.go`、`cmd/admin-api/register.go`、`frontend/apps/web-admin/src/api/configcenter/install.ts`、ADR-0017 / 0018、运行手册与 compose 安装脚本 | **是**（安装入口换域名） |
+| 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **是**（移除安装接口与 Token） |
 
 每项改造须同步 `api/openapi/config.yaml` 及其 paths / schemas，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
 
-前端对应改造（接真实接口时）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；回滚弹窗加目标下拉；轮换按 `source` 组装请求，文件走 `multipart/form-data`；吊销授权补 420 原因弹窗；审计改调 `/admin/v1/audit/events`，筛选区补时间范围（默认 7 天），操作者按用户名过滤并显示 `actor_name`；新增安装向导页与首登改密引导页。
+前端对应改造（接真实接口时）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；回滚弹窗加目标下拉；轮换按 `source` 组装请求，文件走 `multipart/form-data`；吊销授权补 420 原因弹窗；审计改调 `/admin/v1/audit/events`，筛选区补时间范围（默认 7 天），操作者按用户名过滤并显示 `actor_name`；下线安装向导并保留账号登录和首登改密引导。
 
 ## 8. 决策记录
 
@@ -638,7 +638,7 @@ draft ──► active ──► deprecated
 | 10 | 存量 `pending_review` / `approved` | 转 `cancelled` | §7 第 1、2 项 |
 | 11 | 配置台准入权限码 | `config:console:access` | §2.5、§9.2 |
 | 12 | 引导环境变量 | `CONFIG_BOOTSTRAP_ADMIN_SUBJECT`、`CONFIG_BOOTSTRAP_ADMIN_PASSWORD`，口令接受明文 | §9.3 |
-| 13 | 安装向导入口 | 直连 config-api 控制台面 | §9.1、§7 第 18 项 |
+| 13 | config-api 启动自举（2026-12-10 修订） | 从部署环境读取最小参数，在启动时自动补齐配置，移除安装向导及 Token | §9.1、§7 第 18 项 |
 | 14 | 根账号创建时机 | 启动落库并强制改密（方案 A） | §9.3 |
 | 15 | 两端令牌 | 不互通，按 audience 隔离、各自登录 | §9.2 |
 | 16 | `system_admin` | 由根账号独占 | §9.4 |
@@ -657,16 +657,13 @@ config-api 一个进程开两个监听，职责隔离：
 | 监听 | 地址（暂定） | 路由 | 传输 | 访问方 |
 |---|---|---|---|---|
 | 内部面（现状） | `:8085` | `/internal/v1/configs/*`、`/internal/v1/configs/repair/*` | mTLS | 各服务拉配置 |
-| 控制台面（新增） | `:8086` | §4 A1～A8、`/config/v1/*`、`/admin/v1/audit/events`、`/admin/v1/install/*` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
+| 控制台面（新增） | `:8086` | §4 A1～A8、`/config/v1/*`、`/admin/v1/audit/events` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
 
-安装向导（已定：直连控制台面）：
+config-api 从部署环境读取 `CONFIGCENTER_ENV`、`ADMIN_FRAME_DB_DRIVER`、`ADMIN_FRAME_DB_DSN`、`ADMIN_FRAME_ID_NODE_ID` 等自举参数，验证环境、数据库连通性及迁移状态，再按模块声明和当前环境补齐数据库中缺失的托管配置。默认值优先级见[模块配置字段重构规划 §2](../../plans/configcenter/module-config-field-plan.md#2-字段声明契约)，启动顺序和幂等规则见[同一规划 §4](../../plans/configcenter/module-config-field-plan.md#4-config-api-启动自举)。
 
-- 控制台面注册 `/admin/v1/install/{status,schema,begin,apply,import,complete}`，复用现有安装 handler；写接口仍用 `CONFIG_INSTALL_SETUP_TOKEN`（请求头 `X-Config-Install-Token`）鉴权，`ready` 后拒绝写接口，不需要登录（此时还没有根账号）。
-- web-config 在未安装时只渲染安装向导，`ready` 后进入登录页；根账号首登改密引导紧随其后。
-- admin-api 移除安装代理（`registerInstallProxy`），web-admin 下线安装向导页面；内部面的 `/internal/v1/install/*` 在迁移完成后移除，避免两条入口。
-- 安装接口不需要 mTLS 后，Token 成为唯一防线：控制台面对 `/admin/v1/install/*` 单独限流，`ready` 后返回 `40900`；部署侧应在安装完成后轮换或移除该 Token。
+第 18 项移除内部面的 `/internal/v1/install/*`、admin-api 安装代理、web-admin 安装页面及部署脚本中的 `CONFIG_INSTALL_SETUP_TOKEN`。web-config 直接进入登录页，根账号沿用 §9.3 的首登改密流程。
 
-- 不能把控制台挂在内部面上：浏览器出示不了 mTLS 客户端证书（与 ADR-0017 安装代理同一原因），且内部面不应暴露给入口网关。
+- 控制台面与内部 mTLS 面独立监听。入口网关仅暴露控制台面。
 - 两个监听共用进程但限流、请求体上限、数据库连接池上限分开配置，避免控制台流量挤占服务拉配置。
 - 其它服务（admin / biz / c / worker）取配置方式不变（ADR-0016 拉取模型）。
 - 审计查询在 config-api 只开放配置中心动作（服务端强制 `action_prefix=config.`），全量审计仍在 admin 端。
@@ -674,8 +671,8 @@ config-api 一个进程开两个监听，职责隔离：
 ### 9.2 认证复用与登录闸门
 
 - config-api 装配 identity 运行时（channel `admin`），与 admin-api 共用 `identity_*`、`iam_*` 表和 Redis。账号在 admin 端创建、授权，在配置台登录。
-- **密钥前提**：登录主体是加密存储的，config-api 必须与 admin-api 使用同一套 `subject.keys`、PII 摘要密钥和业务 JWT 密钥，否则同一账号两端查不到。config-api 现在只用自举占位 JWT 密钥、不消费快照，需新增「从本地库读取身份域密钥与 `redis.addr`」的自举路径。
-- **时序后果**：这些值在安装向导完成后才齐备，因此配置台登录与根账号创建都在安装 `ready` 之后；安装期仍走 `CONFIG_INSTALL_SETUP_TOKEN`。
+- **密钥前提**：登录主体是加密存储的，config-api 必须与 admin-api 使用同一套 `subject.keys`、PII 摘要密钥和业务 JWT 密钥，否则同一账号两端查不到。实现上由 `LoadConsoleBootstrap` 在启动补齐后进程内 `PeekActivePlaintext` / `Snapshots.Load` 读取（不经 HTTP 自调用）；内部 mTLS 面仍用占位自举、不消费快照。
+- **启动顺序**：启动补齐完成并验证本地快照、身份密钥与 Redis 后，按 §9.3 检查并按需创建根账号，再开放配置台登录。
 - **令牌隔离（已定：不互通）**：配置台令牌使用独立 audience（暂定 `config-console`），管理台令牌 audience 不变；两端各自登录，令牌互不认。各进程的 AuthMW 只接受本端 audience，管理台令牌调配置台直接 `40100`，反之亦然。账号、会话、吊销状态仍共表，任一端禁用账号或「登出全部设备」，两端会话都失效。
 - **配置台准入（已定）**：新增权限码 `config:console:access`。由于只有配置台自己签发 `config-console` 令牌，准入**只在签发处校验**：配置台登录（A1）与刷新（A3）时读取权限快照，不含该码返回 `40300` 且不签发。管理端撤销该权限后，已签发令牌最迟在访问令牌到期、下次刷新时失效；各配置接口仍按自身权限码（`config:read` 等）逐请求校验。identity 登录流程目前不查 IAM，需要加一个登录闸门钩子。
 - **ABAC（已定：二期）**：现有数据范围只有商户维度。配置台若要「某角色只能改 dev / test」「prod 只读」，需在 iam 扩展按环境 / 命名空间的条件；首期只做 RBAC。
@@ -688,7 +685,7 @@ config-api 一个进程开两个监听，职责隔离：
 
 已定方案 A（启动落库 + 强制改密）：
 
-1. config-api 安装 `ready` 后启动引导：库中无根账号时，单事务创建账号（主体加密）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。
+1. config-api 补齐配置并验证身份依赖后检查根账号。库中无根账号时，单事务创建账号（主体加密）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。并发启动以数据库唯一约束保证全库只有一个根账号。
 2. 库中已有根账号时完全忽略环境变量，环境变量变更也不会覆盖，启动日志提示可移除。
 3. 无根账号且环境变量缺失或口令不满足密码策略：prod-like 环境启动失败（失败关闭），不提供默认值。
 4. 首次登录返回 `password_change_ticket`（现有流程：5 分钟、一次性）；前端进入改密引导页，调 A2 完成改密。新口令须满足策略且不得等于初始口令；成功后清除标记、撤销旧会话、签发令牌（或进入 MFA 绑定）。
@@ -715,7 +712,7 @@ config-api 一个进程开两个监听，职责隔离：
 |---|---|---|
 | `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量 |
 | `cmd/internal/identityruntime` `ensurePlatformAdmin` | admin-api 启动时创建默认管理员 | 移除；admin-api 首启不再建号，依赖 config-api 先完成根账号引导 |
-| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听（`:8086`），装配 identity / iam / 配置管理面；根账号引导见第 14 项，密钥/Redis 自举见第 12 项 |
+| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听（`:8086`），装配 identity / iam / 配置管理面；第 12 项已用本地 Peek / 快照加载 JWT、身份密钥与 Redis；根账号引导见第 14 项 |
 | `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 第 11 项移除配置管理路由注册（保留进程内刷新）；安装代理移除见第 18 项 |
 | `internal/testdb/mysql.go` | 测试夹具调用 `EnsureAdmin` | 改调参数化版本，测试主体与口令由夹具提供 |
 | `migrations` | `000005` 注释描述 admin-api 引导 | 新迁移增加根账号标记与配置台登录权限码，并授予 `system_admin` |

@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -41,8 +42,12 @@ type KeySpec struct {
 	Key string
 	// ValueType 决定业务侧解码方式与默认值校验方式。
 	ValueType ValueType
-	// Default 是代码默认值；敏感键必须为空（密钥值不得出现在代码与 M1 表族）。
+	// Default 是通用默认值；敏感键必须为空（密钥值不得出现在声明）。
 	Default string
+	// EnvDefaults 按环境名或环境组覆盖 Default；空值也可以是显式默认。
+	EnvDefaults map[string]string
+	// NoDefaultReason 标记有意不提供默认值并说明原因。
+	NoDefaultReason string
 	// Description 是用途说明，写入 config_item.description。
 	Description string
 	// Owner 是负责人或团队，写入 config_item.owner。
@@ -62,6 +67,9 @@ type KeySpec struct {
 	// MinInt / MaxInt 是 int 类型的闭区间上下界；nil 表示不限制。
 	MinInt *int64
 	MaxInt *int64
+	// MinNumber / MaxNumber 是 number 类型的闭区间上下界；nil 表示不限制。
+	MinNumber *float64
+	MaxNumber *float64
 	// Pattern 是 string 类型的正则约束；空表示不限制。
 	Pattern string
 	// Deprecated 标记键已废弃；仅用于治理展示，不阻断读取。
@@ -91,8 +99,25 @@ func (s KeySpec) Validate() error {
 	if strings.TrimSpace(s.Owner) == "" || len(s.Owner) > MaxOwnerLength {
 		return fmt.Errorf("configcenter: key spec %s owner is required and must not exceed %d bytes", s.Key, MaxOwnerLength)
 	}
-	if s.Sensitive && s.Default != "" {
-		return fmt.Errorf("configcenter: key spec %s is sensitive and must not carry a default value", s.Key)
+	if s.Sensitive && (s.Default != "" || len(s.EnvDefaults) > 0) {
+		return fmt.Errorf("configcenter: key spec %s is sensitive and must not carry defaults", s.Key)
+	}
+	if s.NoDefaultReason != "" && (s.Default != "" || len(s.EnvDefaults) > 0) {
+		return fmt.Errorf("configcenter: key spec %s cannot combine defaults and no_default_reason", s.Key)
+	}
+	if s.Required && (s.Default != "" || len(s.EnvDefaults) > 0 || s.NoDefaultReason != "") {
+		return fmt.Errorf("configcenter: key spec %s cannot be required and carry defaults", s.Key)
+	}
+	for env, value := range s.EnvDefaults {
+		if !validDefaultEnvironment(env) {
+			return fmt.Errorf("configcenter: key spec %s has unsupported default environment %q", s.Key, env)
+		}
+		if err := s.ValidateValue(value); err != nil {
+			return fmt.Errorf("configcenter: key spec %s default for %s is invalid: %w", s.Key, env, err)
+		}
+	}
+	if s.NoDefaultReason != "" && strings.TrimSpace(s.NoDefaultReason) != s.NoDefaultReason {
+		return fmt.Errorf("configcenter: key spec %s no_default_reason must be trimmed", s.Key)
 	}
 	if s.SecretRule != nil {
 		if !s.Sensitive {
@@ -101,9 +126,6 @@ func (s KeySpec) Validate() error {
 		if err := s.SecretRule.Validate(); err != nil {
 			return fmt.Errorf("configcenter: key spec %s: %w", s.Key, err)
 		}
-	}
-	if s.Required && s.Default != "" {
-		return fmt.Errorf("configcenter: key spec %s cannot be required and carry a default value", s.Key)
 	}
 	if len(s.Enum) > 0 {
 		if s.ValueType != ValueTypeString {
@@ -120,12 +142,30 @@ func (s KeySpec) Validate() error {
 			seen[allowed] = struct{}{}
 		}
 	}
+	if len(s.Enum) > 0 && (s.MinInt != nil || s.MaxInt != nil || s.MinNumber != nil || s.MaxNumber != nil) {
+		return fmt.Errorf("configcenter: key spec %s cannot combine enum and numeric bounds", s.Key)
+	}
 	if s.MinInt != nil || s.MaxInt != nil {
 		if s.ValueType != ValueTypeInt {
 			return fmt.Errorf("configcenter: key spec %s min/max is only supported for int values", s.Key)
 		}
 		if s.MinInt != nil && s.MaxInt != nil && *s.MinInt > *s.MaxInt {
 			return fmt.Errorf("configcenter: key spec %s min must not exceed max", s.Key)
+		}
+	}
+	if (s.MinNumber != nil || s.MaxNumber != nil) && (s.MinInt != nil || s.MaxInt != nil) {
+		return fmt.Errorf("configcenter: key spec %s cannot mix integer and number bounds", s.Key)
+	}
+	if s.MinNumber != nil || s.MaxNumber != nil {
+		if s.ValueType != ValueTypeNumber {
+			return fmt.Errorf("configcenter: key spec %s min/max number is only supported for number values", s.Key)
+		}
+		if (s.MinNumber != nil && (math.IsNaN(*s.MinNumber) || math.IsInf(*s.MinNumber, 0))) ||
+			(s.MaxNumber != nil && (math.IsNaN(*s.MaxNumber) || math.IsInf(*s.MaxNumber, 0))) {
+			return fmt.Errorf("configcenter: key spec %s number bounds must be finite", s.Key)
+		}
+		if s.MinNumber != nil && s.MaxNumber != nil && *s.MinNumber > *s.MaxNumber {
+			return fmt.Errorf("configcenter: key spec %s min number must not exceed max", s.Key)
 		}
 	}
 	if s.Pattern != "" {
@@ -156,6 +196,15 @@ func (s KeySpec) Validate() error {
 		}
 	}
 	return nil
+}
+
+func validDefaultEnvironment(env string) bool {
+	switch env {
+	case EnvLocal, EnvDev, EnvTest, EnvStaging, EnvProd, "non-prod", "prod-like":
+		return true
+	default:
+		return false
+	}
 }
 
 // EffectiveReloadMode 返回规范化后的 reloadable 枚举。
@@ -255,6 +304,17 @@ func (s KeySpec) ValidateValue(raw string) error {
 		if s.MaxInt != nil && value > *s.MaxInt {
 			return fmt.Errorf("value %d exceeds max %d", value, *s.MaxInt)
 		}
+	case ValueTypeNumber:
+		value, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			return fmt.Errorf("value %q is not a finite number", raw)
+		}
+		if s.MinNumber != nil && value < *s.MinNumber {
+			return fmt.Errorf("value %g is below min %g", value, *s.MinNumber)
+		}
+		if s.MaxNumber != nil && value > *s.MaxNumber {
+			return fmt.Errorf("value %g exceeds max %g", value, *s.MaxNumber)
+		}
 	case ValueTypeBool:
 		if _, err := strconv.ParseBool(raw); err != nil {
 			return fmt.Errorf("value %q is not a bool", raw)
@@ -277,7 +337,7 @@ func (s KeySpec) ValidateValue(raw string) error {
 //
 // 无规则返回空串（落库为 NULL）；不包含默认值本身，避免重复存储。
 func (s KeySpec) ValidationJSON() string {
-	rules := make(map[string]any, 4)
+	rules := make(map[string]any, 6)
 	if len(s.Enum) > 0 {
 		rules["enum"] = s.Enum
 	}
@@ -286,6 +346,12 @@ func (s KeySpec) ValidationJSON() string {
 	}
 	if s.MaxInt != nil {
 		rules["max"] = *s.MaxInt
+	}
+	if s.MinNumber != nil {
+		rules["min"] = *s.MinNumber
+	}
+	if s.MaxNumber != nil {
+		rules["max"] = *s.MaxNumber
 	}
 	if s.Pattern != "" {
 		rules["pattern"] = s.Pattern
