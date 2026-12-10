@@ -1,0 +1,27 @@
+---
+description: transport 层 DTO/VO 与 Handler 分文件、按端维护、按资源拆分
+globs: internal/**/transport/**/*.go
+alwaysApply: false
+---
+
+# Transport：DTO 与 Handler 分文件
+
+真相源：`docs/architecture/overview.md` §5.2；操作提醒：`.agents/skills/go-feature-change`。
+
+## MUST
+
+1. **DTO/VO 与 Handler 分文件**：请求体、响应体、列表信封等协议结构放在 `dto.go` 或同包 `*_dto.go`；禁止在 Handler 方法内嵌协议 `struct`。
+2. **按端维护**：只改本端 `transport/<channel>/`（含本仓库 `rest` 等同层包）；禁止跨端 import Token / DTO / Handler。
+3. **按资源拆分**：域面窄时可用单 `handler.go` + `dto.go` + `router.go`；代码量或资源面增大后按业务资源拆同包文件（如 `item_handler.go`、`secret_dto.go`），不为拆文件另建子包。
+
+## 允许留在 Handler 文件
+
+- Handler / HandlerConfig 等装配类型
+- 路由方法与参数解析
+- 映射函数（`toXxxView` 等）
+
+## 禁止
+
+- 为「图省事」把三端 DTO 塞进共享包
+- 把协议结构嵌回 Handler 方法体
+- 借拆文件跨层或跨端复用

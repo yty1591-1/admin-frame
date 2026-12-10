@@ -1,10 +1,10 @@
 # Go 项目架构与工程规范
 
-> **版本**：v2.13  
+> **版本**：v2.14  
 > **状态**：生效中（Normative）  
 > **适用范围**：后端服务（A/B/C 三端业务；模块化单体 + 多可执行文件，可演进至微服务）  
 > **读者**：后端工程师、技术负责人、Code Reviewer、SRE  
-> **最后更新**：2026-11-07（平台层拆包同步：`internal/platform/{async,httpserver,config}` 路径、审计出口分层与配置边界收敛）  
+> **最后更新**：2026-12-10（transport：明确 DTO 与 Handler 分文件、按端维护与按资源拆分）  
 > **变更方式**：架构变更须提交 ADR（Architecture Decision Record），经评审合入后同步更新本文档  
 > **关联硬约束**：  
 > - [工程化注释规范](../standards/comment-standards.md)（C-01～C-10）  
@@ -212,9 +212,9 @@ myproject/
 internal/
 ├── order/
 │   ├── transport/
-│   │   ├── admin/                    # A 端 Handler / DTO / router
-│   │   │   ├── handler.go
-│   │   │   ├── dto.go
+│   │   ├── admin/                    # A 端 Handler / DTO / router（同包分文件）
+│   │   │   ├── handler.go            # 默认同端单文件；资源多时可 item_handler.go …
+│   │   │   ├── dto.go                # 默认同端单文件；量大时按资源拆 dto 文件
 │   │   │   └── router.go
 │   │   ├── biz/                      # B 端
 │   │   └── c/                        # C 端（本域无某端接口时可省略该目录）
@@ -385,6 +385,17 @@ func run() error {
 **职责**：路由注册、**本端**鉴权中间件、参数解析与校验、DTO ↔ 命令对象转换、调用 app、响应封装与**按端字段裁剪**、错误码映射、请求日志。
 
 **禁止**：直接访问 DB/MQ、编写业务规则、开启事务、调用第三方支付等副作用；引用他端 transport 包。
+
+**文件布局（全业务域适用，MUST）**：
+
+| 约束 | 说明 |
+|------|------|
+| DTO / VO 与 Handler 分文件 | 请求体、响应体、列表信封等协议结构放在 `dto.go`（或按资源拆出的 `*_dto.go`）；Handler 文件只保留 Handler 类型、路由方法、解析与映射函数 |
+| 按端维护 | DTO / Handler / router 仅落在本端 `transport/<channel>/`（本仓库另有 `rest` 等同层包名时同等适用）；禁止跨端 import 或「共享 DTO 包」 |
+| 默认同端单文件起步 | 域面窄时允许 `handler.go` + `dto.go` + `router.go`（与 §3.2 示例一致） |
+| 按资源拆分 | 同端代码量或资源面增大时，按业务资源拆文件（如 `item_handler.go` / `secret_dto.go`），**仍留在同一 transport 包**，禁止为此新建子包或跨端复用 |
+
+拆分信号（满足任一即可拆，不必等硬阈值）：单 `dto.go` / `handler.go` 难导航、多资源并行改动冲突高、或单文件明显超过本仓库可读性习惯（建议对照 S-11，约 500 行量级）。映射函数（`toXxxView`）可与对应 Handler 同文件，或集中在同包辅助文件；**不得**把协议结构嵌回 Handler 方法体内定义。
 
 ### 5.3 app —— 应用层
 
@@ -1083,6 +1094,8 @@ docs/adr/
 - [ ] 代码落在正确的层与域
 - [ ] Handler 落在正确端的 `transport/<channel>`，且仅由对应 cmd 注册
 - [ ] 未串用他端 DTO / Handler / Token
+- [ ] 本端 DTO/VO 与 Handler 分文件；未在 Handler 方法内嵌协议结构
+- [ ] 同端文件按资源拆分时仍在同一 transport 包，无跨端共享 DTO
 - [ ] `domain` 未引入外部框架/I/O 依赖
 - [ ] 无跨领域直接 import 实现；无循环依赖
 - [ ] Handler 无业务规则；Service 依赖接口而非实现

@@ -5,7 +5,7 @@
 > **适用范围**：本仓库全部 Go 代码（含 `pkg/`、`internal/`、`cmd/`）  
 > **关联**：注释见 [`COMMENT_STANDARDS.md`](./comment-standards.md)；分层与依赖见架构文档 §五～§六  
 > **执行方式**：`gofmt` / `goimports` + `golangci-lint` + Code Review  
-> **最后更新**：2026-10-22（移除演示域后示例包路径 `internal/order` → `internal/iam`）  
+> **最后更新**：2026-12-10（transport：DTO/Handler 分文件、按端维护与按资源拆分）  
 > **变更方式**：修改本规范须同步更新架构文档对应小节与 `.golangci.yml`，经架构 Owner Review
 
 ---
@@ -148,6 +148,14 @@ if err == nil {
 
 DTO / Command / domain 模型**分离**，禁止在 Handler 直接暴露聚合内部字段到 C 端。
 
+transport 文件布局（与 `docs/architecture/overview.md` §5.2 一致，MUST）：
+
+| 规则 | 说明 |
+|------|------|
+| DTO/VO 与 Handler 分文件 | 协议结构进 `dto.go` 或同包 `*_dto.go`；Handler 文件不做内嵌 `struct` 定义请求/响应体 |
+| 按端维护 | 只改本端 `transport/<channel>/`（或同层 `rest` 等）；禁止跨端 import DTO/Handler |
+| 按资源拆分 | 域起步可用单 `dto.go`/`handler.go`；代码量或资源面增大后按资源拆同包文件，不为拆文件另建子包 |
+
 ---
 
 ## 7. 并发与资源（MUST）
@@ -215,6 +223,7 @@ Reviewer 抽检：
 
 - [ ] 是否为抽象而抽象 / 是否泄漏未导出类型
 - [ ] C 端 DTO 是否裁剪内部字段
+- [ ] transport 是否 DTO/Handler 分文件、按端维护；大文件是否按资源拆分
 - [ ] 复杂度过高是否应拆函数
 
 ---
