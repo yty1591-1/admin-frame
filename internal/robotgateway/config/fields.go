@@ -25,8 +25,8 @@ func FieldSpecs() []configspec.Field {
 		// missing. Nil rule would skip EnsureAutoSecrets and leave the process unbootable.
 		// ES256 (P-256) matches robotgateway token signing; rotate the placeholder in prod.
 		sensitiveField("robotgateway.signing.private_key",
-			"机器人 JWT 签名私钥（ES256 PEM；密钥子域，prod-like 播种占位生成，须轮换真值）",
-			&configspec.SecretRule{MinLen: 32, Encoding: "raw", AutoGenerate: false, Algorithm: "ec-p256-pem"}),
+			"机器人 JWT 签名私钥（ES256 PEM；密钥子域，本地可生成）",
+			configspec.LocalPEMRule("ec-p256-pem")),
 		boolField("robotgateway.tunnel.enabled", false, "是否在本进程启动机器人 mTLS 隧道监听"),
 		stringField("robotgateway.tunnel.listen_addr", ":9443", "机器人 mTLS 隧道监听地址"),
 		sensitiveField("robotgateway.tunnel.client_ca_ref", "机器人设备证书 CA 引用", nil),

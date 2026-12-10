@@ -55,8 +55,13 @@ func TestFieldSpecsCoverNotificationKeys(t *testing.T) {
 	if !byKey["notification.blacklist_salt"].Sensitive || byKey["notification.blacklist_salt"].SecretRule == nil {
 		t.Fatal("blacklist_salt must be sensitive with SecretRule")
 	}
-	if byKey["notification.push.apns.private_key"].SecretRule.Algorithm != "ec-p256-pem" {
-		t.Fatalf("apns algorithm=%q", byKey["notification.push.apns.private_key"].SecretRule.Algorithm)
+	apns := byKey["notification.push.apns.private_key"].SecretRule
+	if apns == nil || len(apns.AllowedSources) != 1 || apns.AllowedSources[0] != configspec.SecretSourcePlaintext {
+		t.Fatalf("apns must be external plaintext rule, got %+v", apns)
+	}
+	fcm := byKey["notification.push.fcm.credentials_json"].SecretRule
+	if fcm == nil || fcm.Algorithm != "fcm-sa-json" || fcm.EnvMissing["prod-like"] != configspec.SecretMissingSkip {
+		t.Fatalf("fcm must skip missing placeholders, got %+v", fcm)
 	}
 	from := byKey["notification.channels.email.from"]
 	if from.Default != "" || from.NoDefaultReason == "" {
