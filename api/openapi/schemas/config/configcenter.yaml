@@ -358,6 +358,9 @@ components:
         updated_at:
           type: string
           format: date-time
+        item_count:
+          type: integer
+          description: 快照成员条数。列表不返回 items，用本字段展示条目数。
         items:
           type: array
           description: 仅详情返回。
@@ -376,6 +379,7 @@ components:
         - created_by
         - created_at
         - updated_at
+        - item_count
 
     ConfigReleaseListData:
       type: object

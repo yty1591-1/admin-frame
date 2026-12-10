@@ -650,6 +650,7 @@ type releaseResponse struct {
 	PublishedAt       *string           `json:"published_at"`
 	CreatedAt         string            `json:"created_at"`
 	UpdatedAt         string            `json:"updated_at"`
+	ItemCount         int               `json:"item_count"`
 	Items             []releaseItemView `json:"items,omitempty"`
 }
 
@@ -687,6 +688,7 @@ func toReleaseView(release domain.Release) releaseResponse {
 		PublishedAt:       formatTimePtr(release.PublishedAt),
 		CreatedAt:         formatTime(release.CreatedAt),
 		UpdatedAt:         formatTime(release.UpdatedAt),
+		ItemCount:         release.ItemCount,
 	}
 }
 

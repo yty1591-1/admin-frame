@@ -13,6 +13,8 @@ type SecretRepository interface {
 	GetByID(ctx context.Context, id int64) (Secret, error)
 	GetByName(ctx context.Context, env, namespace, name string) (Secret, error)
 	List(ctx context.Context, env, namespace string, status SecretStatus, limit, offset int) ([]Secret, int, error)
+	// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。未轮换的密钥不出现在结果中。
+	LastRotatedAt(ctx context.Context, ids []int64) (map[int64]time.Time, error)
 	UpdateCAS(ctx context.Context, secret Secret, expectedVersion int64) error
 	AppendVersion(ctx context.Context, version SecretVersion) error
 	GetVersion(ctx context.Context, secretID, version int64) (SecretVersion, error)

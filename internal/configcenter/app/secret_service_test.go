@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/infrastructure/memory"
+	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
+	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/pkg/envelope"
 )
 
@@ -178,5 +181,132 @@ func TestActivateVersionRequiresBreakGlass(t *testing.T) {
 	}
 	if secret.ActiveVersion == nil || *secret.ActiveVersion != 1 {
 		t.Fatalf("active version after activate = %v", secret.ActiveVersion)
+	}
+}
+
+func TestRotateSourceAndGrantList(t *testing.T) {
+	t.Parallel()
+	registry := spec.NewRegistry()
+	registry.MustRegister(
+		domain.KeySpec{
+			Namespace: "platform", Key: "platform.demo.hmac_key", ValueType: domain.ValueTypeString,
+			Description: "演示密钥", Owner: "team-platform", Sensitive: true,
+			SecretRule: &domain.SecretRule{MinLen: 32, MaxLen: 64, Encoding: "base64url", AutoGenerate: true},
+		},
+		domain.KeySpec{
+			Namespace: "platform", Key: "storage.s3.secret_key", ValueType: domain.ValueTypeString,
+			Description: "对象存储密钥", Owner: "team-platform", Sensitive: true,
+			SecretRule: &domain.SecretRule{MinLen: 1, Encoding: "raw", AutoGenerate: false},
+		},
+		domain.KeySpec{
+			Namespace: "notification", Key: "notification.fcm.credentials", ValueType: domain.ValueTypeString,
+			Description: "FCM 凭据", Owner: "team-platform", Sensitive: true,
+			SecretRule: &domain.SecretRule{
+				MinLen: 32, Encoding: "raw", AutoGenerate: false, Algorithm: domain.SecretAlgorithmFCMSAJSON,
+			},
+		},
+	)
+	repos := memory.NewSecrets()
+	kek, err := envelope.NewLocalKEK(bytes32(0x24), "local/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := app.NewSecretService(repos.Secrets, repos.Grants, repos.Access, kek,
+		&fakeEmitter{}, newIDs(), app.Options{Service: "test", Specs: registry, Now: func() time.Time {
+			return time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	actor := app.Actor{SubjectID: "u-rotate", Channel: "admin"}
+	hmacPlain, err := domain.SecretRule{MinLen: 32, MaxLen: 64, Encoding: "base64url", AutoGenerate: true}.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hmac, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
+		Owner: "team-platform", Plaintext: hmacPlain, Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create hmac: %v", err)
+	}
+	loaded, err := svc.Get(ctx, hmac.ID)
+	if err != nil || loaded.LastRotatedAt != nil {
+		t.Fatalf("initial rotation time = %v err=%v", loaded.LastRotatedAt, err)
+	}
+	if _, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: hmac.ID, Source: "plaintext", Plaintext: hmacPlain, Reason: "hand input", Actor: actor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("auto key plaintext source = %v", err)
+	}
+	rotated, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: hmac.ID, Source: "generate", Reason: "scheduled", Actor: actor,
+	})
+	if err != nil || rotated.LastRotatedAt == nil {
+		t.Fatalf("generate rotate: %v rotated=%v", err, rotated.LastRotatedAt)
+	}
+	loaded, err = svc.Get(ctx, hmac.ID)
+	if err != nil || loaded.LastRotatedAt == nil {
+		t.Fatalf("stored rotation time: %v %v", err, loaded.LastRotatedAt)
+	}
+
+	manual, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "platform", Name: "storage.s3.secret_key",
+		Owner: "team-platform", Plaintext: "manual-secret", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create manual: %v", err)
+	}
+	if _, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: manual.ID, Source: "generate", Reason: "no", Actor: actor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("manual generate = %v", err)
+	}
+	if _, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: manual.ID, Source: "plaintext", Plaintext: "next-secret", Reason: "paste", Actor: actor,
+	}); err != nil {
+		t.Fatalf("manual plaintext: %v", err)
+	}
+
+	account := `{"type":"service_account","project_id":"demo-project"}`
+	fcm, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "notification", Name: "notification.fcm.credentials",
+		Owner: "team-platform", Plaintext: account, Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create fcm: %v", err)
+	}
+	if _, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: fcm.ID, Source: "file", Plaintext: `{"type":"user"}`, Reason: "bad file", Actor: actor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("bad service account = %v", err)
+	}
+	if _, err := svc.RotateSecret(ctx, app.RotateSecretInput{
+		ID: fcm.ID, Source: "file", Plaintext: account, Reason: "upload", FileName: "cred.json", Actor: actor,
+	}); err != nil {
+		t.Fatalf("file rotate: %v", err)
+	}
+
+	kept, err := svc.CreateGrant(ctx, app.CreateGrantInput{
+		SecretID: manual.ID, ServiceIdentity: "spiffe://local/keep", Reason: "keep", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("grant keep: %v", err)
+	}
+	revoked, err := svc.CreateGrant(ctx, app.CreateGrantInput{
+		SecretID: manual.ID, ServiceIdentity: "spiffe://local/drop", Reason: "drop", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("grant drop: %v", err)
+	}
+	if _, err := svc.RevokeGrant(ctx, app.RevokeGrantInput{
+		SecretID: manual.ID, GrantID: revoked.ID, Reason: "gone", Actor: actor,
+	}); err != nil {
+		t.Fatalf("revoke grant: %v", err)
+	}
+	grants, err := svc.ListGrants(ctx, manual.ID)
+	if err != nil || len(grants) != 1 || grants[0].ID != kept.ID {
+		t.Fatalf("active grants = %+v err=%v", grants, err)
 	}
 }

@@ -70,6 +70,8 @@ type Secret struct {
 	UpdatedAt          time.Time
 	// Fingerprint 是当前 active 版本指纹；仓储列表可不填。
 	Fingerprint string
+	// LastRotatedAt 是最近一次轮换时间。版本 1 是初次写入，不算轮换。不落库。
+	LastRotatedAt *time.Time
 }
 
 // Validate 校验密钥元数据一致性。

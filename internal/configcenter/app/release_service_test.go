@@ -45,7 +45,7 @@ func TestReleaseLifecycle(t *testing.T) {
 	itemID := seedItem(t, repos, 1001, "http.timeout", "10s")
 
 	release := createDraftRelease(t, service, itemID, "首次发布")
-	if release.Status != domain.ReleaseStatusDraft || release.ReleaseNo != 1 || release.SnapshotSize != 1 {
+	if release.Status != domain.ReleaseStatusDraft || release.ReleaseNo != 1 || release.SnapshotSize != 1 || release.ItemCount != 1 {
 		t.Fatalf("draft release mismatch: %+v", release)
 	}
 	if !domain.ValidSHA256(release.SnapshotHash) {
@@ -294,7 +294,7 @@ func TestListReleasesKeywordAndOwner(t *testing.T) {
 	matched, total, err := service.List(ctx, domain.ReleaseListFilter{
 		Env: first.Env, Namespace: first.Namespace, Keyword: "ALPHA",
 	}, 10, 0)
-	if err != nil || total != 1 || len(matched) != 1 || matched[0].ID != first.ID {
+	if err != nil || total != 1 || len(matched) != 1 || matched[0].ID != first.ID || matched[0].ItemCount != 1 {
 		t.Fatalf("keyword filter: err=%v total=%d matched=%+v", err, total, matched)
 	}
 	owned, total, err := service.List(ctx, domain.ReleaseListFilter{

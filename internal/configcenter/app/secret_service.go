@@ -205,10 +205,14 @@ func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, 
 }
 
 // RotateSecretInput 轮换入参。
+//
+// Source 为空时按明文轮换，供安装向导覆盖。控制台必须显式传 source。
 type RotateSecretInput struct {
 	ID        int64
+	Source    string
 	Plaintext string
 	Reason    string
+	FileName  string
 	Actor     Actor
 }
 
@@ -221,14 +225,15 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 	if err != nil {
 		return domain.Secret{}, err
 	}
-	if strings.TrimSpace(in.Plaintext) == "" {
-		return domain.Secret{}, apperr.BadRequest("plaintext is required")
-	}
 	secret, err := s.secrets.GetByID(ctx, in.ID)
 	if err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
-	if err := s.enforceSecretRule(secret.Namespace, secret.Name, in.Plaintext); err != nil {
+	plaintext, err := s.materialForRotate(secret, in.Source, in.Plaintext)
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	if err := s.enforceSecretRule(secret.Namespace, secret.Name, plaintext); err != nil {
 		return domain.Secret{}, err
 	}
 	if !secret.CanRotate() {
@@ -241,7 +246,7 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 	newVersionNo := oldVersion + 1
 	now := s.now().UTC()
 	aad := envelope.AAD(secret.Env, secret.Namespace, secret.Name, newVersionNo)
-	blob, err := envelope.Seal(s.kek, []byte(in.Plaintext), aad)
+	blob, err := envelope.Seal(s.kek, []byte(plaintext), aad)
 	if err != nil {
 		return domain.Secret{}, apperr.Internal("encrypt rotated secret failed", err)
 	}
@@ -269,15 +274,23 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 	secret.Fingerprint = blob.ValueHash
 	secret.UpdatedBy = in.Actor.SubjectID
 	secret.UpdatedAt = now
+	secret.LastRotatedAt = &now
 	secret.Version++
 	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
+	attrs := map[string]string{
+		"name": secret.Name, "old_version": strconv.FormatInt(oldVersion, 10),
+		"new_version": strconv.FormatInt(newVersionNo, 10), "fingerprint": blob.ValueHash,
+	}
+	if source := strings.TrimSpace(in.Source); source != "" {
+		attrs["source"] = source
+	}
+	if fileName := strings.TrimSpace(in.FileName); fileName != "" {
+		attrs["file_name"] = fileName
+	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, map[string]string{
-			"name": secret.Name, "old_version": strconv.FormatInt(oldVersion, 10),
-			"new_version": strconv.FormatInt(newVersionNo, 10), "fingerprint": blob.ValueHash,
-		}); err != nil {
+		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, attrs); err != nil {
 		return domain.Secret{}, err
 	}
 	return secret, nil
@@ -609,12 +622,23 @@ func (s *SecretService) Get(ctx context.Context, secretID int64) (domain.Secret,
 	if err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
-	return secret, nil
+	loaded := []domain.Secret{secret}
+	if err := s.attachLastRotated(ctx, loaded); err != nil {
+		return domain.Secret{}, err
+	}
+	return loaded[0], nil
 }
 
 // List 分页列出密钥元数据。
 func (s *SecretService) List(ctx context.Context, env, namespace string, status domain.SecretStatus, limit, offset int) ([]domain.Secret, int, error) {
-	return s.secrets.List(ctx, env, namespace, status, limit, offset)
+	items, total, err := s.secrets.List(ctx, env, namespace, status, limit, offset)
+	if err != nil {
+		return nil, 0, mapSecretErr(err)
+	}
+	if err := s.attachLastRotated(ctx, items); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
 }
 
 // ListVersions 分页列出密文版本元数据。
@@ -630,7 +654,94 @@ func (s *SecretService) ListGrants(ctx context.Context, secretID int64) ([]domai
 	if _, err := s.secrets.GetByID(ctx, secretID); err != nil {
 		return nil, mapSecretErr(err)
 	}
-	return s.grants.ListBySecret(ctx, secretID)
+	grants, err := s.grants.ListBySecret(ctx, secretID)
+	if err != nil {
+		return nil, mapSecretErr(err)
+	}
+	active := grants[:0]
+	for _, grant := range grants {
+		if grant.RevokedAt == nil {
+			active = append(active, grant)
+		}
+	}
+	return active, nil
+}
+
+func (s *SecretService) lookupRule(namespace, name string) *domain.SecretRule {
+	if s.specs == nil {
+		return nil
+	}
+	keySpec, ok := s.specs.Lookup(namespace, name)
+	if !ok {
+		return nil
+	}
+	return keySpec.SecretRule
+}
+
+func (s *SecretService) materialForRotate(secret domain.Secret, source, plaintext string) (string, error) {
+	source = strings.ToLower(strings.TrimSpace(source))
+	rule := s.lookupRule(secret.Namespace, secret.Name)
+	algorithm := domain.DisplayAlgorithm(rule)
+	switch source {
+	case "":
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
+		}
+		return plaintext, nil
+	case "generate":
+		if algorithm == domain.SecretAlgorithmFCMSAJSON {
+			return "", apperr.BadRequest("fcm-sa-json only accepts source=file")
+		}
+		if rule == nil || (algorithm == domain.SecretAlgorithmRandomBytes && !rule.AutoGenerate) {
+			return "", apperr.BadRequest("source=generate is not allowed for this secret")
+		}
+		value, err := rule.GenerateMaterial()
+		if err != nil {
+			return "", apperr.BadRequest(err.Error())
+		}
+		return value, nil
+	case "plaintext":
+		if algorithm != domain.SecretAlgorithmRandomBytes || (rule != nil && rule.AutoGenerate) {
+			return "", apperr.BadRequest("source=plaintext is not allowed for this secret")
+		}
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
+		}
+		return plaintext, nil
+	case "file":
+		if algorithm != domain.SecretAlgorithmFCMSAJSON {
+			return "", apperr.BadRequest("source=file is only allowed for fcm-sa-json")
+		}
+		if err := domain.ValidateServiceAccountJSON(plaintext); err != nil {
+			return "", apperr.BadRequest(err.Error())
+		}
+		return plaintext, nil
+	default:
+		return "", apperr.BadRequest("invalid source")
+	}
+}
+
+func (s *SecretService) attachLastRotated(ctx context.Context, secrets []domain.Secret) error {
+	if len(secrets) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(secrets))
+	for i, secret := range secrets {
+		ids[i] = secret.ID
+	}
+	rotated, err := s.secrets.LastRotatedAt(ctx, ids)
+	if err != nil {
+		return mapSecretErr(err)
+	}
+	for i := range secrets {
+		at, ok := rotated[secrets[i].ID]
+		if !ok {
+			continue
+		}
+		stamp := at
+		secrets[i].LastRotatedAt = &stamp
+	}
+	return nil
 }
 
 // ListAccesses 分页列出密钥访问审计。

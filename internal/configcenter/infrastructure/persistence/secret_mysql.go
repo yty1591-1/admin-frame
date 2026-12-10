@@ -135,6 +135,51 @@ func (r *secretMySQL) List(ctx context.Context, env, namespace string, status do
 	return out, total, rows.Err()
 }
 
+// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
+func (r *secretMySQL) LastRotatedAt(ctx context.Context, ids []int64) (map[int64]time.Time, error) {
+	out := make(map[int64]time.Time, len(ids))
+	const chunk = 200
+	for start := 0; start < len(ids); start += chunk {
+		end := start + chunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		holders := strings.TrimRight(strings.Repeat("?,", len(part)), ",")
+		args := make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		rows, err := r.conn(ctx).QueryContext(ctx, `
+SELECT v.secret_id, v.created_at
+  FROM config_secret_version v
+  INNER JOIN (
+    SELECT secret_id, MAX(version) AS version
+      FROM config_secret_version
+     WHERE version > 1 AND secret_id IN (`+holders+`)
+     GROUP BY secret_id
+  ) latest ON latest.secret_id = v.secret_id AND latest.version = v.version`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var at time.Time
+			if err := rows.Scan(&id, &at); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[id] = at
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 // UpdateCAS 按期望版本号条件更新密钥元数据。
 func (r *secretMySQL) UpdateCAS(ctx context.Context, secret domain.Secret, expectedVersion int64) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `
@@ -288,7 +333,7 @@ SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, 
 func (r *grantMySQL) ListBySecret(ctx context.Context, secretID int64) ([]domain.SecretGrant, error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `
 SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, created_by, created_at, revoked_at
-  FROM config_secret_grant WHERE secret_id=? ORDER BY id ASC`, secretID)
+  FROM config_secret_grant WHERE secret_id=? AND revoked_at IS NULL ORDER BY id ASC`, secretID)
 	if err != nil {
 		return nil, err
 	}

@@ -115,6 +115,27 @@ func (r *secretRepository) List(_ context.Context, env, namespace string, status
 	return all[offset:end], total, nil
 }
 
+// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
+func (r *secretRepository) LastRotatedAt(_ context.Context, ids []int64) (map[int64]time.Time, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	out := make(map[int64]time.Time, len(ids))
+	for _, id := range ids {
+		var maxVersion int64
+		var at time.Time
+		for _, version := range r.store.versions[id] {
+			if version.Version > 1 && version.Version >= maxVersion {
+				maxVersion = version.Version
+				at = version.CreatedAt
+			}
+		}
+		if maxVersion > 1 {
+			out[id] = at
+		}
+	}
+	return out, nil
+}
+
 // UpdateCAS 按期望版本条件更新密钥。
 func (r *secretRepository) UpdateCAS(_ context.Context, secret domain.Secret, expectedVersion int64) error {
 	r.store.mu.Lock()
@@ -247,7 +268,7 @@ func (r *secretGrantRepository) ListBySecret(_ context.Context, secretID int64) 
 	defer r.store.mu.RUnlock()
 	var out []domain.SecretGrant
 	for _, g := range r.store.grants {
-		if g.SecretID == secretID {
+		if g.SecretID == secretID && g.RevokedAt == nil {
 			out = append(out, g)
 		}
 	}

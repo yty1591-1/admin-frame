@@ -99,6 +99,8 @@ type Release struct {
 	PublishedAt       *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	// ItemCount 是快照成员条数。不落库，由创建与读取路径填充。
+	ItemCount int
 }
 
 // ReleaseListFilter 是发布单列表过滤条件（CC-R-16）。

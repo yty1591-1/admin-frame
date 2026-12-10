@@ -152,6 +152,7 @@ func (s *ReleaseService) CreateRelease(ctx context.Context, in CreateReleaseInpu
 		releaseResourceID(release), audit.OutcomeSuccess, "create_release", attrs); err != nil {
 		return domain.Release{}, apperr.Internal("emit config audit failed", err)
 	}
+	release.ItemCount = len(releaseItems)
 	return release, nil
 }
 
@@ -209,6 +210,7 @@ func (s *ReleaseService) Publish(ctx context.Context, releaseID int64, expectedP
 	release.Status = domain.ReleaseStatusActive
 	release.PublishedAt = &now
 	release.UpdatedAt = now
+	release.ItemCount = len(items)
 	return release, nil
 }
 
@@ -347,6 +349,7 @@ func (s *ReleaseService) Rollback(ctx context.Context, in RollbackInput) (domain
 	newRelease.Status = domain.ReleaseStatusActive
 	newRelease.PublishedAt = &now
 	newRelease.UpdatedAt = now
+	newRelease.ItemCount = len(newItems)
 	return newRelease, nil
 }
 
@@ -378,12 +381,16 @@ func (s *ReleaseService) Cancel(ctx context.Context, releaseID int64, reason str
 	}
 	release.Status = domain.ReleaseStatusCancelled
 	release.UpdatedAt = now
-	return release, nil
+	return s.withItemCount(ctx, release)
 }
 
 // Get 读取发布单。
 func (s *ReleaseService) Get(ctx context.Context, releaseID int64) (domain.Release, error) {
-	return s.getRelease(ctx, releaseID)
+	release, err := s.getRelease(ctx, releaseID)
+	if err != nil {
+		return domain.Release{}, err
+	}
+	return s.withItemCount(ctx, release)
 }
 
 // List 按过滤条件列出发布单（release_no 降序；CC-R-16 支持 keyword/owner）。
@@ -400,6 +407,13 @@ func (s *ReleaseService) List(ctx context.Context, filter domain.ReleaseListFilt
 	releases, total, err := s.releases.List(ctx, filter, limit, offset)
 	if err != nil {
 		return nil, 0, translate(err)
+	}
+	for i := range releases {
+		counted, countErr := s.withItemCount(ctx, releases[i])
+		if countErr != nil {
+			return nil, 0, countErr
+		}
+		releases[i] = counted
 	}
 	return releases, total, nil
 }
@@ -543,6 +557,15 @@ func (s *ReleaseService) switchPointer(ctx context.Context, release domain.Relea
 		return domain.Pointer{}, 0, translate(err)
 	}
 	return switched, previousID, nil
+}
+
+func (s *ReleaseService) withItemCount(ctx context.Context, release domain.Release) (domain.Release, error) {
+	items, err := s.releases.ListItems(ctx, release.ID)
+	if err != nil {
+		return domain.Release{}, translate(err)
+	}
+	release.ItemCount = len(items)
+	return release, nil
 }
 
 // getRelease 读取发布单并映射错误。

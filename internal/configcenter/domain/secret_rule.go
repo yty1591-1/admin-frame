@@ -8,11 +8,16 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
 	"strings"
 )
+
+// SecretAlgorithmRandomBytes 是控制台展示用的随机字节算法名。
+// 声明里的空算法与它是同一类。
+const SecretAlgorithmRandomBytes = "random-bytes" //nolint:gosec // G101: 算法标识，非凭据。
 
 // SecretRule 算法约定（Generate / GenerateForBootstrap）。
 const (
@@ -46,6 +51,50 @@ func (r SecretRule) Validate() error {
 	case "", SecretAlgorithmRSAPEM, SecretAlgorithmECP256PEM, SecretAlgorithmFCMSAJSON:
 	default:
 		return fmt.Errorf("configcenter: unsupported secret_rule algorithm %q", r.Algorithm)
+	}
+	return nil
+}
+
+// DisplayAlgorithm 返回控制台使用的算法名。未声明时视为随机字节。
+func DisplayAlgorithm(rule *SecretRule) string {
+	if rule == nil {
+		return SecretAlgorithmRandomBytes
+	}
+	switch strings.ToLower(strings.TrimSpace(rule.Algorithm)) {
+	case SecretAlgorithmRSAPEM, SecretAlgorithmECP256PEM, SecretAlgorithmFCMSAJSON:
+		return strings.ToLower(strings.TrimSpace(rule.Algorithm))
+	default:
+		return SecretAlgorithmRandomBytes
+	}
+}
+
+// GenerateMaterial 生成可入库的密钥材料。
+//
+// 不看 AutoGenerate：rsa-pem 与 ec-p256-pem 的控制台轮换只能由服务端生成。
+// fcm-sa-json 必须上传文件，不能在这里造占位凭据。
+func (r SecretRule) GenerateMaterial() (string, error) {
+	if err := r.Validate(); err != nil {
+		return "", err
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Algorithm), SecretAlgorithmFCMSAJSON) {
+		return "", fmt.Errorf("configcenter: fcm-sa-json must be uploaded")
+	}
+	return r.generatePlaintext()
+}
+
+// ValidateServiceAccountJSON 校验上传的 FCM 服务账号文件。
+func ValidateServiceAccountJSON(raw string) error {
+	if len(raw) > 64<<10 {
+		return fmt.Errorf("configcenter: credential file exceeds 64KB")
+	}
+	var doc struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return fmt.Errorf("configcenter: credential file is not json")
+	}
+	if doc.Type != "service_account" {
+		return fmt.Errorf("configcenter: credential file type must be service_account")
 	}
 	return nil
 }

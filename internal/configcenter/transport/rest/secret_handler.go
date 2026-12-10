@@ -3,10 +3,15 @@ package rest
 import (
 	"context"
 	"crypto/x509"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
@@ -28,6 +33,8 @@ type secretResponse struct {
 	Fingerprint        string  `json:"fingerprint"`
 	RotateIntervalDays int     `json:"rotate_interval_days"`
 	DualVersion        bool    `json:"dual_version"`
+	Algorithm          string  `json:"algorithm"`
+	LastRotatedAt      *string `json:"last_rotated_at"`
 	ExpiresAt          *string `json:"expires_at"`
 	CreatedBy          string  `json:"created_by"`
 	UpdatedBy          string  `json:"updated_by"`
@@ -42,16 +49,28 @@ type secretListResponse struct {
 	PageSize int              `json:"page_size"`
 }
 
-func toSecretView(s domain.Secret) secretResponse {
+func toSecretView(s domain.Secret, algorithm string) secretResponse {
 	return secretResponse{
 		ID: s.ID, Env: s.Env, Namespace: s.Namespace, Name: s.Name,
 		Description: s.Description, Owner: s.Owner, Status: string(s.Status),
 		ActiveVersion: s.ActiveVersion, Version: s.Version, Fingerprint: s.Fingerprint,
 		RotateIntervalDays: s.RotateIntervalDays, DualVersion: s.DualVersion,
+		Algorithm: algorithm, LastRotatedAt: formatTimePtr(s.LastRotatedAt),
 		ExpiresAt: formatTimePtr(s.ExpiresAt),
 		CreatedBy: s.CreatedBy, UpdatedBy: s.UpdatedBy,
 		CreatedAt: formatTime(s.CreatedAt), UpdatedAt: formatTime(s.UpdatedAt),
 	}
+}
+
+func (h *Handler) secretAlgorithm(namespace, name string) string {
+	if h.specs == nil {
+		return domain.SecretAlgorithmRandomBytes
+	}
+	keySpec, ok := h.specs.Lookup(namespace, name)
+	if !ok {
+		return domain.SecretAlgorithmRandomBytes
+	}
+	return domain.DisplayAlgorithm(keySpec.SecretRule)
 }
 
 // ListSecrets 处理 GET /config/v1/secrets。
@@ -88,7 +107,7 @@ func (h *Handler) ListSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]secretResponse, 0, len(items))
 	for _, item := range items {
-		views = append(views, toSecretView(item))
+		views = append(views, toSecretView(item, h.secretAlgorithm(item.Namespace, item.Name)))
 	}
 	apiresp.OK(w, secretListResponse{
 		Items: views, Total: total, Page: page, PageSize: pageSize,
@@ -137,7 +156,7 @@ func (h *Handler) CreateSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toSecretView(secret), traceID)
+	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
 // GetSecret 处理 GET /config/v1/secrets/{id}。
@@ -157,7 +176,7 @@ func (h *Handler) GetSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toSecretView(secret), traceID)
+	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
 // RotateSecret 处理 POST .../rotate。
@@ -177,19 +196,17 @@ func (h *Handler) RotateSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	var body struct {
-		Plaintext string `json:"plaintext"`
-		Reason    string `json:"reason"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
+	body, err := readRotateRequest(r)
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
 		return
 	}
 	var secret domain.Secret
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		var cerr error
 		secret, cerr = h.secrets.RotateSecret(ctx, app.RotateSecretInput{
-			ID: id, Plaintext: body.Plaintext, Reason: body.Reason, Actor: a,
+			ID: id, Source: body.Source, Plaintext: body.Plaintext,
+			Reason: body.Reason, FileName: body.FileName, Actor: a,
 		})
 		return cerr
 	})
@@ -197,7 +214,101 @@ func (h *Handler) RotateSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toSecretView(secret), traceID)
+	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
+}
+
+type rotateRequest struct {
+	Source    string
+	Plaintext string
+	Reason    string
+	FileName  string
+}
+
+const rotateBodyLimit = 128 << 10
+
+func readRotateRequest(r *http.Request) (rotateRequest, error) {
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil {
+		media = ""
+	}
+	if media == "multipart/form-data" {
+		return readRotateFile(r)
+	}
+	var body struct {
+		Source    string `json:"source"`
+		Plaintext string `json:"plaintext"`
+		Reason    string `json:"reason"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		return rotateRequest{}, apperr.BadRequest(err.Error())
+	}
+	if strings.TrimSpace(body.Source) == "" {
+		return rotateRequest{}, apperr.BadRequest("source is required")
+	}
+	if strings.EqualFold(strings.TrimSpace(body.Source), "file") {
+		return rotateRequest{}, apperr.BadRequest("source=file requires multipart/form-data")
+	}
+	return rotateRequest{Source: body.Source, Plaintext: body.Plaintext, Reason: body.Reason}, nil
+}
+
+func readRotateFile(r *http.Request) (rotateRequest, error) {
+	r.Body = http.MaxBytesReader(nil, r.Body, rotateBodyLimit)
+	_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || params["boundary"] == "" {
+		return rotateRequest{}, apperr.BadRequest("invalid multipart body")
+	}
+	reader := multipart.NewReader(r.Body, params["boundary"])
+	var source, reason, payload, fileName string
+	sawFile := false
+	for {
+		part, nextErr := reader.NextPart()
+		if nextErr == io.EOF {
+			break
+		}
+		if nextErr != nil {
+			return rotateRequest{}, apperr.BadRequest("invalid multipart body")
+		}
+		data, readErr := io.ReadAll(io.LimitReader(part, 64<<10+1))
+		_ = part.Close()
+		if readErr != nil {
+			return rotateRequest{}, apperr.BadRequest("invalid multipart body")
+		}
+		switch part.FormName() {
+		case "source":
+			source = string(data)
+		case "reason":
+			reason = string(data)
+		case "file":
+			if len(data) > 64<<10 {
+				return rotateRequest{}, apperr.BadRequest("credential file exceeds 64KB")
+			}
+			payload = string(data)
+			fileName = sanitizeUploadName(part.FileName())
+			sawFile = true
+		}
+	}
+	if !sawFile {
+		return rotateRequest{}, apperr.BadRequest("file is required")
+	}
+	return rotateRequest{Source: source, Plaintext: payload, Reason: reason, FileName: fileName}, nil
+}
+
+func sanitizeUploadName(name string) string {
+	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	name = strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, name)
+	if name == "." || name == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(name) > 128 {
+		runes := []rune(name)
+		return string(runes[:128])
+	}
+	return name
 }
 
 // RevokeSecret 处理 POST .../revoke。
@@ -231,7 +342,7 @@ func (h *Handler) RevokeSecret(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toSecretView(secret), traceID)
+	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
 type secretVersionResponse struct {
@@ -322,7 +433,7 @@ func (h *Handler) ActivateSecretVersion(w http.ResponseWriter, r *http.Request) 
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toSecretView(secret), traceID)
+	apiresp.OK(w, toSecretView(secret, h.secretAlgorithm(secret.Namespace, secret.Name)), traceID)
 }
 
 type secretGrantResponse struct {
@@ -334,14 +445,13 @@ type secretGrantResponse struct {
 	ExpiresAt       *string `json:"expires_at"`
 	CreatedBy       string  `json:"created_by"`
 	CreatedAt       string  `json:"created_at"`
-	RevokedAt       *string `json:"revoked_at"`
 }
 
 func toSecretGrantView(g domain.SecretGrant) secretGrantResponse {
 	return secretGrantResponse{
 		ID: g.ID, Env: g.Env, Namespace: g.Namespace, ServiceIdentity: g.ServiceIdentity,
 		Permission: g.Permission, ExpiresAt: formatTimePtr(g.ExpiresAt),
-		CreatedBy: g.CreatedBy, CreatedAt: formatTime(g.CreatedAt), RevokedAt: formatTimePtr(g.RevokedAt),
+		CreatedBy: g.CreatedBy, CreatedAt: formatTime(g.CreatedAt),
 	}
 }
 

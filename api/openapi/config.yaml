@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Config API (console)
-  version: 3.4.0
+  version: 3.5.0
   description: |
     配置台管理接口（`/config/v1`），由 config-api 控制台面承载，不挂在 admin-api。
     破坏性变更须提升本文件 `info.version` 的 **major**。
+    3.5.0：密钥返回 algorithm 与 last_rotated_at；轮换按 source 接收生成、明文或文件；
+    发布单返回 item_count；授权列表只含未吊销授权。
     3.4.0：bool 开关改为 true 时关联键当前值必须非空；
     开关已为 true 时清空关联键返回 40000。
     3.3.0：命名空间返回 title；声明键返回 group 与 related_keys。
