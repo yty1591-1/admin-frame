@@ -469,6 +469,8 @@ workloads:
     image:
       repository: config-api
     port: 8085
+    # 控制台面（web-config）；内部拉配置仍用 port 8085。
+    consolePort: 8086
     replicas: 2
     statefulset:
       enabled: false

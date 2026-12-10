@@ -45,16 +45,30 @@ func ListenAndServe(ctx context.Context, cfg *config.Config, handler http.Handle
 	if cfg == nil {
 		return errors.New("platform: nil config")
 	}
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", cfg.Addr, err)
+	}
+	return ServeListener(ctx, cfg, ln, handler, log, tlsCfg...)
+}
+
+// ServeListener 在已绑定的监听器上提供服务；ctx 取消或退出信号时优雅关闭。
+//
+// 供同一进程第二监听面（如 config-api 控制台面）在装配期先 bind、再后台 Serve，
+// 绑定失败可在启动期 fail-closed，避免「主监听已起、副监听静默失败」。
+func ServeListener(ctx context.Context, cfg *config.Config, ln net.Listener,
+	handler http.Handler, log *slog.Logger, tlsCfg ...*tls.Config) error {
+	if cfg == nil {
+		return errors.New("platform: nil config")
+	}
+	if ln == nil {
+		return errors.New("platform: nil listener")
+	}
 	var tlsConfig *tls.Config
 	if len(tlsCfg) > 0 {
 		tlsConfig = tlsCfg[0]
 	}
 	srv := newHTTPServer(ctx, cfg, handler, log, tlsConfig)
-
-	ln, err := net.Listen("tcp", cfg.Addr)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", cfg.Addr, err)
-	}
 	if tlsConfig != nil {
 		ln = tls.NewListener(ln, tlsConfig)
 		if log != nil {

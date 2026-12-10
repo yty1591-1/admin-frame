@@ -19,7 +19,6 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	tenantruntime "github.com/admin-frame/admin-frame/cmd/internal/tenantruntime"
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
-	configcenteradmin "github.com/admin-frame/admin-frame/internal/configcenter/transport/admin"
 	featureflagadmin "github.com/admin-frame/admin-frame/internal/featureflag/transport/admin"
 	filestoreadmin "github.com/admin-frame/admin-frame/internal/filestore/transport/admin"
 	iamadmin "github.com/admin-frame/admin-frame/internal/iam/transport/admin"
@@ -89,22 +88,14 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 			tenantRT.SetFeatureEvaluator(featureflagruntime.NewTenantEvaluator(flagRT.Evaluator))
 		}
 	}
-	// M1-3：配置中心管理面（配置键 / 版本 / 发布 / 审批 / 回滚）。
-	// 装配失败不阻断其它管理链路（与 featureflag 口径一致），记录错误便于排查；
-	// 启动期 baseline 播种失败会由 New 返回错误，同样只降级本域路由。
+	// 配置管理 HTTP 面已迁到 config-api 控制台监听（admin-console-api §7 #11）。
+	// admin-api 仍装配 configcenterruntime，供进程内快照刷新与热更参数（ADR-0015/0016）。
 	configRT, cerr := configcenterruntime.New(deps, configcenterruntime.Options{Service: "admin-api"})
 	if cerr != nil {
-		deps.Logger.Warn("configcenter runtime unavailable, config management disabled", "error", cerr)
-	}
-	if configRT != nil && configRT.Handler != nil {
-		if configRT.Metrics != nil {
-			configcenteradmin.Register(mux, configRT.Handler, deps.AuthMW, deps.RequirePermission,
-				configRT.Metrics)
-		} else {
-			configcenteradmin.Register(mux, configRT.Handler, deps.AuthMW, deps.RequirePermission)
-		}
+		deps.Logger.Warn("configcenter runtime unavailable, live refresh disabled", "error", cerr)
 	}
 	// ADR-0017：安装向导经 admin-api 代理到 config-api（mTLS），无 JWT。
+	// 向导迁到配置台控制台面见清单第 18 项。
 	registerInstallProxy(deps, mux)
 	// M1-7：管理面进程内动态刷新（5s ±20%）；未配置快照公钥时为空操作。
 	if configRT != nil {

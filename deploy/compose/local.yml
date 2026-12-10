@@ -8,7 +8,7 @@
 #   docker compose -f deploy/compose/local.yml --env-file deploy/compose/local.env up -d --build
 #   make local-up
 #
-# 端口：MySQL 3306、Redis 6379、config-api 8085、admin 8081、biz 8082、c 8083、worker 8090；
+# 端口：MySQL 3306、Redis 6379、config-api 内部 8085 / 控制台 8086、admin 8081、biz 8082、c 8083、worker 8090；
 # RustFS 9000/9001（可用 INTEGRATION_*_PORT 覆盖）。
 
 name: admin-frame-local
@@ -60,9 +60,11 @@ services:
       <<: *local-env
       CONFIG_SERVICE_IDENTITY: config-api
       CONFIG_API_ADDR: ":8085"
+      CONFIG_API_CONSOLE_ADDR: ":8086"
       ADMIN_FRAME_ID_NODE_ID: "1"
     ports:
       - "${CONFIG_API_PORT:-8085}:8085"
+      - "8086:8086"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8085/healthz"]
       interval: 5s

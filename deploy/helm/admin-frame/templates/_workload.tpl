@@ -57,6 +57,12 @@ spec:
             - name: http
               containerPort: {{ $w.port }}
               protocol: TCP
+            {{- if and (eq $key "config") $w.consolePort }}
+            # 配置台控制台面（浏览器）；内部拉配置仍走 http 端口。
+            - name: console
+              containerPort: {{ $w.consolePort }}
+              protocol: TCP
+            {{- end }}
             {{- if and $w.tunnel $w.tunnel.enabled }}
             # 机器人网关 mTLS 隧道端口：只在显式启用时暴露。
             - name: robot-tunnel
@@ -111,6 +117,10 @@ spec:
             {{- if or $tunnelServer (eq $key "admin") }}
             - name: ROBOT_TUNNEL_AFFINITY
               value: {{ $root.Values.robotTunnelAffinity.mode | quote }}
+            {{- end }}
+            {{- if and (eq $key "config") $w.consolePort }}
+            - name: CONFIG_API_CONSOLE_ADDR
+              value: {{ printf ":%d" (int $w.consolePort) | quote }}
             {{- end }}
             {{- with $root.Values.env }}
             {{- toYaml . | nindent 12 }}

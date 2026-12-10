@@ -93,6 +93,38 @@ func LoadServerTLSFromEnvFor(env string) (*tls.Config, error) {
 	return cfg, nil
 }
 
+// LoadConsoleServerTLSFromEnvFor 装配控制台面服务端 TLS（不要求客户端证书）。
+//
+// 与内部面共用 CONFIG_API_TLS_CERT/KEY；ClientAuth 固定为 NoClientCert，
+// 供浏览器访问。prod-like 须配置证书；其它环境未配置时返回 (nil, nil) 明文。
+func LoadConsoleServerTLSFromEnvFor(env string) (*tls.Config, error) {
+	certFile := strings.TrimSpace(os.Getenv("CONFIG_API_TLS_CERT"))
+	keyFile := strings.TrimSpace(os.Getenv("CONFIG_API_TLS_KEY"))
+	if platformconfig.IsProdLikeEnv(env) {
+		if certFile == "" || keyFile == "" {
+			return nil, fmt.Errorf(
+				"secretruntime: CONFIG_API_TLS_CERT/KEY required for console TLS when env=%s",
+				strings.TrimSpace(env),
+			)
+		}
+	}
+	if certFile == "" && keyFile == "" {
+		return nil, nil
+	}
+	if certFile == "" || keyFile == "" {
+		return nil, fmt.Errorf("secretruntime: CONFIG_API_TLS_CERT and CONFIG_API_TLS_KEY must both be set")
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return nil, fmt.Errorf("secretruntime: load console server cert: %w", err)
+	}
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{cert},
+		ClientAuth:   tls.NoClientCert,
+	}, nil
+}
+
 // LoadClientHTTPFromEnv 构造访问 config-api 的 HTTP 客户端（可选 mTLS）。
 //
 // 环境变量：

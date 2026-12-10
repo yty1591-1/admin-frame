@@ -715,8 +715,8 @@ config-api 一个进程开两个监听，职责隔离：
 |---|---|---|
 | `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量 |
 | `cmd/internal/identityruntime` `ensurePlatformAdmin` | admin-api 启动时创建默认管理员 | 移除；admin-api 首启不再建号，依赖 config-api 先完成根账号引导 |
-| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听，装配 identity / iam / 配置管理面，调用根账号引导 |
-| `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 两者都移除（§7 第 11、18 项） |
+| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听（`:8086`），装配 identity / iam / 配置管理面；根账号引导见第 14 项，密钥/Redis 自举见第 12 项 |
+| `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 第 11 项移除配置管理路由注册（保留进程内刷新）；安装代理移除见第 18 项 |
 | `internal/testdb/mysql.go` | 测试夹具调用 `EnsureAdmin` | 改调参数化版本，测试主体与口令由夹具提供 |
 | `migrations` | `000005` 注释描述 admin-api 引导 | 新迁移增加根账号标记与配置台登录权限码，并授予 `system_admin` |
 | 文档 | ADR-0016 / 0017、identity-authn | 新增 ADR 记录「config-api 承载控制台与根管理员」，修订 ADR-0016 中 config-api 不消费快照的表述 |

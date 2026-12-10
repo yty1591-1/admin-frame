@@ -1,3 +1,4 @@
+// Package main 是 config-api 进程入口：内部 mTLS 拉配置面 + 控制台管理面。
 package main
 
 import (
@@ -67,9 +68,10 @@ func run() error {
 		return fmt.Errorf("load tls: %w", err)
 	}
 
+	build := httpserver.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime}
 	return platform.Run(context.Background(), platform.Options{
 		Config:    &appCfg.Config,
-		Build:     httpserver.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime},
+		Build:     build,
 		TLSConfig: tlsCfg,
 		Register: func(deps *platform.Deps, mux *http.ServeMux) error {
 			rt, err := configcenterruntime.NewConfigAPI(deps, configcenterruntime.Options{Service: "config-api"})
@@ -102,6 +104,10 @@ func run() error {
 			if rt.ResetDefaults != nil {
 				mux.Handle("POST /internal/v1/configs/repair/reset-defaults",
 					http.HandlerFunc(rt.ResetDefaults.ResetDefaults))
+			}
+			// 控制台面：:8086 承载 identity / iam / configcenter 管理路由（§7 #11）。
+			if err := startConsoleFace(deps, rt, build); err != nil {
+				return fmt.Errorf("config console: %w", err)
 			}
 			return nil
 		},

@@ -2,7 +2,7 @@
 //
 // 装配语义与 featureflag / tenant runtime 一致：
 //   - 内存 / MySQL 仓储按 db.driver 切换（MySQL 缺失时退化为进程内内存仓储）；
-//   - 管理面（ItemService + ReleaseService + Handler）供 admin-api 注册；
+//   - 管理面（ItemService + ReleaseService + Handler）供 config-api 控制台面注册；
 //   - 启动时按代码 key spec 对每个 namespace 幂等播种 baseline Release；
 //   - 审计事件与业务事务同源（Outbox），失败即启动失败（fail closed）。
 package configcenterruntime
@@ -214,7 +214,14 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	appOpts := app.Options{Service: service, Specs: registry}
+	metrics, err := buildMetrics(deps)
+	if err != nil {
+		return nil, err
+	}
+	appOpts := app.Options{Service: service, Specs: registry, SecretObserver: metrics}
+	if sqlDB != nil {
+		appOpts.DisplayNamer = accountDisplayNamer{db: sqlDB}
+	}
 	bootstrapService, err := app.NewBootstrapService(repos.items, repos.releases, repos.pointers,
 		registry, emitter, deps.IDs, appOpts)
 	if err != nil {
@@ -229,15 +236,34 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	metrics, err := buildMetrics(deps)
+	secretService, err := app.NewSecretService(
+		secretRepos.Secrets, secretRepos.Grants, secretRepos.Access,
+		kek, emitter, deps.IDs, appOpts)
 	if err != nil {
 		return nil, err
 	}
-	secretService, err := app.NewSecretService(
-		secretRepos.Secrets, secretRepos.Grants, secretRepos.Access,
-		kek, emitter, deps.IDs, app.Options{Service: service, SecretObserver: metrics, Specs: registry})
+	itemService, err := app.NewItemService(repos.items, registry, emitter, deps.IDs, appOpts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("configcenter item service: %w", err)
+	}
+	releaseService, err := app.NewReleaseService(repos.items, repos.releases, repos.pointers,
+		emitter, deps.IDs, appOpts)
+	if err != nil {
+		return nil, fmt.Errorf("configcenter release service: %w", err)
+	}
+	handler, err := configcenterrest.NewHandler(configcenterrest.HandlerConfig{
+		Items:    itemService,
+		Releases: releaseService,
+		Secrets:  secretService,
+		Specs:    registry,
+		PageLimits: pagination.Config{
+			DefaultPageSize: defaultPageSize,
+			MaxPageSize:     maxPageSize,
+		},
+		SQLDB: sqlDB,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configcenter handler: %w", err)
 	}
 
 	installService, err := app.NewInstallService(app.InstallServiceConfig{
@@ -309,6 +335,7 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 		})
 	}
 	return &Runtime{
+		Handler:        handler,
 		Internal:       internal,
 		Install:        installHandler,
 		InstallService: installService,
