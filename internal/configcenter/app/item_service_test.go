@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
+	"github.com/admin-frame/admin-frame/internal/configcenter/infrastructure/memory"
+	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 )
@@ -212,5 +215,84 @@ func TestTransitionItemStateMachine(t *testing.T) {
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: "40s", Actor: testActor,
 	}); err == nil {
 		t.Fatal("archived item must not accept new values")
+	}
+}
+
+func TestSwitchRequiresRelatedKeys(t *testing.T) {
+	t.Parallel()
+	repos := memory.New()
+	registry := spec.NewRegistry()
+	registry.MustRegister(
+		domain.KeySpec{
+			Namespace: "platform", Key: "notification.email.enabled", ValueType: domain.ValueTypeBool,
+			Default: "false", Description: "启用邮件", Owner: "team-platform",
+			RelatedKeys: []string{"smtp.host", "smtp.port"},
+		},
+		domain.KeySpec{
+			Namespace: "platform", Key: "smtp.host", ValueType: domain.ValueTypeString,
+			Description: "SMTP 主机", Owner: "team-platform",
+		},
+		domain.KeySpec{
+			Namespace: "platform", Key: "smtp.port", ValueType: domain.ValueTypeString,
+			Description: "SMTP 端口", Owner: "team-platform",
+		},
+	)
+	service, err := app.NewItemService(repos.Items, registry, &fakeEmitter{}, newIDs(),
+		app.Options{Service: "admin-api", Now: func() time.Time { return testNow }})
+	if err != nil {
+		t.Fatalf("new item service: %v", err)
+	}
+	ctx := context.Background()
+
+	on := "true"
+	if _, err := service.CreateItem(ctx, app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: &on, Actor: testActor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("switch true without related keys must be bad request, got %v", err)
+	}
+	off := "false"
+	if _, err := service.CreateItem(ctx, app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: &off, Actor: testActor,
+	}); err != nil {
+		t.Fatalf("switch false: %v", err)
+	}
+
+	host := "smtp.example"
+	if _, err := service.CreateItem(ctx, app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: &host, Actor: testActor,
+	}); err != nil {
+		t.Fatalf("create host: %v", err)
+	}
+	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "true", Actor: testActor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("missing port must be bad request, got %v", err)
+	}
+	port := "25"
+	if _, err := service.CreateItem(ctx, app.CreateItemInput{
+		Env: "dev", Namespace: "platform", Key: "smtp.port", Value: &port, Actor: testActor,
+	}); err != nil {
+		t.Fatalf("create port: %v", err)
+	}
+	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "true", Actor: testActor,
+	}); err != nil {
+		t.Fatalf("turn on: %v", err)
+	}
+
+	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
+		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: "   ", Actor: testActor,
+	}); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("blank related key must be bad request, got %v", err)
+	}
+	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "false", Actor: testActor,
+	}); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
+		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: "", Actor: testActor,
+	}); err != nil {
+		t.Fatalf("clear host after switch off: %v", err)
 	}
 }

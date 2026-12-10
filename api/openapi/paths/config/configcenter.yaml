@@ -148,7 +148,8 @@ admin-v1-configs-items:
     summary: 创建配置键
     description: |
       需要 `config:write`。键必须已在代码 key spec 声明，未声明返回 40000；
-      提供 value 时同时写入版本 1。写 `config.change` 审计。
+      提供 value 时同时写入版本 1。bool 开关声明了 related_keys 且值将变为 true 时，
+      任一关联键在同一环境与命名空间下当前值为空则返回 40000。写 `config.change` 审计。
     operationId: adminCreateConfigItem
     security:
       - bearerAuth: []
@@ -221,7 +222,8 @@ admin-v1-configs-items-by-id:
     summary: 追加配置键新值
     description: |
       需要 `config:write`。值不可原地修改，只能追加新版本并推进 current_version；
-      expected_version 不匹配返回 40900。敏感键的明文走 config_secret（M2），
+      expected_version 不匹配返回 40900。bool 开关改为 true 时关联键当前值必须非空；
+      开关已为 true 时把关联键改成空值同样返回 40000。敏感键的明文走 config_secret（M2），
       本端点拒绝写入。写 `config.change` 审计。
     operationId: adminUpdateConfigItemValue
     security:

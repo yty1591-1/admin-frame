@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -81,10 +83,15 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 	if in.Value != nil && keySpec.Sensitive {
 		return domain.Item{}, apperr.BadRequest("sensitive key values are managed by config_secret (M2)")
 	}
+	nextValue := ""
 	if in.Value != nil {
-		if err := keySpec.ValidateValue(*in.Value); err != nil {
+		nextValue = *in.Value
+		if err := keySpec.ValidateValue(nextValue); err != nil {
 			return domain.Item{}, apperr.BadRequest(err.Error())
 		}
+	}
+	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, nextValue); err != nil {
+		return domain.Item{}, err
 	}
 
 	status := in.Status
@@ -190,6 +197,9 @@ func (s *ItemService) UpdateValue(ctx context.Context, in UpdateValueInput) (dom
 	}
 	if err := keySpec.ValidateValue(in.Value); err != nil {
 		return domain.Item{}, apperr.BadRequest(err.Error())
+	}
+	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, in.Value); err != nil {
+		return domain.Item{}, err
 	}
 
 	now := s.now().UTC()
@@ -378,6 +388,101 @@ func (s *ItemService) ListVersions(ctx context.Context, itemID int64, limit, off
 		return nil, 0, translate(err)
 	}
 	return versions, total, nil
+}
+
+// ensureRelatedValues 保证开关为 true 时，其关联键在同一环境与命名空间下非空。
+//
+// 两条路径都要拦：把开关写成 true，或在开关已为 true 时把关联键写成空。
+func (s *ItemService) ensureRelatedValues(ctx context.Context, env, namespace, key, nextValue string) error {
+	keySpec, ok := s.specs.Lookup(namespace, key)
+	if !ok {
+		return nil
+	}
+	if err := s.ensureSwitchCanTurnOn(ctx, env, namespace, keySpec, nextValue); err != nil {
+		return err
+	}
+	return s.ensureRelatedKeyStaysFilled(ctx, env, namespace, key, nextValue)
+}
+
+func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace string, keySpec domain.KeySpec, nextValue string) error {
+	if keySpec.ValueType != domain.ValueTypeBool || len(keySpec.RelatedKeys) == 0 {
+		return nil
+	}
+	on, err := strconv.ParseBool(nextValue)
+	if err != nil || !on {
+		return nil
+	}
+	var missing []string
+	for _, related := range keySpec.RelatedKeys {
+		value, valueErr := s.currentValue(ctx, env, namespace, related)
+		if valueErr != nil {
+			return valueErr
+		}
+		if strings.TrimSpace(value) == "" {
+			missing = append(missing, related)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return apperr.BadRequest(fmt.Sprintf(
+		"switch %q requires non-empty related keys: %s", keySpec.Key, strings.Join(missing, ", ")))
+}
+
+func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, namespace, key, nextValue string) error {
+	if strings.TrimSpace(nextValue) != "" {
+		return nil
+	}
+	var blocking []string
+	for _, keySpec := range s.specs.List(namespace) {
+		if keySpec.ValueType != domain.ValueTypeBool || !containsString(keySpec.RelatedKeys, key) {
+			continue
+		}
+		value, err := s.currentValue(ctx, env, namespace, keySpec.Key)
+		if err != nil {
+			return err
+		}
+		on, parseErr := strconv.ParseBool(value)
+		if parseErr != nil || !on {
+			continue
+		}
+		blocking = append(blocking, keySpec.Key)
+	}
+	if len(blocking) == 0 {
+		return nil
+	}
+	return apperr.BadRequest(fmt.Sprintf(
+		"related key %q cannot be empty while switches are true: %s", key, strings.Join(blocking, ", ")))
+}
+
+func (s *ItemService) currentValue(ctx context.Context, env, namespace, key string) (string, error) {
+	item, err := s.items.GetByKey(ctx, env, namespace, key)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", translate(err)
+	}
+	if item.CurrentVersion <= 0 {
+		return "", nil
+	}
+	version, err := s.items.GetVersion(ctx, item.ID, item.CurrentVersion)
+	if errors.Is(err, domain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", translate(err)
+	}
+	return version.ValueText, nil
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // get 读取并校验作用域。
