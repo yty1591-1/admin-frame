@@ -111,45 +111,21 @@ func copyStringMap(in map[string]string) map[string]string {
 }
 
 // prodLikeDefaults contains defaults not yet moved into module declarations.
-// Most platform keys now live on platform FieldSpecs.EnvDefaults.
 // auth.jwt.issuer/audience stay here because Required cannot combine with EnvDefaults.
 var prodLikeDefaults = map[string]string{
-	"auth.jwt.issuer":                    "admin-frame",
-	"auth.jwt.audience":                  `["admin","biz","c","worker","internal"]`,
-	"identity.mfa.admin_required":        "true",
-	"notification.channels.email.driver": "disabled",
-	"notification.channels.sms.driver":   "disabled",
-	"notification.channels.push.driver":  "disabled",
+	"auth.jwt.issuer":   "admin-frame",
+	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,
 }
 
 // nonProdDefaults contains defaults not yet moved into module declarations.
 var nonProdDefaults = map[string]string{
-	"auth.jwt.issuer":                    "admin-frame",
-	"auth.jwt.audience":                  `["admin","biz","c","worker","internal"]`,
-	"identity.mfa.admin_required":        "false",
-	"notification.channels.email.driver": "memory",
-	"notification.channels.sms.driver":   "memory",
-	"notification.channels.push.driver":  "memory",
+	"auth.jwt.issuer":   "admin-frame",
+	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,
 }
 
-var emptyRecommendReasons = map[string]string{
-	"iam.mode":                                   "端别互斥；admin/biz 进程补齐 enforce，c/worker 保持 off",
-	"filestore.bucket":                           "激活时为空表示用 default 桶，无需每环境填具体桶名",
-	"identity.sms.template_id":                   "厂商模板，启用短信后由运维填写",
-	"identity.sms.sign_name":                     "短信签名，启用短信后由运维填写",
-	"identity.sms.locale":                        "可选语言提示",
-	"identity.sms.default_region":                "可空表示只接受 E.164",
-	"identity.sms.quota_timezone":                "可空表示 UTC",
-	"identity.scim.provider":                     "启用 SCIM 后由运维填写",
-	"notification.channels.email.from":           "email.driver=smtp 时必填",
-	"notification.channels.email.from_name":      "可选显示名",
-	"notification.channels.email.smtp.host":      "email.driver=smtp 时必填",
-	"notification.channels.email.smtp.username":  "按 SMTP 认证需要填写",
-	"notification.channels.email.smtp.helo_name": "可选 EHLO 名称",
-	"notification.channels.sms.template_id":      "启用短信渠道后由运维填写",
-	"notification.channels.sms.sign_name":        "启用短信渠道后由运维填写",
-	"notification.channels.push.platform":        "可空时按驱动推导",
-}
+// emptyRecommendReasons is the residual allowlist for keys that still lack
+// NoDefaultReason on their module FieldSpecs. Prefer declaring NoDefaultReason.
+var emptyRecommendReasons = map[string]string{}
 
 // overlayForbiddenKeys lists process-specific values forbidden in shared snapshots.
 var overlayForbiddenKeys = map[string]string{

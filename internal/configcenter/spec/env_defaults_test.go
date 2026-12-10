@@ -91,16 +91,16 @@ func TestResolveDefaultSkipsSensitive(t *testing.T) {
 	}
 }
 
-func TestResolveDefaultRemainingBusinessOverlay(t *testing.T) {
+func TestResolveDefaultRemainingCenterOverlay(t *testing.T) {
 	key := domain.KeySpec{
-		Namespace: "identity",
-		Key:       "identity.mfa.admin_required",
-		ValueType: domain.ValueTypeBool,
-		Default:   "false",
+		Namespace: spec.NamespacePlatform,
+		Key:       "auth.jwt.issuer",
+		ValueType: domain.ValueTypeString,
+		Required:  true,
 	}
 	value, source := spec.ResolveDefault(domain.EnvProd, key)
-	if value != "true" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod identity.mfa.admin_required=%q/%q", value, source)
+	if value != "admin-frame" || source != spec.DefaultSourceProd {
+		t.Fatalf("prod auth.jwt.issuer=%q/%q", value, source)
 	}
 }
 
