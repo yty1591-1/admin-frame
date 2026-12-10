@@ -66,6 +66,10 @@ type KeySpec struct {
 	Pattern string
 	// Deprecated 标记键已废弃；仅用于治理展示，不阻断读取。
 	Deprecated bool
+	// Group 是配置项页的分组。空值在 Normalize 时取键名最后一个点之前的部分。
+	Group string
+	// RelatedKeys 是开关打开后必须非空的关联键。仅 bool 键可声明。
+	RelatedKeys []string
 	// SecretRule 是敏感键生成规则；仅 Sensitive=true 时有意义（M2）。
 	SecretRule *SecretRule
 }
@@ -143,6 +147,9 @@ func (s KeySpec) Validate() error {
 	if s.ExpiresAt != nil && s.ExpiresAt.IsZero() {
 		return fmt.Errorf("configcenter: key spec %s expires_at must not be zero time", s.Key)
 	}
+	if err := s.validateRelatedKeys(); err != nil {
+		return err
+	}
 	if s.Default != "" {
 		if err := s.ValidateValue(s.Default); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
@@ -176,6 +183,38 @@ func (s *KeySpec) Normalize() error {
 	default:
 		return fmt.Errorf("configcenter: key spec %s reload_mode must be startup or hot, got %q",
 			s.Key, s.ReloadMode)
+	}
+	s.Group = strings.TrimSpace(s.Group)
+	if s.Group == "" {
+		if dot := strings.LastIndex(s.Key, "."); dot > 0 {
+			s.Group = s.Key[:dot]
+		} else {
+			s.Group = s.Key
+		}
+	}
+	return nil
+}
+
+// validateRelatedKeys 检查关联键声明。运行期「开关为真时关联键非空」不在此处。
+func (s KeySpec) validateRelatedKeys() error {
+	if len(s.RelatedKeys) == 0 {
+		return nil
+	}
+	if s.ValueType != ValueTypeBool {
+		return fmt.Errorf("configcenter: key spec %s related_keys requires value_type bool", s.Key)
+	}
+	seen := make(map[string]struct{}, len(s.RelatedKeys))
+	for _, related := range s.RelatedKeys {
+		if !ValidKey(related) {
+			return fmt.Errorf("configcenter: key spec %s has invalid related key %q", s.Key, related)
+		}
+		if related == s.Key {
+			return fmt.Errorf("configcenter: key spec %s cannot relate to itself", s.Key)
+		}
+		if _, dup := seen[related]; dup {
+			return fmt.Errorf("configcenter: key spec %s related_keys contains duplicate %q", s.Key, related)
+		}
+		seen[related] = struct{}{}
 	}
 	return nil
 }

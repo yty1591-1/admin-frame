@@ -134,6 +134,7 @@ func actor(r *http.Request) (app.Actor, error) {
 
 type namespaceView struct {
 	Namespace string `json:"namespace"`
+	Title     string `json:"title"`
 	KeyCount  int    `json:"key_count"`
 }
 
@@ -148,8 +149,10 @@ func (h *Handler) ListNamespaces(w http.ResponseWriter, r *http.Request) {
 	namespaces := h.specs.Namespaces()
 	items := make([]namespaceView, 0, len(namespaces))
 	for _, namespace := range namespaces {
+		title, _ := spec.NamespaceTitle(namespace)
 		items = append(items, namespaceView{
 			Namespace: namespace,
+			Title:     title,
 			KeyCount:  len(h.specs.List(namespace)),
 		})
 	}
@@ -158,6 +161,7 @@ func (h *Handler) ListNamespaces(w http.ResponseWriter, r *http.Request) {
 
 type declaredKeyView struct {
 	Key          string   `json:"key"`
+	Group        string   `json:"group"`
 	ValueType    string   `json:"value_type"`
 	Default      string   `json:"default,omitempty"`
 	Description  string   `json:"description"`
@@ -168,6 +172,7 @@ type declaredKeyView struct {
 	Required     bool     `json:"required"`
 	Deprecated   bool     `json:"deprecated"`
 	Enum         []string `json:"enum,omitempty"`
+	RelatedKeys  []string `json:"related_keys,omitempty"`
 }
 
 type declaredKeyListResponse struct {
@@ -190,6 +195,7 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 		_, hot := hotSet[keySpec.Key]
 		items = append(items, declaredKeyView{
 			Key:          keySpec.Key,
+			Group:        keySpec.Group,
 			ValueType:    string(keySpec.ValueType),
 			Default:      keySpec.Default,
 			Description:  keySpec.Description,
@@ -200,6 +206,7 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 			Required:     keySpec.Required,
 			Deprecated:   keySpec.Deprecated,
 			Enum:         keySpec.Enum,
+			RelatedKeys:  keySpec.RelatedKeys,
 		})
 	}
 	apiresp.OK(w, declaredKeyListResponse{Items: items, Total: len(items)}, traceID)

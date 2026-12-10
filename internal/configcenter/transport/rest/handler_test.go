@@ -550,17 +550,27 @@ func TestListNamespacesAndItems(t *testing.T) {
 	}
 	var keysData struct {
 		Items []struct {
-			Key          string `json:"key"`
-			HotWhitelist bool   `json:"hot_whitelist"`
-			ReloadMode   string `json:"reload_mode"`
+			Key          string   `json:"key"`
+			Group        string   `json:"group"`
+			HotWhitelist bool     `json:"hot_whitelist"`
+			ReloadMode   string   `json:"reload_mode"`
+			RelatedKeys  []string `json:"related_keys"`
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(decodeEnvelope(t, keysRecorder).Data, &keysData); err != nil {
 		t.Fatalf("decode declared keys: %v", err)
 	}
 	hotByKey := map[string]bool{}
+	groupByKey := map[string]string{}
 	for _, item := range keysData.Items {
 		hotByKey[item.Key] = item.HotWhitelist
+		groupByKey[item.Key] = item.Group
+		if item.RelatedKeys != nil {
+			t.Fatalf("%s must omit related_keys when unset: %+v", item.Key, item.RelatedKeys)
+		}
+	}
+	if groupByKey["log.level"] != "log" || groupByKey["http.timeout"] != "http" {
+		t.Fatalf("default groups = %v", groupByKey)
 	}
 	if !hotByKey["log.level"] {
 		t.Fatal("log.level must be on ADR-0015 hot whitelist")
@@ -571,6 +581,7 @@ func TestListNamespacesAndItems(t *testing.T) {
 	var nsData struct {
 		Items []struct {
 			Namespace string `json:"namespace"`
+			Title     string `json:"title"`
 			KeyCount  int    `json:"key_count"`
 		} `json:"items"`
 		Total int `json:"total"`
@@ -585,6 +596,9 @@ func TestListNamespacesAndItems(t *testing.T) {
 	for _, entry := range nsData.Items {
 		if entry.Namespace == "platform" {
 			platformKeys = entry.KeyCount
+			if entry.Title != "平台与基础设施" {
+				t.Fatalf("platform title = %q", entry.Title)
+			}
 		}
 	}
 	if platformKeys != 2 {

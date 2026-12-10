@@ -12,10 +12,14 @@ components:
           type: string
           description: 小写命名空间标识（如 platform、identity）。
           example: platform
+        title:
+          type: string
+          description: 中文名，用于命名空间条提示。未单独登记时回退为 namespace 本身。
+          example: 平台与基础设施
         key_count:
           type: integer
           description: 该 namespace 已声明的键数量。
-      required: [namespace, key_count]
+      required: [namespace, title, key_count]
 
     ConfigNamespaceListData:
       type: object
@@ -34,6 +38,9 @@ components:
       properties:
         key:
           type: string
+        group:
+          type: string
+          description: 分组，配置项页按它折叠。未显式声明时取键名最后一个点之前的部分。
         value_type:
           type: string
           enum: [string, int, bool, duration, json]
@@ -63,7 +70,12 @@ components:
           type: array
           items:
             type: string
-      required: [key, value_type, description, owner, reload_mode, hot_whitelist, sensitive, required, deprecated]
+        related_keys:
+          type: array
+          items:
+            type: string
+          description: 仅 bool 键使用。开关为 true 时这些键必须非空。
+      required: [key, group, value_type, description, owner, reload_mode, hot_whitelist, sensitive, required, deprecated]
 
     ConfigDeclaredKeyListData:
       type: object

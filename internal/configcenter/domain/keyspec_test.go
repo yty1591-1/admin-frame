@@ -40,6 +40,25 @@ func TestKeySpecReloadModeAndExpiresAt(t *testing.T) {
 	if startup.ReloadMode != ReloadStartup {
 		t.Fatalf("want startup, got %q", startup.ReloadMode)
 	}
+	if startup.Group != "http" {
+		t.Fatalf("default group = %q, want http", startup.Group)
+	}
+	grouped := validDurationSpec()
+	grouped.Group = "  outbound  "
+	if err := grouped.Normalize(); err != nil {
+		t.Fatalf("grouped normalize: %v", err)
+	}
+	if grouped.Group != "outbound" {
+		t.Fatalf("explicit group = %q", grouped.Group)
+	}
+	deep := validDurationSpec()
+	deep.Key = "notification.channels.email.from"
+	if err := deep.Normalize(); err != nil {
+		t.Fatalf("deep normalize: %v", err)
+	}
+	if deep.Group != "notification.channels.email" {
+		t.Fatalf("deep group = %q", deep.Group)
+	}
 	bad := validDurationSpec()
 	bad.ReloadMode = "warm"
 	if err := bad.Normalize(); err == nil {
@@ -56,6 +75,31 @@ func TestKeySpecReloadModeAndExpiresAt(t *testing.T) {
 	expired.ExpiresAt = &zero
 	if err := expired.Validate(); err == nil {
 		t.Fatal("zero expires_at must fail")
+	}
+}
+
+func TestKeySpecRelatedKeys(t *testing.T) {
+	t.Parallel()
+	ok := validDurationSpec()
+	ok.Key = "notification.email.enabled"
+	ok.ValueType = ValueTypeBool
+	ok.Default = "false"
+	ok.RelatedKeys = []string{"smtp.host", "smtp.port"}
+	if err := ok.Normalize(); err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("bool related keys: %v", err)
+	}
+	self := ok
+	self.RelatedKeys = []string{"notification.email.enabled"}
+	if err := self.Validate(); err == nil {
+		t.Fatal("self related key must fail")
+	}
+	dup := ok
+	dup.RelatedKeys = []string{"smtp.host", "smtp.host"}
+	if err := dup.Validate(); err == nil {
+		t.Fatal("duplicate related key must fail")
 	}
 }
 
@@ -77,6 +121,7 @@ func TestKeySpecValidate(t *testing.T) {
 		{"required with default", func(s *KeySpec) { s.Required = true }},
 		{"invalid default", func(s *KeySpec) { s.Default = "ten seconds" }},
 		{"enum on non string", func(s *KeySpec) { s.Enum = []string{"a"} }},
+		{"related keys on duration", func(s *KeySpec) { s.RelatedKeys = []string{"http.retries"} }},
 		{"min on non int", func(s *KeySpec) {
 			minValue := int64(1)
 			s.MinInt = &minValue

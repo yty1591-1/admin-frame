@@ -15,6 +15,8 @@ func TestNamespaceTitleOrdering(t *testing.T) {
 		"platform":     {title: "平台与基础设施", order: 10},
 		"identity":     {title: "身份与登录", order: 30},
 		"notification": {title: "通知通道", order: 60},
+		"filestore":    {title: "文件中心", order: 70},
+		"robotgateway": {title: "机器人网关", order: 80},
 	}
 	for namespace, want := range cases {
 		title, order := spec.NamespaceTitle(namespace)
