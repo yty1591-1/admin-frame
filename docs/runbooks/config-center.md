@@ -3,9 +3,9 @@
 > 适用：`config.client_stale`、`config.publish_failure`、`config.fetch_error`、
 > `config.pending_approval`、`config.db_latency`、`config.rollback`、
 > `config.snapshot_corrupt`、`config.cold_start_degraded`。
-> 关联规范：`docs/standards/config-standards.md`（CFG-01～12）、[ADR-0016](../adr/0016-config-service-pull-model.md)、[ADR-0017](../adr/0017-config-center-install-state.md)。
+> 关联规范：`docs/standards/config-standards.md`（CFG-01～12）、[ADR-0016](../adr/0016-config-service-pull-model.md)、模块字段规划 M4。
 > 原则：业务进程经 **config-api 拉取**；远端失败读本地缓存；二者皆无则启动失败。
-> 首次安装（prod-like）：`GET /internal/v1/install/status`；未 `ready` 时业务 `/readyz` 503；用 setup token 走 Admin `/setup/install` 手动完成（`deploy/compose/prod-rehearsal.yml` 仅最小启动，不自动安装）。
+> 首次就绪：config-api 启动自举补齐并推进 ready；根账号用 `CONFIG_BOOTSTRAP_ADMIN_*`；安装向导与 SETUP_TOKEN 已下线。
 
 ## 症状与告警
 
@@ -49,10 +49,10 @@
 - 删除损坏的 namespace 缓存文件，依赖 config-api 重新拉取；首次无远端则进程退出。
 - 不要手工改写缓存 JSON。
 
-### 首次部署 / 安装向导
+### 首次部署 / 启动自举
 
-1. 先起 `config-api`：`CONFIGCENTER_ENV` 与 `CONFIG_INSTALL_SETUP_TOKEN` 都必填。启动后只 `EnsureState(pending)`，**不再自动播种基线**——所有环境统一由安装向导播种（CFG-09 / ADR-0018）。
-2. 起 `admin-api`：安装态未 `ready` 时它以占位 JWT 起，只暴露安装向导代理；浏览器打开 `/setup/install`，用 setup token 依次 `begin → apply → complete`（本地 `make local-start` / `make local-install` 会自动驱动）。首装也可在向导上传已准备好的 YAML/JSON（`POST /admin/v1/install/import`），服务端按当前环境校验后再预填。
+1. 先起 `config-api`：`CONFIGCENTER_ENV` 与 `ADMIN_FRAME_DB_*` 必填；无根账号时还须 `CONFIG_BOOTSTRAP_ADMIN_SUBJECT` / `CONFIG_BOOTSTRAP_ADMIN_PASSWORD`。启动即按声明补齐并 `MarkStartupReady`（CFG-09 / M4）。
+2. 起 `admin-api` 与其它业务进程；缺键或 config-api 未就绪时 **fail-fast**，在配置台或部署变量修复后重启。
 3. 业务进程设置：
    - `CONFIG_API_URL`
    - `CONFIG_SERVICE_IDENTITY`
@@ -62,12 +62,12 @@
    - `CONFIG_API_MTLS=require`
    - `CONFIG_API_TLS_CERT` / `CONFIG_API_TLS_KEY` / `CONFIG_API_TLS_CLIENT_CA`
    - `CONFIG_API_NAMESPACE_ALLOWLIST`（例：`admin-api:platform,identity;biz-api:platform,identity;*:platform`）
-5. 确认拉取成功后再挂流量。
-6. staging/prod 禁止业务密钥裸 env（短信 AK、通知盐/回调密钥、OAuth client_secret_env 等）；须走 secretclient（CC-R-03/05）。
+5. 确认拉取成功后再挂流量；配置台首登强制改密。
+6. staging/prod 禁止业务密钥裸 env；须走 secretclient（CC-R-03/05）。
 
-### 缺键阻塞启动（setup-only）与 repair
+### 缺键阻塞启动
 
-- 症状：`/readyz` 返回 503，`checks[config_install].error` 形如 `config_incomplete: missing required keys: platform/auth.jwt.issuer; run admin install wizard`；日志首行固定 `SETUP-ONLY MODE: missing required keys ...`；admin-api 仍可打开安装向导，biz/c/worker 保持 crash-loop（启动日志 `config incomplete: missing required keys: ...`）。
+- 症状：业务进程启动失败，日志含 `missing required config keys` 或 `config-api not ready`；不再进入 setup-only。
 - 降级态的暴露面：只有 `/healthz`、`/readyz`、`/version` 与 `/admin/v1/install/*`；`/metrics` 与全部业务路由 404，别拿降级态的 404 当成网关故障。
 - 退出方式：安装完成后 admin-api **自动退出（退出码 0）**，由编排重启为正常进程；无编排环境把它当成长驻服务时，设 `ADMIN_FRAME_SETUP_ONLY_AUTO_EXIT=false`，修复后手工重启。`/readyz` 恢复 200 才可挂流量。
 - 定位：`GET /admin/v1/install/status` 看 `gaps` 与 `blocking_count`；`GET /admin/v1/install/schema` 看这些键的类型/默认值/校验规则。

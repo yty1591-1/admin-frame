@@ -46,8 +46,8 @@ ADR-0013 后续行动 5 已预留「M2 后复评普通配置读是否收敛到 c
 
 补充决策：
 
-8. **控制台面例外：进程内读本地生效数据**。安装态 `ready` 后，config-api 用 `SnapshotService.Load` 读 `platform` 命名空间的 `redis.addr` 等非敏感键，用 `SecretService.PeekActivePlaintext`（不做 grant）解密 JWT / 身份域密钥；再打开 Redis 并装配控制台 identity / iam。内部 mTLS 拉取面仍不消费快照、仍用代码默认值 + DB 部署 env 自举。
-9. **安装未 ready**：控制台自举 soft-fail（不阻断内部面与安装向导）；`ready` 后缺必填密钥或（prod-like）缺 `redis.addr` 则 fail-closed。
+8. **控制台面例外：进程内读本地生效数据**。启动自举将安装态推进 `ready` 后，config-api 用 `SnapshotService.Load` 读 `platform` 命名空间的 `redis.addr` 等非敏感键，用 `SecretService.PeekActivePlaintext`（不做 grant）解密 JWT / 身份域密钥；再打开 Redis、引导根账号并装配控制台 identity / iam。内部 mTLS 拉取面仍不消费快照、仍用代码默认值 + DB 部署 env 自举。
+9. **自举未完成**：控制台依赖未就绪时不开放登录面；缺必填密钥或（prod-like）缺 `redis.addr` / 缺根引导变量则 fail-closed。安装向导已下线（M4）。
 
 本修订**不改变**业务进程的 HTTP 拉取模型（决策 1～7）；仅澄清「config-api 自身不经 HTTP 消费快照」对控制台面的例外路径。
 

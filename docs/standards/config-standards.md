@@ -34,7 +34,7 @@
 | CFG-06 | 仓库禁止出现真实密钥、生产 DSN、云 AK/SK；测试密钥须用 `strings.Repeat` 等构造，禁止高熵字面量 | gitleaks + Review |
 | CFG-07 | 禁止在业务代码硬编码监听地址、超时、功能开关；应用配置或常量默认值经 `applyDefaults`，跨字段派生经 `normalize` | Review |
 | CFG-08 | 合并请求须勾选配置自检 | PR 模板 |
-| CFG-09 | 所有环境统一经安装态 + `CONFIG_INSTALL_SETUP_TOKEN` 播种（`begin → apply → complete`），不存在「按环境自动播种」的第二条代码路径；`ready` 后启动仅做幂等补齐；幂等、不覆盖、强制审计 | 集成测试 + `check-configcenter.sh` |
+| CFG-09 | config-api 启动按模块声明幂等补齐普通键与密钥，并将安装态推进为 `ready`；只补真缺项、不覆盖已有草稿/已发布/已归档值；无变更不新 Release；根账号由 `CONFIG_BOOTSTRAP_ADMIN_*` 引导；已下线安装 HTTP / SETUP_TOKEN | 集成测试 + `check-configcenter.sh` |
 | CFG-10 | 业务密钥只允许密文入库：每版本独立 DEK + AES-256-GCM + 外部 KEK；密钥字段必须声明 `secret_rule`，首次启动仅对允许自动生成的字段用 `crypto/rand` 生成 | 单测 + 安全评审 + gitleaks |
 | CFG-11 | 普通配置读与密钥解析只经 `cmd/config-api`：mTLS / SPIFFE + 服务身份；密钥短租约；业务进程不接触 KEK，禁止明文批量导出 | 集成测试 + 安全评审 |
 | CFG-12 | 业务进程启动必须经 SDK 拉取 config-api；成功写本地缓存，失败读缓存，都没有则 fail-fast；响应不含密钥明文 | 单测 + 灾备演练 |
@@ -102,62 +102,51 @@ key / value_type / default / validation / required / owner / reloadable(startup|
 
 ---
 
-## 4. 首次启动初始化（ADR-0017）
+## 4. 启动自举补齐（模块字段规划 M4）
 
-### 4.1 环境策略与安装态
+> 取代 ADR-0017 / ADR-0018 中「安装向导 + SETUP_TOKEN + setup-only」主路径。
+> 安装态表仍可作内部就绪标记；对外不再暴露 `/internal/v1/install/*`。
+
+### 4.1 环境策略与就绪
 
 | 环境 | 启动时业务播种 | `config_install_state` | config-api `/readyz` | 业务 `/readyz` |
 |------|----------------|------------------------|----------------------|----------------|
-| local/dev/test | 自动 `EnsureBaseline` + `EnsureAutoSecrets` | 标为 `ready` | 依赖健康即 200 | 正常 |
-| staging/prod | **跳过**；经安装 API 完成 | 初始 `pending` | 自身健康即 200（可装） | 非 `ready` → 503 |
+| 全部（含 staging/prod） | `EnsureBaseline` + `EnsureAutoSecrets`，再 `MarkStartupReady` | 推进为 `ready` | 依赖健康即 200 | 探测 config-api `/readyz` |
 
-真相以表 `config_install_state`（`pending|installing|ready|failed`）为准；`config_release_pointer` 仅作 `complete` 校验。已有 pointer 时增量补齐缺失声明键，**不覆盖**已有值。
+已有 pointer / 草稿 / 已发布 / 已归档键只补真缺项，**不覆盖**已有值；无变更不产生新 Release。
 
-### 4.2 安装 API 与 setup token
+### 4.2 根账号引导
 
-- 路径（config-api）：`GET /internal/v1/install/status|schema`；`POST .../begin|apply|import|complete`
-- 写路径请求头：`X-Config-Install-Token`，与 env `CONFIG_INSTALL_SETUP_TOKEN` 常量时间比较
-- staging/prod 启动时 setup token **必填**；local/dev/test 可空
-- `status=ready` 后写接口拒绝；Token **不入库**；审计 `config.install.*`（不记 token）
-- 集群：`begin` 以 CAS + 租约（默认 15m）抢 `installing`；无选主
+- 环境变量：`CONFIG_BOOTSTRAP_ADMIN_SUBJECT`、`CONFIG_BOOTSTRAP_ADMIN_PASSWORD`（明文，读入后立即 Argon2id 并丢弃副本）
+- 库中已有根账号（`identity_account.is_root=1`）时忽略上述变量
+- 无根账号且变量缺失或口令不满足策略：prod-like 启动失败；非 prod-like 告警并跳过（控制台无法首登）
+- 新建根账号：`must_change_password=1`、绑定 `system_admin`、授予 `config:console:access`
 
 ### 4.3 初始化步骤
 
-**local/dev/test（启动期）** 与 **prod-like（`apply`）** 共用播种逻辑：
-
 ```text
-1. 扫描代码 key spec，校验 key 唯一、类型与默认值合法、secret_rule 完整
-2. 解析播种取值：请求 Overrides > prod-like overlay > KeySpec.Default
-3. 为每个 namespace 生成 baseline Release（status=active）；Sensitive 键跳过 Item
-4. 密钥：按 SecretRule.EnvMissing（空则兼容推导）补齐——generate 生成本地材料，
-   placeholder 仅在显式声明时写入占位，require 缺失 fail-fast，skip 留给运维录入；
-   第三方凭据不得自动占位
-5. 无 SecretRule 且 Required 的敏感键缺失 → fail-fast
-6. 写 config_release_pointer（CAS 初始化）
-7. 审计 config.bootstrap.completed；安装完成另发 config.install.complete
+1. 校验 CONFIGCENTER_ENV 与部署侧 DB，确认迁移已执行
+2. 按模块声明对每个 namespace EnsureBaseline（只补缺项）
+3. EnsureAutoSecrets：generate / require / env_missing=skip 按字段策略
+4. MarkStartupReady：各 namespace 已有 pointer 后 CAS 安装态为 ready
+5. 连通性探测失败可将 ready 降为 failed（供运维在配置台修复后重启）
+6. LoadConsoleBootstrap + 根账号引导后开放控制台面
 ```
 
-### 4.4 prod-like overlay 与进程补齐
+### 4.4 残留环境 overlay
 
-- 共享 namespace overlay（跨 channel 安全）：如 `db.driver=mysql`、`storage.driver=s3`、
-  `async.enabled=true`、`auth.mode=jwt` + issuer/audience、`idempotency.*=redis`、
-  `notification.channels.*.driver=disabled`、`identity.mfa.admin_required=true`。
-- **不**在共享快照播种 `iam.mode=enforce` / `identity.enabled`（会与 c/worker 互斥）；
-  由 admin/biz/c 进程 `ApplyChannelProcessDefaults` / 强制写入补齐。
-- 静态 KeySpec.Default 保持本地友好；overlay 仅在 `env∈{prod,staging}` 生效。
-- config-api **自身**仍须 `ADMIN_FRAME_DB_*`（及 prod mTLS / Vault KEK）；不消费业务快照。
+模块声明迁移后，中心 `prodLikeDefaults` / `nonProdDefaults` 仅保留
+`auth.jwt.issuer` / `auth.jwt.audience`（Required 与 EnvDefaults 尚不能组合）。
+进程专属键（`iam.mode`、`identity.enabled` 等）仍禁止进入共享 overlay。
 
 ### 4.5 约束
 
-- 初始化幂等：重复启动 / 重复 apply 不新增 Release、不覆盖已有值、不重新生成密钥。
-- 初始化不得调用外部业务系统；仓库**不得**产出引导配置清单或静态导入清单入库（CFG-02）。
-  首装允许运维经 `POST /install/import` 上传自备 YAML/JSON：服务端按当前 `env`
-  校验 KeySpec 与环境硬约束后预填/播种，文件本身不进入运行时配置来源。
-- local/dev 播种失败 fail-fast；prod-like 未安装时 config-api 仍可听端口，业务进程可启动但 `/readyz` 失败。
-- 默认值 / 占位密钥不得冒充真实第三方凭据；运维须轮换后方可真投递。
-- 初始化日志只打印 key、来源与数量，不打印值。
-- 运维仍须提供：`ADMIN_FRAME_DB_*` / `ADMIN_FRAME_REDIS_*`、`CONFIG_INSTALL_SETUP_TOKEN`（prod-like）、
-  `CONFIG_BOOTSTRAP_GRANT_IDENTITY`、config-api mTLS、`id.node_id`（或 StatefulSet）。
+- 初始化幂等：重复启动不新增 Release、不覆盖已有值、不重新生成已有密钥。
+- 缺必填配置或外部依赖：业务进程 fail-fast，错误指向配置台与部署变量；不再进入 setup-only。
+- 默认值 / 占位密钥不得冒充真实第三方凭据。
+- 初始化日志只打印 key、来源与数量，不打印值或引导口令。
+- 运维仍须提供：`ADMIN_FRAME_DB_*`、`CONFIG_API_*` / mTLS、KEK、
+  无根时的 `CONFIG_BOOTSTRAP_ADMIN_*`、`id.node_id`（或 StatefulSet）。
 
 ---
 
@@ -222,7 +211,7 @@ value_hash  = SHA-256(plaintext)[:8]（仅比对，不可逆）
 
 `env` 属于进程身份证，与 `service` / `channel` 一并在进入 Loader 前注入；不得在 Validate 通过后补写。
 
-config-api 自身启动：代码默认值 + db/redis 环境变量 → `EnsureState(pending)` → 装配拉取 / 长轮询 / 密钥 resolve；基线由安装向导（`begin → apply → complete`）播种，所有环境一致（CFG-09）。
+config-api 自身启动：代码默认值 + 部署侧 DB → `EnsureBaseline` / `EnsureAutoSecrets` → `MarkStartupReady` → 装配拉取 / 长轮询 / 密钥 resolve / 控制台面（CFG-09 / M4）。
 
 ### 6.2 失败策略
 
@@ -231,10 +220,9 @@ config-api 自身启动：代码默认值 + db/redis 环境变量 → `EnsureSta
 | config-api 不可用且无本地缓存 | 业务进程 fail-fast |
 | config-api 不可用但有本地缓存 | 使用缓存启动，标记 degraded，打点告警 |
 | 非关键键缺失 | 使用默认值，标记 degraded，打点告警 |
-| 快照缺 `Required` 非敏感键 | admin-api 降级为 setup-only（只留探针 + `/admin/v1/install/*`，`/readyz` 503 且带缺失键）并保留安装向导；biz/c/worker fail-fast；安装态 `ready` 后 admin-api 自动退出（`ADMIN_FRAME_SETUP_ONLY_AUTO_EXIT=false` 可关），由编排重启恢复（ADR-0018） |
-| `Required` 键存在但取值非法 | 不降级；先尝试「重置为声明默认值」自愈（`configboot.DiagnoseInvalidValues` → `POST /internal/v1/configs/repair/reset-defaults` → 重载重试）。重置仍失败则继续 crash-loop，避免静默带病运行（ADR-0018 待定 1） |
-| 启动校验失败但**填占位值后可通** | 判定为「缺值」→ admin-api 降级 setup-only（`configboot.DiagnoseMissingValues`；占位值本身不合法则不降级，ADR-0018 待定 5） |
-| 进程起不来但服务端算不出阻塞键 | 运维 `begin(reason=repair, declared_keys=[...])` 登记键后 repair；键须已声明、非敏感、尚未在生效快照有值（ADR-0018 待定 5） |
+| 快照缺 `Required` 非敏感键 | 全进程 fail-fast；错误指向配置台与部署变量（不再 setup-only） |
+| `Required` 键存在但取值非法 | 先尝试「重置为声明默认值」自愈（`DiagnoseInvalidValues` → `POST /internal/v1/configs/repair/reset-defaults` → 重载重试）。仍失败则 crash-loop |
+| 启动校验失败但**填占位值后可通** | 判定为「缺值」→ fail-fast，运维在配置台或部署侧补齐后重启 |
 | 密钥解析不可用 | required 密钥 fail-fast；非 required 用内存缓存并告警 |
 
 ### 6.3 Validate 基线

@@ -23,7 +23,7 @@ const (
 
 // ConsoleBootstrap 是配置台控制台面从本地库读到的密钥与 Redis 连接参数。
 //
-// 不经 secretclient / CONFIG_API_URL 自调用；安装未 ready 时 Ready=false 且字段可空，
+// 不经 secretclient / CONFIG_API_URL 自调用；启动自举未 ready 时 Ready=false 且字段可空，
 // 调用方保持占位 JWT / 跳过登录装配。ready 后缺必填项由 ValidateConsoleBootstrap 失败关闭。
 type ConsoleBootstrap struct {
 	Status domain.InstallStatus
@@ -43,8 +43,8 @@ type ConsoleBootstrap struct {
 // LoadConsoleBootstrap 从本地生效快照与密钥子域装配控制台面依赖（清单第 12 项）。
 //
 // 时序：须在 NewConfigAPI 之后调用（依赖 Snapshots / Secrets / InstallService）。
-// 安装未 ready：返回 Ready=false，不报错（安装向导与内部面仍可用）。
-// 安装已 ready：读 platform 快照的 redis.*，并用 PeekActivePlaintext 解 JWT / 身份密钥。
+// 自举未 ready：返回 Ready=false，不报错（内部面仍可用）。
+// 已 ready：读 platform 快照的 redis.*，并用 PeekActivePlaintext 解 JWT / 身份密钥。
 func LoadConsoleBootstrap(ctx context.Context, env string, rt *Runtime) (*ConsoleBootstrap, error) {
 	if rt == nil || rt.InstallService == nil {
 		return nil, fmt.Errorf("console bootstrap requires configcenter runtime with install service")

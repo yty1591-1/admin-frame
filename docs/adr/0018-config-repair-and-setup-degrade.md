@@ -1,8 +1,8 @@
 # ADR-0018：配置中心重配置态与启动降级（repair）
 
-- 状态：Proposed（草案，待评审，2026-11-21）
+- 状态：**Superseded（已被取代，2026-12-11）**——setup-only、安装向导 repair 与 SETUP_TOKEN 主路径由 M4 启动自举 + 配置台治理取代；缺键改为 fail-fast。探测降级（ready→failed）与 `reset-defaults` 自愈仍可保留。见 [`../standards/config-standards.md`](../standards/config-standards.md) §4。
 - 日期：2026-11-21
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)（本 ADR 修订其「dev 自动播种」）、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
 
 ## 背景
 

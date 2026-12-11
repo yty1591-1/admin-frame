@@ -75,7 +75,7 @@
 
 推荐顺序为平台 → 租户 → IAM → 文件存储 → 通知 → 身份 → 机器人网关。先迁移字段结构和默认值较集中、外部依赖较少的模块，再迁移安全敏感及外部凭据较多的模块；每个模块独立完成声明、注册、覆盖测试和配置台元数据核对后再进入下一个模块。
 
-当前进度：M2 与 M3 已完成。密钥声明含来源与缺项策略；KMS/CA 引用使用 `ref` 来源与 `ExternalRefRule`；目录覆盖测试禁止敏感键缺 `secret_rule`，并禁止外部/引用类使用 `placeholder`。`auth.jwt.issuer` / `audience` 仍暂留中心 overlay。下一步进入 M4（启动补齐与安装向导下线）。
+当前进度：M2、M3、M4 已完成。密钥声明含来源与缺项策略；KMS/CA 引用使用 `ref` 来源与 `ExternalRefRule`；启动自举补齐与根账号引导已落地；安装 HTTP / SETUP_TOKEN / setup-only / web-admin 安装页已下线。`auth.jwt.issuer` / `audience` 仍暂留中心 overlay，直至 Required∩EnvDefaults 可组合。
 
 ### M3 · 密钥策略接入
 
@@ -90,9 +90,12 @@
 
 ### M4 · 切换启动补齐及清理重复声明
 
-接入启动对账、补齐和根账号引导。按配置台改造 §7 第 18 项下线安装端点、代理、页面和安装脚本，更新部署示例和相关 ADR。配置中心保留注册、治理和播种执行逻辑，删除已迁完的重复字段源及中心叠加表。声明键接口、控制台控件和写入校验统一读取登记结果。确需对外暴露新类型或密钥录入能力时，同步 OpenAPI、生成产物与控制台。
+落地（2026-12-11）：
 
-每次切换以环境与模块为单位校验等价性。已有配置值、密钥版本、授权、Release 和指针继续沿用。基线补齐只处理缺项，改动默认值或轮换密钥须经过既有写入、发布或轮换流程。回滚时优先恢复上一版装配，保留已写入数据。若后续阶段引入旧版本无法读取的契约或格式，发布前单独验证兼容和回滚窗口。
+1. config-api 启动无论安装态均 `EnsureBaseline` / `EnsureAutoSecrets`，并以 `MarkStartupReady` 推进 ready。
+2. 根账号：迁移 `is_root` + `config:console:access`；`EnsureAdmin` 参数化；config-api 读 `CONFIG_BOOTSTRAP_ADMIN_*`；admin-api 不再建号。
+3. 下线 `/internal/v1/install/*`、admin 安装代理、web-admin `/setup/install`、`CONFIG_INSTALL_SETUP_TOKEN`、setup-only；缺键 fail-fast。
+4. 修订 `config-standards` §4、ADR-0016/0017/0018 与部署示例；中心 overlay 仅残留 `auth.jwt.issuer` / `audience`。
 
 ## 6. 验收标准
 

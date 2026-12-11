@@ -110,14 +110,14 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-// prodLikeDefaults contains defaults not yet moved into module declarations.
-// auth.jwt.issuer/audience stay here because Required cannot combine with EnvDefaults.
+// prodLikeDefaults 是尚未迁入模块声明的残留中心 overlay（M4 收敛后仅两项）。
+// auth.jwt.issuer/audience 暂留：Required 尚不能与 EnvDefaults 组合。
 var prodLikeDefaults = map[string]string{
 	"auth.jwt.issuer":   "admin-frame",
 	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,
 }
 
-// nonProdDefaults contains defaults not yet moved into module declarations.
+// nonProdDefaults 与 prodLikeDefaults 同源残留；解除 Required∩EnvDefaults 后删除。
 var nonProdDefaults = map[string]string{
 	"auth.jwt.issuer":   "admin-frame",
 	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,

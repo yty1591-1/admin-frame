@@ -614,7 +614,7 @@ draft ──► active ──► deprecated
 | 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | 否（行为收紧，需在 body 说明） |
 | 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | 否 |
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
-| 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **是**（移除安装接口与 Token） |
+| 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |
 
 每项改造须同步 `api/openapi/config.yaml` 及其 paths / schemas，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
 
