@@ -104,6 +104,8 @@ const (
 	PermAuditRead PermissionCode = "audit:read"
 	// PermDataExport 批量导出业务数据。
 	PermDataExport PermissionCode = "data:export"
+	// PermConfigConsoleAccess 登录配置台（签发 config-console 令牌闸门）。
+	PermConfigConsoleAccess PermissionCode = "config:console:access"
 	// PermConfigRead 查看运行时配置。
 	PermConfigRead PermissionCode = "config:read"
 	// PermConfigWrite 修改运行时配置。

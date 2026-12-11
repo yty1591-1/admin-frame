@@ -1,8 +1,8 @@
-// Package bootstrap 在 A 端身份模块启动时幂等创建系统默认平台管理员。
+// Package bootstrap 在配置台启动时幂等创建根管理员账号。
 //
 // 迁移脚本无法用应用密钥加密登录主体，因此账号、密码凭据、角色绑定与审计事件
-// 统一由 identityruntime 在装配期（数据库迁移完成后）于同一事务内写入。
-// 重复启动不会覆盖已有账号、改密或重复写审计。
+// 由 config-api 在身份密钥就绪后于同一事务内写入。重复启动不覆盖已有根账号、
+// 改密或重复写审计。主体与初始口令由部署变量注入，禁止写死演练凭据。
 package bootstrap
 
 import (
@@ -12,16 +12,16 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/identity/domain"
 	"github.com/admin-frame/admin-frame/internal/identity/infrastructure/persistence"
+	"github.com/admin-frame/admin-frame/pkg/password"
 )
 
 const (
-	// DefaultSubject 是系统默认的平台管理员登录名。
-	DefaultSubject = "admin@example.com"
-
 	// 固定主键沿用原 000005 迁移的保留段，避免与运行时雪花 ID 冲突。
 	bootstrapAccountID    int64 = 1900000000000000002
 	bootstrapCredentialID int64 = 1900000000000000003
@@ -32,9 +32,9 @@ const (
 	bootstrapChannel    = "admin"
 	bootstrapMerchantID = ""
 
-	// bootstrapPasswordHash 是默认演练口令 Admin#Bootstrap2026 的 Argon2id 编码值。
-	// 公开演练口令必须配合 must_change_password=1，首次登录先改密。
-	bootstrapPasswordHash = "$argon2id$v=19$m=19456,t=2,p=1$bGxqpo2HjthAlN+YLfpSkA$4FQGp1ifQnkGYCoMDYwN/pmejWVtI5K3Rh/8/uip//I" // #nosec G101 -- 公开演练口令的哈希，非真实凭据。
+	// 与 identity 默认密码策略下限对齐（见 app.DefaultPasswordMinLength）。
+	minBootstrapPasswordRunes = 12
+	maxBootstrapPasswordRunes = 128
 
 	auditTopic       = "identity.audit"
 	auditEventType   = "audit.event"
@@ -42,10 +42,13 @@ const (
 	bootstrapActorID = "system:bootstrap"
 )
 
-// Options 是管理员引导的可调参数。
+// Options 是根管理员引导的可调参数。
 type Options struct {
-	// Subject 登录主体；空值使用 DefaultSubject，写入前统一 trim + 小写。
+	// Subject 登录主体；必填，写入前统一 trim + 小写。
 	Subject string
+	// Password 初始口令明文；仅在创建根账号时使用，函数返回前会清空调用方传入的副本。
+	// 已有根账号时忽略。禁止写入日志或审计。
+	Password string
 	// Service 写入审计事件的服务名，通常取 cfg.Service。
 	Service string
 	// Now 注入时钟，零值取当前 UTC 时间。
@@ -56,14 +59,33 @@ type Options struct {
 type Result struct {
 	// AccountID 管理员账号主键。
 	AccountID int64
-	// Created 为 true 表示本次新建了账号；false 表示复用已有账号。
+	// Created 为 true 表示本次新建了账号；false 表示复用已有根账号。
 	Created bool
 }
 
-// EnsureAdmin 在单事务内幂等创建系统默认平台管理员。
+// HasRootAccount 报告库中是否已有根账号（未软删）。
+func HasRootAccount(ctx context.Context, sqlDB *sql.DB) (bool, error) {
+	if sqlDB == nil {
+		return false, errors.New("bootstrap: nil *sql.DB")
+	}
+	var id int64
+	err := sqlDB.QueryRowContext(ctx, `SELECT id FROM identity_account
+		WHERE is_root = 1 AND deleted_at IS NULL LIMIT 1`).Scan(&id)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("bootstrap: query root account: %w", err)
+	default:
+		return true, nil
+	}
+}
+
+// EnsureAdmin 在单事务内幂等创建根管理员。
 //
 // protector 必填：缺少保护器时无法计算 subject_index 与密文，调用方应显式失败。
-// 前置：migrations 已全部执行（尤其 000002 / 000003 已创建 iam_role 与 system_admin）。
+// 库中已有根账号时忽略 Subject/Password，直接返回已有账号。
+// 前置：migrations 已全部执行（尤其 system_admin 与 is_root 列）。
 func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.SubjectProtector, opts Options) (Result, error) {
 	if sqlDB == nil {
 		return Result{}, errors.New("bootstrap: nil *sql.DB")
@@ -72,20 +94,41 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 		return Result{}, errors.New("bootstrap: subject protector is required")
 	}
 
-	subject := opts.Subject
-	if subject == "" {
-		subject = DefaultSubject
+	exists, err := HasRootAccount(ctx, sqlDB)
+	if err != nil {
+		return Result{}, err
 	}
-	service := opts.Service
-	if service == "" {
-		service = "identity"
+	if exists {
+		rootID, rootErr := findRootAccountID(ctx, sqlDB)
+		if rootErr != nil {
+			return Result{}, rootErr
+		}
+		return Result{AccountID: rootID, Created: false}, nil
 	}
-	subject = domain.NormalizeSubject(subject)
+
+	subject := domain.NormalizeSubject(opts.Subject)
 	if subject == "" {
-		return Result{}, errors.New("bootstrap: subject is required")
+		return Result{}, errors.New("bootstrap: subject is required when no root account exists")
 	}
 	if len(subject) > domain.MaxSubjectLen {
 		return Result{}, fmt.Errorf("bootstrap: subject exceeds %d bytes", domain.MaxSubjectLen)
+	}
+
+	passwordPlain := []byte(opts.Password)
+	opts.Password = ""
+	defer clearBytes(passwordPlain)
+	if err := validateBootstrapPassword(passwordPlain); err != nil {
+		return Result{}, err
+	}
+	passwordHash, err := password.Hash(passwordPlain)
+	if err != nil {
+		return Result{}, fmt.Errorf("bootstrap: hash password: %w", err)
+	}
+	clearBytes(passwordPlain)
+
+	service := opts.Service
+	if service == "" {
+		service = "identity"
 	}
 	index := protector.Index(domain.ChannelAdmin, bootstrapMerchantID, subject)
 	if index == "" {
@@ -105,6 +148,20 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// 事务内再查一次根账号，避免并发双建。
+	var existingRoot int64
+	rootErr := tx.QueryRowContext(ctx, `SELECT id FROM identity_account
+		WHERE is_root = 1 AND deleted_at IS NULL LIMIT 1`).Scan(&existingRoot)
+	switch {
+	case rootErr == nil:
+		if err := tx.Commit(); err != nil {
+			return Result{}, fmt.Errorf("bootstrap: commit: %w", err)
+		}
+		return Result{AccountID: existingRoot, Created: false}, nil
+	case !errors.Is(rootErr, sql.ErrNoRows):
+		return Result{}, fmt.Errorf("bootstrap: recheck root: %w", rootErr)
+	}
+
 	created, err := ensureAccount(ctx, tx, protector, accountID, index, subject, now)
 	if err != nil {
 		return Result{}, err
@@ -115,9 +172,12 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 			return Result{}, existingErr
 		}
 		accountID = existingID
+		if markErr := markRoot(ctx, tx, accountID, now); markErr != nil {
+			return Result{}, markErr
+		}
 	}
 
-	if err := ensureCredential(ctx, tx, accountID, now); err != nil {
+	if err := ensureCredential(ctx, tx, accountID, passwordHash, now); err != nil {
 		return Result{}, err
 	}
 
@@ -140,10 +200,66 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 	return Result{AccountID: accountID, Created: created}, nil
 }
 
-// ensureAccount 在账号不存在时创建；存在时返回 false。软删账号视为已占用唯一键，直接报错。
-//
-// 幂等优先按固定 bootstrapAccountID 判断（hash_key 轮换后 subject_index 会变，
-// 仅按索引查会误判为「不存在」并撞固定主键）；若索引/密文与当前保护器不一致则回写。
+func findRootAccountID(ctx context.Context, sqlDB *sql.DB) (int64, error) {
+	var id int64
+	if err := sqlDB.QueryRowContext(ctx, `SELECT id FROM identity_account
+		WHERE is_root = 1 AND deleted_at IS NULL LIMIT 1`).Scan(&id); err != nil {
+		return 0, fmt.Errorf("bootstrap: load root account id: %w", err)
+	}
+	return id, nil
+}
+
+func validateBootstrapPassword(plain []byte) error {
+	length := utf8.RuneCount(plain)
+	if length < minBootstrapPasswordRunes {
+		return fmt.Errorf("bootstrap: password must be at least %d characters", minBootstrapPasswordRunes)
+	}
+	if length > maxBootstrapPasswordRunes || len(plain) > password.MaxPasswordBytes {
+		return fmt.Errorf("bootstrap: password must be at most %d characters", maxBootstrapPasswordRunes)
+	}
+	if characterClasses(string(plain)) < 3 {
+		return errors.New("bootstrap: password must contain at least three of lowercase, uppercase, digit and symbol")
+	}
+	return nil
+}
+
+func characterClasses(plain string) int {
+	var lower, upper, digit, other bool
+	for _, r := range plain {
+		switch {
+		case r >= 'a' && r <= 'z':
+			lower = true
+		case r >= 'A' && r <= 'Z':
+			upper = true
+		case r >= '0' && r <= '9':
+			digit = true
+		default:
+			other = true
+		}
+	}
+	n := 0
+	if lower {
+		n++
+	}
+	if upper {
+		n++
+	}
+	if digit {
+		n++
+	}
+	if other {
+		n++
+	}
+	return n
+}
+
+func clearBytes(buf []byte) {
+	for i := range buf {
+		buf[i] = 0
+	}
+}
+
+// ensureAccount 在账号不存在时创建根账号；存在时返回 false。软删账号视为已占用唯一键，直接报错。
 func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.SubjectProtector, accountID int64, index, subject string, now time.Time) (bool, error) {
 	var (
 		existingID    int64
@@ -163,17 +279,18 @@ func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.Subjec
 				return false, fmt.Errorf("bootstrap: re-encrypt subject: %w", encErr)
 			}
 			if _, execErr := tx.ExecContext(ctx, `UPDATE identity_account
-				SET subject_index = ?, subject_ciphertext = ?, updated_at = ?
+				SET subject_index = ?, subject_ciphertext = ?, is_root = 1, updated_at = ?
 				WHERE id = ?`, index, ciphertext, now, accountID); execErr != nil {
 				return false, fmt.Errorf("bootstrap: refresh subject protection: %w", execErr)
 			}
+		} else if markErr := markRoot(ctx, tx, accountID, now); markErr != nil {
+			return false, markErr
 		}
 		return false, nil
 	case !errors.Is(err, sql.ErrNoRows):
 		return false, fmt.Errorf("bootstrap: query account by id: %w", err)
 	}
 
-	// 固定 ID 不存在时，再按 subject_index 防撞其它账号占用同一主体。
 	err = tx.QueryRowContext(ctx, `SELECT id, deleted_at FROM identity_account
 		WHERE channel = ? AND merchant_id = ? AND subject_index = ? LIMIT 1`,
 		bootstrapChannel, bootstrapMerchantID, index).Scan(&existingID, &deletedAt)
@@ -186,8 +303,8 @@ func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.Subjec
 		if _, execErr := tx.ExecContext(ctx, `INSERT INTO identity_account
 			(id, channel, subject_index, subject_ciphertext, display_name, status,
 			 token_version, version, merchant_id, password_updated_at, locked_until,
-			 must_change_password, created_at, updated_at, deleted_at)
-			VALUES (?, ?, ?, ?, '', 'active', 1, 1, ?, ?, NULL, 1, ?, ?, NULL)`,
+			 must_change_password, is_root, created_at, updated_at, deleted_at)
+			VALUES (?, ?, ?, ?, '', 'active', 1, 1, ?, ?, NULL, 1, 1, ?, ?, NULL)`,
 			accountID, bootstrapChannel, index, ciphertext, bootstrapMerchantID, now, now, now,
 		); execErr != nil {
 			return false, fmt.Errorf("bootstrap: insert account: %w", execErr)
@@ -202,7 +319,14 @@ func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.Subjec
 	}
 }
 
-// findAccountID 返回已存在账号的主键。
+func markRoot(ctx context.Context, tx *sql.Tx, accountID int64, now time.Time) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE identity_account
+		SET is_root = 1, updated_at = ? WHERE id = ? AND deleted_at IS NULL`, now, accountID); err != nil {
+		return fmt.Errorf("bootstrap: mark root: %w", err)
+	}
+	return nil
+}
+
 func findAccountID(ctx context.Context, tx *sql.Tx, index string) (int64, error) {
 	var id int64
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM identity_account
@@ -213,22 +337,24 @@ func findAccountID(ctx context.Context, tx *sql.Tx, index string) (int64, error)
 	return id, nil
 }
 
-// ensureCredential 仅在账号尚无密码凭据时写入固定口令哈希。
-func ensureCredential(ctx context.Context, tx *sql.Tx, accountID int64, now time.Time) error {
+// ensureCredential 仅在账号尚无密码凭据时写入口令哈希；已有凭据不覆盖。
+func ensureCredential(ctx context.Context, tx *sql.Tx, accountID int64, passwordHash string, now time.Time) error {
+	if strings.TrimSpace(passwordHash) == "" {
+		return errors.New("bootstrap: password hash is required")
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO identity_credential
 		(id, account_id, credential_type, credential_hash, algorithm, created_at, updated_at)
 		SELECT ?, ?, 'password', ?, 'argon2id', ?, ?
 		WHERE NOT EXISTS (
 			SELECT 1 FROM identity_credential c
 			WHERE c.account_id = ? AND c.credential_type = 'password')`,
-		bootstrapCredentialID, accountID, bootstrapPasswordHash, now, now, accountID,
+		bootstrapCredentialID, accountID, passwordHash, now, now, accountID,
 	); err != nil {
 		return fmt.Errorf("bootstrap: insert credential: %w", err)
 	}
 	return nil
 }
 
-// findSystemAdminRole 查找种子迁移创建的系统管理员角色。
 func findSystemAdminRole(ctx context.Context, tx *sql.Tx) (int64, error) {
 	var roleID int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM iam_role
@@ -243,7 +369,6 @@ func findSystemAdminRole(ctx context.Context, tx *sql.Tx) (int64, error) {
 	return roleID, nil
 }
 
-// ensureBinding 在绑定不存在时创建；已有生效绑定则跳过。
 func ensureBinding(ctx context.Context, tx *sql.Tx, accountID, roleID int64, now time.Time) error {
 	subjectID := strconv.FormatInt(accountID, 10)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO iam_role_binding
@@ -263,7 +388,6 @@ func ensureBinding(ctx context.Context, tx *sql.Tx, accountID, roleID int64, now
 	return nil
 }
 
-// writeAudit 只在本次新建账号时写入 Outbox 审计，且载荷不含明文主体。
 func writeAudit(ctx context.Context, tx *sql.Tx, accountID int64, index, service string, now time.Time) error {
 	payload, err := auditPayload(accountID, index, service, now)
 	if err != nil {
@@ -286,8 +410,7 @@ func writeAudit(ctx context.Context, tx *sql.Tx, accountID int64, index, service
 // auditPayload 构造审计事件载荷。
 //
 // attrs 必须是字符串值：消费端按 audit.Event 解码，其 Attrs 是 map[string]string；
-// 写入 bool / 数字会让事件在 identity.audit 永久解码失败并进死信，
-// 结果是「引导管理员建号」这条审计永远查不到。
+// 写入 bool / 数字会让事件在 identity.audit 永久解码失败并进死信。
 func auditPayload(accountID int64, index, service string, now time.Time) ([]byte, error) {
 	payload, err := json.Marshal(map[string]any{
 		"event_id":      bootstrapEventID,
@@ -303,9 +426,9 @@ func auditPayload(accountID int64, index, service string, now time.Time) ([]byte
 		"service":       service,
 		"attrs": map[string]string{
 			"subject_index": index,
-			// 键名不得含 "password=" 片段：AUD-08 的敏感字段过滤按 key=value 匹配，
-			// 命中即整条事件非法（引导管理员的审计会永远写不进审计库）。
+			// 键名不得含 "password=" 片段：AUD-08 的敏感字段过滤按 key=value 匹配。
 			"initial_credential_reset": "true",
+			"root_admin":               "true",
 		},
 	})
 	if err != nil {

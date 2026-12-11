@@ -123,7 +123,11 @@ func Migrate(ctx context.Context, sqlDB *sql.DB) error {
 	}
 	defer ring.Close()
 	if _, err := bootstrap.EnsureAdmin(migrateCtx, sqlDB,
-		persistence.NewSubjectProtector(hasher, ring), bootstrap.Options{}); err != nil {
+		persistence.NewSubjectProtector(hasher, ring), bootstrap.Options{
+			Subject:  "admin@example.com",
+			Password: "Admin#Bootstrap2026",
+			Service:  "testdb",
+		}); err != nil {
 		return fmt.Errorf("testdb: bootstrap admin: %w", err)
 	}
 	return nil

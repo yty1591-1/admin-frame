@@ -128,6 +128,8 @@ type Account struct {
 	LockedUntil *time.Time
 	// MustChangePassword 管理员重置密码后置位，改密成功后清除。
 	MustChangePassword bool
+	// IsRoot 根账号标记；全库至多一个。根账号约束见配置台设计 §9.4。
+	IsRoot bool
 	// CreatedAt / UpdatedAt UTC。
 	CreatedAt time.Time
 	UpdatedAt time.Time

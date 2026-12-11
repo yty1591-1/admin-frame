@@ -17,7 +17,6 @@ import (
 
 	"github.com/admin-frame/admin-frame/cmd/internal/runtimebind"
 	"github.com/admin-frame/admin-frame/internal/identity/app"
-	identitybootstrap "github.com/admin-frame/admin-frame/internal/identity/bootstrap"
 	identityconfig "github.com/admin-frame/admin-frame/internal/identity/config"
 	"github.com/admin-frame/admin-frame/internal/identity/domain"
 	identitycache "github.com/admin-frame/admin-frame/internal/identity/infrastructure/cache"
@@ -53,7 +52,7 @@ const oauthLimiterKeyPrefix = "identity:oauth:"
 // samlLimiterKeyPrefix 是 SAML authorize / acs 限流键前缀。
 const samlLimiterKeyPrefix = "identity:saml:"
 
-// platformAdminBootstrapTimeout 是启动期管理员引导的硬上限，避免数据库异常拖住启动。
+// platformAdminBootstrapTimeout 是启动期校验（如 SCIM 角色映射）的硬上限。
 const platformAdminBootstrapTimeout = 10 * time.Second
 
 // refreshLimiterKeyPrefix 是 refresh / logout 端点限流键前缀（SEC-04）。
@@ -165,11 +164,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	// A 端启动期幂等创建系统默认平台管理员：迁移脚本不含明文主体，
-	// 这里在数据库可用且主体保护器就绪后补齐账号、凭据、绑定与首次审计。
-	if err := ensurePlatformAdmin(deps, channel, subjectProtector); err != nil {
-		return nil, err
-	}
+	// 根账号引导已迁到 config-api（配置台 §9.3）：admin-api 不再 EnsureAdmin。
 	revocation, err := buildRevocationStore(deps, identityCfg)
 	if err != nil {
 		return nil, err
@@ -896,34 +891,6 @@ func passwordPolicyResolver(cfg configView) func(merchantID string) app.Password
 		}
 		return app.PasswordPolicy{}
 	}
-}
-
-// ensurePlatformAdmin 在 A 端且使用持久化数据库时幂等创建系统默认平台管理员。
-//
-// B/C 端部署不创建 A 端账号；内存库随进程重启丢失，不做引导。
-// 数据库已迁移但缺少 subject.keys（protector 为空）时失败关闭，避免静默跳过管理员创建。
-func ensurePlatformAdmin(deps *platform.Deps, channel domain.Channel, protector persistence.SubjectProtector) error {
-	if channel != domain.ChannelAdmin || deps.Database == nil {
-		return nil
-	}
-	if protector == nil {
-		return apperr.Internal("identity subject protection is required to bootstrap platform admin", nil)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), platformAdminBootstrapTimeout)
-	defer cancel()
-	result, err := identitybootstrap.EnsureAdmin(ctx, deps.Database.SQL(), protector, identitybootstrap.Options{
-		Service: deps.Config.Service,
-	})
-	if err != nil {
-		return fmt.Errorf("identity platform admin bootstrap: %w", err)
-	}
-	if deps.Logger != nil {
-		deps.Logger.Info("identity platform admin ready",
-			"account_id", result.AccountID,
-			"created", result.Created,
-		)
-	}
-	return nil
 }
 
 // buildHasher 解析 PII 摘要密钥；未配置时返回 nil（仅本地/tests 回退无盐算法）。

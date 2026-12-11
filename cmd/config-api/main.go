@@ -113,6 +113,9 @@ func run() error {
 			if err := configcenterruntime.ApplyConsoleRedis(context.Background(), deps, boot); err != nil {
 				return fmt.Errorf("config console redis: %w", err)
 			}
+			if err := ensureRootAdmin(deps, boot); err != nil {
+				return fmt.Errorf("config root admin: %w", err)
+			}
 			if err := startConsoleFace(deps, rt, build, boot); err != nil {
 				return fmt.Errorf("config console: %w", err)
 			}
