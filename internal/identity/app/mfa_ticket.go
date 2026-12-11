@@ -77,7 +77,7 @@ func (s *TokenService) issueScopedTicket(accountID, scope string, ttl time.Durat
 	}
 	claims := jwt.Claims{
 		Subject:   accountID,
-		Audience:  []string{string(s.channel)},
+		Audience:  s.accessTokenAudience(),
 		IssuedAt:  now,
 		ExpiresAt: now.Add(ttl),
 		ID:        jti,
@@ -129,17 +129,22 @@ func (s *TokenService) parseScopedTicket(raw, scope string) (jwt.Claims, error) 
 	if claims.GetString("channel") != string(s.channel) {
 		return jwt.Claims{}, invalidToken()
 	}
-	if !containsAudience(claims.Audience, string(s.channel)) {
+	if !audienceIntersect(claims.Audience, s.accessTokenAudience()) {
 		return jwt.Claims{}, invalidToken()
 	}
 	return claims, nil
 }
 
-// containsAudience 报告 audience 是否包含目标端别。
-func containsAudience(audience []string, target string) bool {
-	for _, value := range audience {
-		if value == target {
-			return true
+// audienceIntersect 报告两段 aud 是否有交集。
+func audienceIntersect(left, right []string) bool {
+	if len(left) == 0 || len(right) == 0 {
+		return false
+	}
+	for _, want := range right {
+		for _, got := range left {
+			if got == want {
+				return true
+			}
 		}
 	}
 	return false

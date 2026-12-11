@@ -1977,3 +1977,37 @@ func TestFixtureRefreshHashMatchesRepository(t *testing.T) {
 		t.Fatal("returned refresh hash must be the repository digest")
 	}
 }
+
+// TestAuthServiceLoginGate 验证签发前准入钩子拦截登录与刷新（配置台 §9.2）。
+func TestAuthServiceLoginGate(t *testing.T) {
+	ctx := context.Background()
+	t.Run("login_denied", func(t *testing.T) {
+		f := newAuthFixture(t, domain.ChannelAdmin, func(cfg *app.AuthServiceConfig) {
+			cfg.LoginGate = func(context.Context, *domain.Account) error {
+				return apperr.Forbidden("config console access denied")
+			}
+		})
+		f.seedAccount(t, "acct-gate", "gate-user", "Correct#Passw0rd")
+		_, err := f.svc.Login(ctx, app.LoginInput{
+			Subject: "gate-user", Password: "Correct#Passw0rd", TraceID: "trace-gate",
+		})
+		requireAppCode(t, err, apperr.CodeForbidden)
+	})
+
+	t.Run("refresh_denied_after_revoke", func(t *testing.T) {
+		allow := true
+		f := newAuthFixture(t, domain.ChannelAdmin, func(cfg *app.AuthServiceConfig) {
+			cfg.LoginGate = func(context.Context, *domain.Account) error {
+				if !allow {
+					return apperr.Forbidden("config console access denied")
+				}
+				return nil
+			}
+		})
+		f.seedAccount(t, "acct-refresh-gate", "refresh-gate", "Correct#Passw0rd")
+		login := f.login(t, "refresh-gate", "Correct#Passw0rd")
+		allow = false
+		_, err := f.svc.Refresh(ctx, app.RefreshInput{RefreshToken: login.RefreshToken, TraceID: "trace-refresh-gate"})
+		requireAppCode(t, err, apperr.CodeForbidden)
+	})
+}

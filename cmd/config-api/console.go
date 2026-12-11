@@ -23,7 +23,9 @@ import (
 	"github.com/admin-frame/admin-frame/internal/iam"
 	iamconfig "github.com/admin-frame/admin-frame/internal/iam/config"
 	iamadmin "github.com/admin-frame/admin-frame/internal/iam/transport/admin"
+	identityapp "github.com/admin-frame/admin-frame/internal/identity/app"
 	identityconfig "github.com/admin-frame/admin-frame/internal/identity/config"
+	identitydomain "github.com/admin-frame/admin-frame/internal/identity/domain"
 	identityadmin "github.com/admin-frame/admin-frame/internal/identity/transport/admin"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformauthn "github.com/admin-frame/admin-frame/internal/platform/authn"
@@ -99,10 +101,8 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 	if strings.TrimSpace(consoleCfg.Auth.JWT.Issuer) == "" {
 		consoleCfg.Auth.JWT.Issuer = "admin-frame"
 	}
-	// 第 13 项会改为独立 audience；本项先复用 admin，保证管理面 JWT 校验链可装配。
-	if len(consoleCfg.Auth.JWT.Audience) == 0 {
-		consoleCfg.Auth.JWT.Audience = []string{"admin"}
-	}
+	// 配置台令牌独立 aud，与管理台 admin 令牌互不认（设计 §9.2 / §7#13）。
+	consoleCfg.Auth.JWT.Audience = []string{iam.AudienceConfigConsole}
 	if strings.TrimSpace(consoleCfg.Auth.JWT.Secret) == "" {
 		secret, serr := resolveConsoleJWTSecret(deps.Config.Env, boot)
 		if serr != nil {
@@ -138,7 +138,7 @@ func buildConsoleFace(deps *platform.Deps, configRT *configcenterruntime.Runtime
 		iamadmin.Register(mux, iamRT.Handler, authMW, requirePermission)
 	}
 
-	identityRT, identityErr := newConsoleIdentity(&consoleDeps, boot)
+	identityRT, identityErr := newConsoleIdentity(&consoleDeps, boot, iamRT)
 	if identityErr != nil {
 		deps.Logger.Warn("config console identity unavailable; login routes not registered",
 			"error", identityErr)
@@ -243,11 +243,13 @@ func consoleStaticChecker() *rbac.Checker {
 		rbac.Permission(iam.PermChangeRead),
 		rbac.Permission(iam.PermAuditRead),
 		rbac.Permission(iam.PermConfigRead),
+		rbac.Permission(iam.PermConfigConsoleAccess),
 	)
 	return checker
 }
 
-func newConsoleIdentity(deps *platform.Deps, boot *configcenterruntime.ConsoleBootstrap) (*identityruntime.Runtime, error) {
+func newConsoleIdentity(deps *platform.Deps, boot *configcenterruntime.ConsoleBootstrap,
+	iamRT *iamruntime.Runtime) (*identityruntime.Runtime, error) {
 	identityCfg := identityconfig.IdentityConfig{}
 	identityCfg.ApplyDefaults()
 	identityCfg.Enabled = true
@@ -266,7 +268,39 @@ func newConsoleIdentity(deps *platform.Deps, boot *configcenterruntime.ConsoleBo
 	if err != nil {
 		return nil, err
 	}
-	return identityruntime.New(deps, identityCfg, bind)
+	var loader security.SnapshotLoader
+	if iamRT != nil {
+		loader = iamRT.Loader
+	}
+	return identityruntime.New(deps, identityCfg, bind,
+		identityruntime.WithAccessAudience([]string{iam.AudienceConfigConsole}),
+		identityruntime.WithLoginGate(consoleLoginGate(loader)),
+	)
+}
+
+// consoleLoginGate 在签发 config-console 令牌前校验 config:console:access。
+//
+// 无权限返回 40300；快照依赖不可用失败关闭（503），不降级放行。
+func consoleLoginGate(loader security.SnapshotLoader) identityapp.LoginGate {
+	return func(ctx context.Context, account *identitydomain.Account) error {
+		if account == nil || strings.TrimSpace(account.ID) == "" {
+			return apperr.Forbidden("config console access denied")
+		}
+		if loader == nil {
+			return apperr.Unavailable("config console authorization unavailable")
+		}
+		snapshot, err := loader.LoadSnapshot(ctx, auth.Principal{
+			SubjectID: account.ID,
+			Channel:   auth.ChannelAdmin,
+		})
+		if err != nil {
+			return err
+		}
+		if !snapshot.HasPermission(iam.PermConfigConsoleAccess.String()) {
+			return apperr.Forbidden("config console access denied")
+		}
+		return nil
+	}
 }
 
 // applyConsoleIdentitySecrets 注入与 admin-api 同源的身份密钥；未 ready 时仅 local 回退固定开发密钥。

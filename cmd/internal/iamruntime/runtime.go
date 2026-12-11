@@ -52,6 +52,8 @@ type Runtime struct {
 	Handler *rest.Handler
 	// Snapshots 提供跨业务域复用的主体权限快照查询。
 	Snapshots domain.SnapshotRepository
+	// Loader 供跨域签发前准入等场景复用缓存快照（与 Authorizer 同源）。
+	Loader security.SnapshotLoader
 }
 
 // Options 是 IAM 运行时装配参数。
@@ -355,7 +357,9 @@ func New(deps *platform.Deps, iamCfg iamconfig.IAMConfig, opts Options) (*Runtim
 	}
 
 	authorizer := security.NewAuthorizer(staticChecker)
+	var loader security.SnapshotLoader
 	if mode != security.ModeOff {
+		loader = authorizeSvc
 		authorizer = security.NewAuthorizer(staticChecker,
 			security.WithSnapshotLoader(authorizeSvc),
 			security.WithMode(mode),
@@ -363,7 +367,7 @@ func New(deps *platform.Deps, iamCfg iamconfig.IAMConfig, opts Options) (*Runtim
 			security.WithDecisionObserver(iamMetrics),
 		)
 	}
-	return &Runtime{Authorizer: authorizer, Handler: handler, Snapshots: snapshots}, nil
+	return &Runtime{Authorizer: authorizer, Handler: handler, Snapshots: snapshots, Loader: loader}, nil
 }
 
 // breakglassActiveCounter 统计当前有效破玻璃绑定数；角色未播种时返回 0。

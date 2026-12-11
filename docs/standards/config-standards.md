@@ -231,7 +231,7 @@ config-api 自身启动：代码默认值 + 部署侧 DB → `EnsureBaseline` / 
 
 - `service`、`channel`、`addr` 非空；`channel ∈ {admin, biz, c, worker}`。
 - `auth.expected_channel` 与 `channel` 一致；`env=prod/staging` 且未显式声明 `auth.mode` 时回退 `jwt`。
-- `auth.mode=jwt` ⇒ `issuer` 非空、`audience` 含当前 channel、签名密钥满足算法要求。
+- `auth.mode=jwt` ⇒ `issuer` 非空、`audience` 非空、签名密钥满足算法要求；端别隔离靠 token `channel` 声明与 `auth.expected_channel`（配置台可用独立 aud，如 `config-console`）。
 - `db.driver ∈ {memory, mysql}`；非 memory 时连接参数完整；连接池上限与生命周期合法。
 - `storage.driver ∈ {memory, local, s3, minio, oss, cos, obs}`；`env=prod` 禁止 memory。
 - `log.level` / `log.format` 合法；`env=prod` 禁止 `text`。

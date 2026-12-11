@@ -154,11 +154,11 @@ active ──刷新──► rotated
 |---|---|---|
 | `sub` | `Account.ID` | 稳定主体 ID，不随渠道变化 |
 | `iss` | `auth.jwt.issuer` | 身份域统一 issuer；三端通过 audience / 密钥隔离 |
-| `aud` | `auth.jwt.audience` | 必须只包含本端 channel，跨端令牌 401 |
+| `aud` | `auth.jwt.audience`（可覆盖） | 默认与本端 channel 同值；配置台覆盖为 `config-console`，与管理台令牌按 aud 隔离 |
 | `iat` / `exp` | 签发时间 / `identity.access_ttl` | 默认 15 分钟 |
 | `jti` | 雪花 ID 或随机 ULID | 单会话撤销与重放检测的键 |
 | `ver` | `Account.TokenVersion` | 账号级撤销；校验时与 Redis / DB 比较 |
-| `channel` | 进程 channel | 与 `aud` 双重校验 |
+| `channel` | 进程 channel | 与 `ExpectedChannel` 校验；可与 `aud` 不同（配置台） |
 | `token_use` | 签发场景 | 用户令牌写 `user`；M2M 令牌写 `client`（§21.2.3）。旧令牌缺省该声明时按用户令牌处理 |
 | `merchant_id` | `Account.MerchantID` | 仅 B 端携带 |
 | `roles` | **禁止签发** | 角色由 IAM 快照解析，避免撤权滞后 |

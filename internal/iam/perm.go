@@ -11,6 +11,9 @@ type PermissionCode string
 // String 返回权限码字面量，便于日志、错误信息与测试断言。
 func (c PermissionCode) String() string { return string(c) }
 
+// AudienceConfigConsole 是配置台访问令牌的 JWT aud；与管理台 admin 令牌互不认。
+const AudienceConfigConsole = "config-console"
+
 // 权限点目录基线。命名规则：
 //   - 全小写，段间以 ":" 分隔，2～4 段；
 //   - 禁止通配符 "*"（超级权限只由 breakglass 角色在审批有效期内动态展开）；

@@ -94,7 +94,9 @@ type Option func(*options)
 
 // options 收集可选装配参数。
 type options struct {
-	scimRoles app.ScimRoleProvisioner
+	scimRoles      app.ScimRoleProvisioner
+	accessAudience []string
+	loginGate      app.LoginGate
 }
 
 // WithScimRoleProvisioner 注入 SCIM 组→角色投影实现（由 cmd 提供 IAM 适配器）。
@@ -105,6 +107,25 @@ func WithScimRoleProvisioner(provisioner app.ScimRoleProvisioner) Option {
 	return func(o *options) {
 		if provisioner != nil {
 			o.scimRoles = provisioner
+		}
+	}
+}
+
+// WithAccessAudience 覆盖访问令牌 aud（配置台注入 config-console）。
+func WithAccessAudience(audience []string) Option {
+	return func(o *options) {
+		if len(audience) == 0 {
+			return
+		}
+		o.accessAudience = append([]string(nil), audience...)
+	}
+}
+
+// WithLoginGate 注入签发前准入钩子（配置台校验 config:console:access）。
+func WithLoginGate(gate app.LoginGate) Option {
+	return func(o *options) {
+		if gate != nil {
+			o.loginGate = gate
 		}
 	}
 }
@@ -255,6 +276,9 @@ func New(
 	if cfg.Identity.M2M.Enabled {
 		// M2M 令牌 TTL 独立于用户 access_ttl（§21.2.3）；未启用时不传入，保持默认。
 		tokenOpts = append(tokenOpts, app.WithClientTokenTTL(cfg.Identity.M2M.TokenTTL))
+	}
+	if len(resolved.accessAudience) > 0 {
+		tokenOpts = append(tokenOpts, app.WithAccessAudience(resolved.accessAudience))
 	}
 	tokens, err := app.NewTokenService(
 		signer,
@@ -427,6 +451,7 @@ func New(
 		MFAChannels:             mfaChannels,
 		MFAFactors:              identityMFAFactors(cfg),
 		MFARequired:             mfaRequired,
+		LoginGate:               resolved.loginGate,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("identity auth service: %w", err)
