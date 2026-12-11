@@ -610,8 +610,8 @@ draft ──► active ──► deprecated
 | 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **是**（管理接口换承载进程与域名） |
 | 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | 否（新增能力，ADR-0016 需修订） |
 | 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | **已完成（2026-12-11）**：aud=`config-console`；LoginGate 校验 `config:console:access` |
-| 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **是**（移除固定默认账号） |
-| 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | 否（行为收紧，需在 body 说明） |
+| 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **已完成（M4，2026-12-11）**（破坏性：移除固定默认账号） |
+| 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | **已完成（2026-12-11）**：根账号处置 / 目标会话、`system_admin` 独占与角色写路径返回 40300 |
 | 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | 否 |
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
 | 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |

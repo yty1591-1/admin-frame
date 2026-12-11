@@ -64,6 +64,14 @@ func (r *capturedRecorder) last(t *testing.T) audit.Event {
 	return r.events[len(r.events)-1]
 }
 
+func (r *capturedRecorder) snapshot() []audit.Event {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]audit.Event, len(r.events))
+	copy(out, r.events)
+	return out
+}
+
 func (r *capturedRecorder) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

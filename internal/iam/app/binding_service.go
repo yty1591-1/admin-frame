@@ -135,6 +135,21 @@ func (s *BindingService) Bind(ctx context.Context, cmd BindCommand) (*domain.Bin
 		return nil, err
 	}
 	now := time.Now().UTC()
+	hasSystemAdmin, err := subjectHasSystemAdmin(ctx, s.roles, existing, now)
+	if err != nil {
+		return nil, err
+	}
+	if isSystemAdminRole(role) {
+		// system_admin 仅允许已持有者幂等重绑；禁止授予其他账号。
+		if !hasSystemAdmin {
+			return nil, denyRootBinding(ctx, s.recorder, s.audit, cmd.Channel, cmd.MerchantID,
+				string(cmd.SubjectType), cmd.SubjectID, role.ID, role.Code, cmd.Actor, opBind, cmd.Reason)
+		}
+	} else if hasSystemAdmin {
+		// 根账号不得增绑其它角色。
+		return nil, denyRootBinding(ctx, s.recorder, s.audit, cmd.Channel, cmd.MerchantID,
+			string(cmd.SubjectType), cmd.SubjectID, role.ID, role.Code, cmd.Actor, opBind, cmd.Reason)
+	}
 	effective := 0
 	for _, binding := range existing {
 		if !binding.IsEffective(now) {
@@ -260,6 +275,32 @@ func (s *BindingService) Unbind(ctx context.Context, cmd UnbindCommand) error {
 	if binding.IsRevoked() {
 		// 已撤销：保持首次撤销事实，重复解绑幂等成功且不重复写审计。
 		return nil
+	}
+	role, roleErr := s.roles.FindByID(ctx, binding.RoleID)
+	roleCode := ""
+	if roleErr == nil {
+		roleCode = role.Code
+	} else if !errors.Is(roleErr, apperr.ErrNotFound) {
+		return roleErr
+	}
+	now := time.Now().UTC()
+	existing, listErr := s.bindings.ListBySubject(ctx, domain.SubjectQuery{
+		Channel:     binding.Channel,
+		SubjectType: binding.SubjectType,
+		SubjectID:   binding.SubjectID,
+		MerchantID:  binding.MerchantID,
+	})
+	if listErr != nil {
+		return listErr
+	}
+	hasSystemAdmin, checkErr := subjectHasSystemAdmin(ctx, s.roles, existing, now)
+	if checkErr != nil {
+		return checkErr
+	}
+	if isSystemAdminRole(role) || hasSystemAdmin {
+		// 禁止解除 system_admin，也禁止给根账号解绑其它角色。
+		return denyRootBinding(ctx, s.recorder, s.audit, binding.Channel, binding.MerchantID,
+			string(binding.SubjectType), binding.SubjectID, binding.RoleID, roleCode, cmd.Actor, opUnbind, cmd.Reason)
 	}
 	if err := binding.Revoke(cmd.Actor, cmd.Reason); err != nil {
 		return err

@@ -221,6 +221,9 @@ func (s *AccountService) Disable(ctx context.Context, in AccountOperationInput) 
 		if err != nil {
 			return err
 		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthAccountDisabled, "disable"); err != nil {
+			return err
+		}
 		if loaded.Status == domain.AccountStatusDisabled {
 			account = loaded
 			return nil
@@ -294,6 +297,7 @@ func (s *AccountService) changeStatus(
 		if err != nil {
 			return err
 		}
+		// Enable / Unlock 允许修复历史脏数据，不拦截根账号。
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
 			return err
 		}
@@ -337,6 +341,9 @@ func (s *AccountService) ResetMFA(ctx context.Context, in AccountOperationInput)
 	if err := s.auth.runTx(ctx, func(txCtx context.Context) error {
 		loaded, err := s.auth.targetAccount(txCtx, in.TargetAccountID)
 		if err != nil {
+			return err
+		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthMFAReset, "reset_mfa"); err != nil {
 			return err
 		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
@@ -416,10 +423,12 @@ type AccountSummary struct {
 	Status       domain.AccountStatus
 	MerchantID   string
 	TokenVersion int64
-	LockedUntil  *time.Time
-	DeletedAt    *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// IsRoot 根账号标记；前端据此隐藏禁用 / 删绑等操作。
+	IsRoot      bool
+	LockedUntil *time.Time
+	DeletedAt   *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // AccountDetail 是账号详情；在摘要之上补充凭据与 MFA 状态。
@@ -577,6 +586,9 @@ func (s *AccountService) Lock(ctx context.Context, in LockAccountInput) error {
 		if err != nil {
 			return err
 		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthAccountLocked, "lock"); err != nil {
+			return err
+		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
 			return err
 		}
@@ -628,7 +640,11 @@ func (s *AccountService) Lock(ctx context.Context, in LockAccountInput) error {
 // Argon2 哈希在事务外完成，避免占用数据库事务（IDN-GAP-PERF-01）。
 func (s *AccountService) ResetPassword(ctx context.Context, in AccountOperationInput) (string, error) {
 	// 先校验目标账号存在且属于本端，避免对无效目标执行 Argon2。
-	if _, err := s.auth.targetAccount(ctx, in.TargetAccountID); err != nil {
+	loaded, err := s.auth.targetAccount(ctx, in.TargetAccountID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.rejectRootMutation(ctx, in.Actor, loaded, audit.ActionAuthPasswordReset, "reset_password"); err != nil {
 		return "", err
 	}
 	temporary, err := generateTemporaryPassword(s.auth.temporaryPasswordLength)
@@ -695,6 +711,9 @@ func (s *AccountService) Delete(ctx context.Context, in AccountOperationInput) e
 		if err != nil {
 			return err
 		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthAccountDeleted, "delete"); err != nil {
+			return err
+		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
 			return err
 		}
@@ -729,6 +748,9 @@ func (s *AccountService) Restore(ctx context.Context, in AccountOperationInput) 
 	if err := s.auth.runTx(ctx, func(txCtx context.Context) error {
 		loaded, err := s.auth.loadAccountAny(txCtx, in.TargetAccountID)
 		if err != nil {
+			return err
+		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthAccountRestored, "restore"); err != nil {
 			return err
 		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
@@ -788,6 +810,10 @@ func (s *AccountService) RevokeTargetSession(ctx context.Context, in AccountOper
 		if err != nil {
 			return err
 		}
+		// 根账号会话仅允许本人自助撤销；管理员视角的目标会话处置一律拒绝。
+		if err := s.rejectRootMutation(txCtx, in.Actor, account, audit.ActionAuthTokenRevoked, "revoke_session"); err != nil {
+			return err
+		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
 			return err
 		}
@@ -822,6 +848,9 @@ func (s *AccountService) RevokeTargetSessions(ctx context.Context, in AccountOpe
 	if err := s.auth.runTx(ctx, func(txCtx context.Context) error {
 		loaded, err := s.auth.targetAccount(txCtx, in.TargetAccountID)
 		if err != nil {
+			return err
+		}
+		if err := s.rejectRootMutation(txCtx, in.Actor, loaded, audit.ActionAuthTokenRevoked, "revoke_sessions"); err != nil {
 			return err
 		}
 		if err := s.auth.requireAdminStepUp(txCtx, in.Actor, in.MFACode); err != nil {
@@ -877,6 +906,7 @@ func accountSummaryOf(account *domain.Account) AccountSummary {
 		Status:       account.Status,
 		MerchantID:   account.MerchantID,
 		TokenVersion: account.TokenVersion,
+		IsRoot:       account.IsRoot,
 		LockedUntil:  account.LockedUntil,
 		DeletedAt:    account.DeletedAt,
 		CreatedAt:    account.CreatedAt,

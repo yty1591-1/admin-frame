@@ -410,8 +410,13 @@ func (s *ScimService) updateUser(
 			if err := account.Enable(now); err != nil {
 				return nil, scimInvalidValue("account cannot be enabled in its current state")
 			}
-		} else if err := account.Disable(now); err != nil {
-			return nil, err
+		} else {
+			if err := s.rejectRootScimMutation(ctx, account, traceID, audit.ActionAuthScimUserDeact, "disable"); err != nil {
+				return nil, err
+			}
+			if err := account.Disable(now); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -486,6 +491,23 @@ func (s *ScimService) updateUser(
 	return view, nil
 }
 
+// rejectRootScimMutation 拦截对根账号的 SCIM 停用 / 删除；审计 best-effort（与其它 SCIM 审计一致）。
+func (s *ScimService) rejectRootScimMutation(
+	ctx context.Context,
+	account *domain.Account,
+	traceID, action, operation string,
+) error {
+	if account == nil || !account.IsRoot {
+		return nil
+	}
+	s.emitAudit(ctx, action, s.scimActor(), traceID, "scim_user", account.ID,
+		audit.OutcomeFailure, reasonRootImmutable, map[string]string{
+			"operation": operation,
+			"provider":  s.provider,
+		})
+	return apperr.Forbidden("root account is immutable")
+}
+
 // DeleteUser 软删账号：撤销会话、清理组成员与角色投影；重复删除幂等返回。
 func (s *ScimService) DeleteUser(ctx context.Context, id, traceID string) error {
 	trimmed := strings.TrimSpace(id)
@@ -505,6 +527,9 @@ func (s *ScimService) DeleteUser(ctx context.Context, id, traceID string) error 
 	if account.IsDeleted() {
 		// 幂等：重复 DELETE 返回 204，不重复写审计与撤销。
 		return nil
+	}
+	if err := s.rejectRootScimMutation(ctx, account, traceID, audit.ActionAuthAccountDeleted, "delete"); err != nil {
+		return err
 	}
 	now := s.clock.Now().UTC()
 	expectedVersion := account.Version
