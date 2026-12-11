@@ -42,8 +42,16 @@ func TestFieldSpecsCoverRobotGatewayKeys(t *testing.T) {
 	if !privateKey.Sensitive || privateKey.SecretRule == nil || privateKey.SecretRule.Algorithm != "ec-p256-pem" {
 		t.Fatalf("signing.private_key must keep SecretRule ec-p256-pem, got %+v", privateKey)
 	}
-	if byKey["robotgateway.signing.private_key_ref"].SecretRule != nil {
-		t.Fatal("private_key_ref must stay Sensitive without generation rule")
+	ref := byKey["robotgateway.signing.private_key_ref"].SecretRule
+	if ref == nil || len(ref.AllowedSources) != 1 || ref.AllowedSources[0] != configspec.SecretSourceRef {
+		t.Fatalf("private_key_ref must be ExternalRefRule, got %+v", ref)
+	}
+	if ref.EnvMissing["prod-like"] != configspec.SecretMissingSkip {
+		t.Fatalf("private_key_ref must skip missing bootstrap, got %+v", ref.EnvMissing)
+	}
+	ca := byKey["robotgateway.tunnel.client_ca_ref"].SecretRule
+	if ca == nil || len(ca.AllowedSources) != 1 || ca.AllowedSources[0] != configspec.SecretSourceRef {
+		t.Fatalf("client_ca_ref must be ExternalRefRule, got %+v", ca)
 	}
 	if got := byKey["robotgateway.token.issuer"].Default; got != "admin-frame" {
 		t.Fatalf("token.issuer default=%q", got)

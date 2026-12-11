@@ -5,6 +5,7 @@ const (
 	SecretSourceGenerate  = "generate"
 	SecretSourcePlaintext = "plaintext"
 	SecretSourceFile      = "file"
+	SecretSourceRef       = "ref" // KMS/HSM handle or opaque external reference
 )
 
 // Secret missing policies for bootstrap / startup reconciliation.
@@ -57,6 +58,19 @@ func ExternalFileRule(algorithm string, minLen int) *SecretRule {
 	return &SecretRule{
 		MinLen: minLen, Encoding: "raw", AutoGenerate: false, Algorithm: algorithm,
 		AllowedSources: []string{SecretSourceFile},
+		EnvMissing: map[string]string{
+			"non-prod":  SecretMissingSkip,
+			"prod-like": SecretMissingSkip,
+		},
+	}
+}
+
+// ExternalRefRule declares a KMS/HSM handle or other opaque reference string.
+// The stored value is the reference itself, never the referenced private material.
+func ExternalRefRule() *SecretRule {
+	return &SecretRule{
+		MinLen: 1, Encoding: "raw", AutoGenerate: false,
+		AllowedSources: []string{SecretSourceRef},
 		EnvMissing: map[string]string{
 			"non-prod":  SecretMissingSkip,
 			"prod-like": SecretMissingSkip,

@@ -32,7 +32,16 @@ const (
 	SecretSourceGenerate  = "generate"
 	SecretSourcePlaintext = "plaintext"
 	SecretSourceFile      = "file"
+	SecretSourceRef       = "ref"
 )
+
+// BootstrapPlaceholderMarker 标记启动期写入的不可投递占位材料（写入 description）。
+const BootstrapPlaceholderMarker = "[bootstrap placeholder=true]"
+
+// IsBootstrapPlaceholderDescription 报告密钥描述是否带启动占位标记。
+func IsBootstrapPlaceholderDescription(description string) bool {
+	return strings.Contains(description, BootstrapPlaceholderMarker)
+}
 
 // 启动缺项策略（精确环境或环境组）。
 const (
@@ -71,7 +80,7 @@ func (r SecretRule) Validate() error {
 	}
 	for _, source := range r.AllowedSources {
 		switch strings.ToLower(strings.TrimSpace(source)) {
-		case SecretSourceGenerate, SecretSourcePlaintext, SecretSourceFile:
+		case SecretSourceGenerate, SecretSourcePlaintext, SecretSourceFile, SecretSourceRef:
 		default:
 			return fmt.Errorf("configcenter: unsupported secret_rule allowed_source %q", source)
 		}

@@ -713,7 +713,7 @@ func (s *SecretService) materialForRotate(secret domain.Secret, source, plaintex
 			return "", apperr.BadRequest("plaintext is required")
 		}
 		return plaintext, nil
-	case domain.SecretSourceGenerate, domain.SecretSourcePlaintext, domain.SecretSourceFile:
+	case domain.SecretSourceGenerate, domain.SecretSourcePlaintext, domain.SecretSourceFile, domain.SecretSourceRef:
 		if rule == nil || !rule.AllowsSource(source) {
 			return "", apperr.BadRequest("source=" + source + " is not allowed for this secret")
 		}
@@ -728,7 +728,7 @@ func (s *SecretService) materialForRotate(secret domain.Secret, source, plaintex
 			return "", apperr.BadRequest(err.Error())
 		}
 		return value, nil
-	case domain.SecretSourcePlaintext:
+	case domain.SecretSourcePlaintext, domain.SecretSourceRef:
 		if strings.TrimSpace(plaintext) == "" {
 			return "", apperr.BadRequest("plaintext is required")
 		}

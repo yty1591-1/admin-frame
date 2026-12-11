@@ -91,7 +91,7 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 			}
 			desc := keySpec.Description
 			if policy == domain.SecretMissingPlaceholder {
-				desc = strings.TrimSpace(desc + " [bootstrap placeholder=true]")
+				desc = strings.TrimSpace(desc + " " + domain.BootstrapPlaceholderMarker)
 			}
 			secret, err = s.CreateSecret(ctx, CreateSecretInput{
 				Env: env, Namespace: namespace, Name: keySpec.Key,

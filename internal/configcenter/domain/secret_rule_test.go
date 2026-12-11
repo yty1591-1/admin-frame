@@ -35,6 +35,18 @@ func TestSecretRuleEffectivePolicy(t *testing.T) {
 	if got := fcm.EffectiveAllowedSources(); len(got) != 1 || got[0] != SecretSourceFile {
 		t.Fatalf("fcm sources=%v", got)
 	}
+
+	ref := SecretRule{
+		MinLen: 1, Encoding: "raw",
+		AllowedSources: []string{SecretSourceRef},
+		EnvMissing:     map[string]string{"prod-like": SecretMissingSkip},
+	}
+	if err := ref.Validate(); err != nil {
+		t.Fatalf("ref rule: %v", err)
+	}
+	if !ref.AllowsSource(SecretSourceRef) || ref.AllowsSource(SecretSourceGenerate) {
+		t.Fatalf("ref sources=%v", ref.EffectiveAllowedSources())
+	}
 }
 
 func TestSecretRuleMatchPlaintext(t *testing.T) {

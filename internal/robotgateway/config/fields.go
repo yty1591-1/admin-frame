@@ -13,23 +13,24 @@ const (
 
 // FieldSpecs returns robotgateway-owned configuration declarations for the config center.
 //
-// private_key must keep a SecretRule so prod-like EnsureAutoSecrets can seed a
-// placeholder ES256 PEM; refs may stay Sensitive without a generation rule.
+// private_key is local ES256 material. private_key_ref / client_ca_ref store opaque
+// references only; they never auto-seed and never accept generate/file sources.
 func FieldSpecs() []configspec.Field {
 	return []configspec.Field{
 		stringField("robotgateway.token.issuer", "admin-frame", "机器人访问令牌 iss 标识"),
 		durationField("robotgateway.token.max_ttl", "5m", "机器人访问令牌最大有效期"),
 		stringField("robotgateway.signing.kid", "v1", "机器人访问令牌签名密钥版本"),
-		sensitiveField("robotgateway.signing.private_key_ref", "KMS/HSM 中机器人签名私钥引用", nil),
+		sensitiveField("robotgateway.signing.private_key_ref", "KMS/HSM 中机器人签名私钥引用",
+			configspec.ExternalRefRule()),
 		// Must carry secret_rule: biz-api fail-fasts in prod-like when this key is
-		// missing. Nil rule would skip EnsureAutoSecrets and leave the process unbootable.
-		// ES256 (P-256) matches robotgateway token signing; rotate the placeholder in prod.
+		// missing. Local PEM generation keeps the process bootable before KMS cutover.
 		sensitiveField("robotgateway.signing.private_key",
 			"机器人 JWT 签名私钥（ES256 PEM；密钥子域，本地可生成）",
 			configspec.LocalPEMRule("ec-p256-pem")),
 		boolField("robotgateway.tunnel.enabled", false, "是否在本进程启动机器人 mTLS 隧道监听"),
 		stringField("robotgateway.tunnel.listen_addr", ":9443", "机器人 mTLS 隧道监听地址"),
-		sensitiveField("robotgateway.tunnel.client_ca_ref", "机器人设备证书 CA 引用", nil),
+		sensitiveField("robotgateway.tunnel.client_ca_ref", "机器人设备证书 CA 引用",
+			configspec.ExternalRefRule()),
 	}
 }
 
