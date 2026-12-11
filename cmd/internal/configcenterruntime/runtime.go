@@ -274,26 +274,22 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("configcenter install service: %w", err)
 	}
 
-	// 安装流程对所有环境统一（ADR-0018）：启动期只保证安装态行存在，
-	// 仅已 ready 的环境做幂等播种（补齐新增键）；pending/installing/failed
-	// 一律等待安装向导，由 deploy/compose 安装步骤或 Admin /setup/install 驱动。
+	// M4 启动自举：保证安装态行存在后，无论当前 status，均按模块声明幂等补齐
+	// 普通键与密钥，再推进为 ready；安装 HTTP 暂留双轨，但不再是唯一播种路径。
 	if _, ensureErr := installService.EnsureState(context.Background(), deps.Config.Env, domain.InstallPending); ensureErr != nil {
 		return nil, fmt.Errorf("configcenter ensure install state: %w", ensureErr)
 	}
-	state, statusErr := installService.Status(context.Background(), deps.Config.Env)
-	if statusErr != nil {
-		return nil, fmt.Errorf("configcenter install status: %w", statusErr)
+	if err := bootstrap(deps, bootstrapService, registry, sqlDB); err != nil {
+		return nil, err
 	}
-	if state.Status == domain.InstallReady {
-		if err := bootstrap(deps, bootstrapService, registry, sqlDB); err != nil {
-			return nil, err
-		}
-		if err := bootstrapSecrets(deps, secretService, registry, sqlDB); err != nil {
-			return nil, err
-		}
-		if err := probeAndDegrade(deps, installService, bootstrapService, secretService); err != nil {
-			return nil, err
-		}
+	if err := bootstrapSecrets(deps, secretService, registry, sqlDB); err != nil {
+		return nil, err
+	}
+	if _, readyErr := installService.MarkStartupReady(context.Background(), deps.Config.Env); readyErr != nil {
+		return nil, fmt.Errorf("configcenter mark startup ready: %w", readyErr)
+	}
+	if err := probeAndDegrade(deps, installService, bootstrapService, secretService); err != nil {
+		return nil, err
 	}
 
 	snapshots, err := app.NewSnapshotService(repos.items, repos.releases, repos.pointers)
