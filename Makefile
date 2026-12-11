@@ -7,7 +7,7 @@ GOIMPORTS ?= $(GO) run golang.org/x/tools/cmd/goimports@v0.30.0
 GOVULNCHECK ?= $(GO) run golang.org/x/vuln/cmd/govulncheck@v1.1.4
 PYTHON ?= python3
 
-.PHONY: build build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate \
+.PHONY: build build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate build-root-admin-recover \
 	run-admin run-biz run-c run-worker run-config run-robot-tunnel \
 	local-deps local-deps-object local-env local-migrate local-start local-stop local-restart local-status local-install local-up \
 	prod-deps prod-env prod-certs prod-vault-init prod-migrate prod-start prod-stop prod-restart prod-status prod-up \
@@ -20,7 +20,7 @@ PYTHON ?= python3
         check-authn check-deploy check-alerts check-backup check-configcenter check-doclinks check-secret-provider gitee-job ci ci-gates ci-deps mock migrate-up vuln docker docker-admin docker-push ops-image supply-chain-rehearsal \
         ci-full ci-strict ci-race image-scan
 
-build: build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate
+build: build-admin build-biz build-c build-worker build-config build-robot-tunnel build-migrate build-root-admin-recover
 
 build-admin:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/admin-api ./cmd/admin-api
@@ -42,6 +42,9 @@ build-robot-tunnel:
 
 build-migrate:
 	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/migrate ./cmd/migrate
+
+build-root-admin-recover:
+	$(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/root-admin-recover ./cmd/root-admin-recover
 
 # 业务进程按 ADR-0016 从 config-api 拉取；容器编排见 docs/guides/local-development.md。
 # 单进程排障仍可用下方 run-*（须自行 export 引导变量与 CONFIG_SERVICE_IDENTITY）。

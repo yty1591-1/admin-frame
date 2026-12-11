@@ -1,8 +1,10 @@
-// Package bootstrap 在配置台启动时幂等创建根管理员账号。
+// Package bootstrap 在配置台启动时幂等创建根管理员账号，并提供离线恢复入口。
 //
 // 迁移脚本无法用应用密钥加密登录主体，因此账号、密码凭据、角色绑定与审计事件
 // 由 config-api 在身份密钥就绪后于同一事务内写入。重复启动不覆盖已有根账号、
 // 改密或重复写审计。主体与初始口令由部署变量注入，禁止写死演练凭据。
+// 根账号口令 / MFA 丢失时由 RecoverRoot（cmd/root-admin-recover）离线重置，
+// 不提供在线找回。
 package bootstrap
 
 import (

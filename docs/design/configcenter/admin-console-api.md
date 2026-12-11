@@ -612,7 +612,7 @@ draft ──► active ──► deprecated
 | 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | **已完成（2026-12-11）**：aud=`config-console`；LoginGate 校验 `config:console:access` |
 | 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **已完成（M4，2026-12-11）**（破坏性：移除固定默认账号） |
 | 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | **已完成（2026-12-11）**：根账号处置 / 目标会话、`system_admin` 独占与角色写路径返回 40300 |
-| 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | 否 |
+| 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | **已完成（2026-12-11）**：`bootstrap.RecoverRoot` + `cmd/root-admin-recover`；runbook `docs/runbooks/root-admin-recover.md` |
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
 | 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |
 
@@ -704,13 +704,14 @@ config-api 从部署环境读取 `CONFIGCENTER_ENV`、`ADMIN_FRAME_DB_DRIVER`、
 - 根账号本人可以：自助改密、绑定或更换 MFA、管理自己的会话。
 - 拦截点放在 identity 账号用例与 iam 角色 / 绑定写路径（应用层），返回 `40300`，拦截尝试写审计。前端对根账号隐藏相关操作按钮。
 - 「拥有平台全部权限」沿用现有基线：`system_admin` 逐项授予全部 A 端权限，不写通配符（`iam.security.allow_wildcard=false`，见 `migrations/000005` 注释）。新增权限的迁移必须同时授予 `system_admin`，建议补一项启动对账或 CI 检查，防止漏授。
-- 恢复：不提供在线找回。根账号丢失口令或 MFA 时，用离线运维命令（需数据库与身份密钥访问权）重置为临时口令并置强制改密，写审计。
+- 恢复：不提供在线找回。根账号丢失口令或 MFA 时，用离线运维命令 `cmd/root-admin-recover`（需数据库写权限；不改加密主体字段故可不持主体密钥）重置为临时口令、清除 MFA、撤销会话并置强制改密，写审计。处置步骤见 [`docs/runbooks/root-admin-recover.md`](../../runbooks/root-admin-recover.md)。
 
 ### 9.5 对现有代码的影响
 
 | 位置 | 现状 | 调整 |
 |---|---|---|
-| `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量 |
+| `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量；第 16 项新增 `RecoverRoot` 离线恢复 |
+| `cmd/root-admin-recover` | 无 | 第 16 项：离线重置临时口令 / 清 MFA / 撤会话 / 写审计；见 runbook |
 | `cmd/internal/identityruntime` `ensurePlatformAdmin` | admin-api 启动时创建默认管理员 | 移除；admin-api 首启不再建号，依赖 config-api 先完成根账号引导 |
 | `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听（`:8086`），装配 identity / iam / 配置管理面；第 12 项已用本地 Peek / 快照加载 JWT、身份密钥与 Redis；根账号引导见第 14 项 |
 | `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 第 11 项移除配置管理路由注册（保留进程内刷新）；安装代理移除见第 18 项 |

@@ -64,6 +64,7 @@
    - `CONFIG_API_NAMESPACE_ALLOWLIST`（例：`admin-api:platform,identity;biz-api:platform,identity;*:platform`）
 5. 确认拉取成功后再挂流量；配置台首登强制改密。
 6. staging/prod 禁止业务密钥裸 env；须走 secretclient（CC-R-03/05）。
+7. 根账号口令 / MFA 丢失：不提供在线找回，按 [root-admin-recover.md](./root-admin-recover.md) 执行离线恢复。
 
 ### 缺键阻塞启动
 
