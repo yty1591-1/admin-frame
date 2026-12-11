@@ -1,6 +1,6 @@
 # 模块配置字段声明与配置中心播种重构规划
 
-> 版本 v0.10 · 2026-12-10 · 已评审通过（2026-12-10）；M2 完成；M3 首批密钥策略已接入
+> 版本 v0.11 · 2026-12-11 · 已评审通过（2026-12-10）；M2 完成；M3 密钥策略（含引用类）已接入
 >
 > 适用范围为各模块的字段声明、环境默认值、config-api 启动补齐及配置台元数据。与配置台改造 §7 第 12 项分别交付。本规划可通过现有 `KeySpec` 适配逐模块迁移。
 >
@@ -75,13 +75,18 @@
 
 推荐顺序为平台 → 租户 → IAM → 文件存储 → 通知 → 身份 → 机器人网关。先迁移字段结构和默认值较集中、外部依赖较少的模块，再迁移安全敏感及外部凭据较多的模块；每个模块独立完成声明、注册、覆盖测试和配置台元数据核对后再进入下一个模块。
 
-当前进度：M2 已完成。M3 首批已接入：`SecretRule` 增加 `allowed_sources` / `env_missing`；模块通过 `LocalRandomRule` / `LocalPEMRule` / `ExternalPlaintextRule` / `ExternalFileRule` 声明策略；轮换入口与 `EnsureAutoSecrets` 按声明执行；第三方凭据不再自动占位。`auth.jwt.issuer` / `audience` 仍暂留中心 overlay。下一步继续核对存量占位与 CA/KMS 引用类密钥，然后进入 M4。
+当前进度：M2 与 M3 已完成。密钥声明含来源与缺项策略；KMS/CA 引用使用 `ref` 来源与 `ExternalRefRule`；目录覆盖测试禁止敏感键缺 `secret_rule`，并禁止外部/引用类使用 `placeholder`。`auth.jwt.issuer` / `audience` 仍暂留中心 overlay。下一步进入 M4（启动补齐与安装向导下线）。
 
 ### M3 · 密钥策略接入
 
 用模块声明驱动启动生成、创建、轮换与批量导入的材料校验及来源约束。先迁移随机材料与明确由外部提供的凭据，再处理 PEM、服务账号和 CA 材料。逐字段对比旧规则、实际运行时解析逻辑及部署来源，并核对存量占位、授权及轮换情况。
 
-首批落地（2026-12-10）：共享契约扩展与四类规则助手；平台 / 身份 / 通知 / 机器人网关敏感键已标注来源与缺项策略；安装 schema 与 OpenAPI 暴露 `allowed_sources` / `env_missing`。
+落地（2026-12-10～12-11）：
+
+1. 共享契约扩展与规则助手：`LocalRandomRule` / `LocalPEMRule` / `ExternalPlaintextRule` / `ExternalFileRule` / `ExternalRefRule`。
+2. 平台 / 身份 / 通知 / 机器人网关敏感键已标注来源与缺项策略；`robotgateway.*.*_ref` 改为引用类规则。
+3. 安装 schema 与 OpenAPI 暴露 `allowed_sources`（含 `ref`）/ `env_missing`。
+4. 目录覆盖测试与占位标记常量：存量带 `[bootstrap placeholder=true]` 的密钥不得当作有效第三方凭据。
 
 ### M4 · 切换启动补齐及清理重复声明
 

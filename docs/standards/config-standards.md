@@ -190,12 +190,15 @@ value_hash  = SHA-256(plaintext)[:8]（仅比对，不可逆）
 - `secret_rule` 必须声明长度、编码（`base64url` / `hex` / `raw`）、算法、前缀、`auto_generate`，
   以及允许来源 `allowed_sources` 与缺项策略 `env_missing`。
 - 算法约定：空/`random`；`rsa-pem`；`ec-p256-pem`；`fcm-sa-json`（仅文件导入）。
-- 来源约定：`generate` / `plaintext` / `file`；创建与轮换入口按声明拒绝未授权来源。
-- 缺项策略：`generate` 生成可用本地材料；`placeholder` 仅显式声明时写入不可投递占位；
-  `require` 缺失阻断；`skip` 留给运维后续提供。第三方凭据默认 `skip`，禁止自动占位。
+- 来源约定：`generate` / `plaintext` / `file` / `ref`；创建与轮换入口按声明拒绝未授权来源。
+  `ref` 仅承载 KMS/HSM 句柄或 CA 引用字符串，不得写入被引用的私钥/证书明文。
+- 缺项策略：`generate` 生成可用本地材料；`placeholder` 仅显式声明时写入不可投递占位
+  （description 含 `[bootstrap placeholder=true]`）；`require` 缺失阻断；`skip` 留给运维后续提供。
+  第三方凭据与引用类默认 `skip`，禁止自动占位。
 - 未声明 `allowed_sources` / `env_missing` 时按算法与 `auto_generate` 兼容推导，便于逐模块迁移。
-- 无 `secret_rule` 且 `required` 缺失时 fail-fast。
+- 敏感键必须声明 `secret_rule`；无 `secret_rule` 且 `required` 缺失时 fail-fast。
 - 生成值只返回指纹；不得回显、不得落日志、不得写入快照。
+- 存量库若仍含占位标记密钥，不得视为有效第三方凭据；须经受控轮换或导入替换后再投递。
 
 ### 5.4 生命周期
 
