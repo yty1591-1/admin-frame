@@ -238,7 +238,7 @@ Reviewer 抽检：
 | misspell / gocritic / whitespace / nakedret / usestdlibvars | 风格增强 |
 | 本文件 + `ARCHITECTURE.md` §8.7 | 规范正文 |
 
-注释类硬约束见 `COMMENT_STANDARDS.md`（C-01～C-10），二者同时满足方可合并。
+注释类硬约束见 `comment-standards.md`（C-01～C-11，含简体中文），二者同时满足方可合并。
 
 ---
 

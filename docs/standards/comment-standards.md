@@ -4,8 +4,8 @@
 > **效力**：与 `docs/architecture/overview.md` 同等；违反则 MR **不得合并**  
 > **适用范围**：本仓库全部 Go 代码（含 `pkg/`、`internal/`、`cmd/`）  
 > **执行方式**：人工 Review + `golangci-lint`（`revive` exported / package-comments、`nolintlint`）门禁  
-> **最后更新**：2026-10-13  
-> **变更方式**：修改本规范须同步更新架构文档对应小节与 `.golangci.yml`，经架构 Owner Review
+> **最后更新**：2026-12-11  
+> **变更方式**：修改本规范须同步更新架构文档对应小节、`.cursor/rules/comment-standards.mdc` 与 `.trae/rules/comment-standards.md`（内容保持一致），以及 `.golangci.yml`（若触及可机器校验项），经架构 Owner Review
 
 ---
 
@@ -31,6 +31,7 @@
 | C-08 | 安全/隐私相关行为（脱敏、Token、PII、权限）必须在注释中标明约束 | Review |
 | C-09 | 领域不变量、状态机合法迁移、幂等语义写在类型或方法旁，不得只藏在 PR 描述里 | Review |
 | C-10 | 注释与代码不一致视为缺陷；改行为必须改注释（同 MR） | Review |
+| C-11 | 注释正文必须使用**简体中文**；禁止以英文句子作为注释主体（标识符、专有名词、错误码原文除外） | Review |
 
 **测试文件**：`_test.go` 中的导出符号（如 `TestXxx` 以外的 Helper）若导出，同样适用 C-02；包测试可用 `package foo_test` 而无包注释要求（由 lint 配置排除）。
 
@@ -77,11 +78,15 @@ var ErrNotFound = &Error{code: CodeNotFound}
 - 接受 `context.Context`：注明取消/超时如何影响行为（若非显然）。
 - 非线程安全或要求调用方同步的类型：必须写明。
 
-### 3.3 中英文
+### 3.3 语言（简体中文硬约束）
 
-- 本仓库允许**中文** godoc；名称部分保持标识符原文。
-- 句子完整；中文以 `。` 结尾，英文以 `.` 结尾（二选一，同一符号内勿混用）。
-- 对外可能开源的 `pkg/` 优先中文清晰或中英并列，禁止无上下文的黑话缩写。
+- **注释正文必须使用简体中文**（C-11）：包注释、导出 godoc、非导出说明、`//nolint` 原因、忽略 error 的说明均适用。
+- 标识符、类型名、错误码、配置键、算法名、协议字段等**专有名词保持原文**，嵌在中文句子中即可。
+- 导出注释仍须以声明名称开头（C-03），例如：`// EnsureAutoSecrets 按声明缺项策略幂等补齐敏感键。`
+- 句子完整，中文以 `。` 结尾；同一段注释内不得中英整句混排（专有名词除外）。
+- `pkg/` 同样使用简体中文；禁止整段英文 godoc，禁止无上下文的黑话缩写。
+- 反例：`// Ensures idempotent secret bootstrap for prod-like envs.`  
+  正例：`// EnsureAutoSecrets 对敏感键按声明缺项策略幂等补齐。`
 
 ### 3.4 分组常量 / 变量
 
