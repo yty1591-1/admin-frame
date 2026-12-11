@@ -64,9 +64,7 @@ type Runtime struct {
 	Hot *hotconfig.Holder
 	// Secrets 是业务密钥用例（M2）；管理面 wrap / config-api unwrap。
 	Secrets *app.SecretService
-	// Install 是首次安装 Handler（ADR-0017）；config-api 挂载。
-	Install *configcenterrest.InstallHandler
-	// InstallService 供运行时内部查询安装态。
+	// InstallService 供运行时内部查询安装态与启动自举推进 ready。
 	InstallService *app.InstallService
 	// ResetDefaults 是启动自愈 Handler（ADR-0018）：把取值非法的键重置为声明默认值。
 	ResetDefaults *configcenterrest.ResetDefaultsHandler
@@ -198,9 +196,6 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if deps == nil || deps.Config == nil || deps.IDs == nil {
 		return nil, fmt.Errorf("configcenter config-api requires platform deps")
 	}
-	if err := app.RequireSetupTokenConfigured(deps.Config.Env); err != nil {
-		return nil, err
-	}
 	emitter := buildEmitter(deps)
 	service := opts.Service
 	if service == "" {
@@ -275,7 +270,7 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	}
 
 	// M4 启动自举：保证安装态行存在后，无论当前 status，均按模块声明幂等补齐
-	// 普通键与密钥，再推进为 ready；安装 HTTP 暂留双轨，但不再是唯一播种路径。
+	// 普通键与密钥，再推进为 ready。安装 HTTP 与 SETUP_TOKEN 已下线。
 	if _, ensureErr := installService.EnsureState(context.Background(), deps.Config.Env, domain.InstallPending); ensureErr != nil {
 		return nil, fmt.Errorf("configcenter ensure install state: %w", ensureErr)
 	}
@@ -307,15 +302,6 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	installHandler, err := configcenterrest.NewInstallHandler(configcenterrest.InstallHandlerConfig{
-		Install: installService, DeployEnv: deployEnv,
-		WithinTx: func(ctx context.Context, fn func(context.Context) error) error {
-			return withinTx(ctx, sqlDB, fn)
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
 	resetDefaultsHandler, err := configcenterrest.NewResetDefaultsHandler(configcenterrest.ResetDefaultsHandlerConfig{
 		Reset: bootstrapService, DeployEnv: deployEnv,
 		WithinTx: func(ctx context.Context, fn func(context.Context) error) error {
@@ -333,7 +319,6 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	return &Runtime{
 		Handler:        handler,
 		Internal:       internal,
-		Install:        installHandler,
 		InstallService: installService,
 		ResetDefaults:  resetDefaultsHandler,
 		Watcher:        watcher,

@@ -56,11 +56,7 @@ func run() error {
 	// 先 Resolve 再 Validate：JWT / identity 明文只来自 secretclient。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；缺失时由装配阶段决定是否致命。
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
@@ -68,7 +64,7 @@ func run() error {
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
 	hashKey, mfaSecret, err := secretruntime.ResolveIdentitySecretsFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending || platformconfig.IsLocalDevEnv(boot.Env) {
+		if platformconfig.IsLocalDevEnv(boot.Env) {
 			hashKey, mfaSecret = "", ""
 		} else {
 			return fmt.Errorf("identity secrets: %w", err)
@@ -82,9 +78,9 @@ func run() error {
 	}
 	if secretErr != nil {
 		// 生产 / 预发必须启动失败：缺签名私钥意味着机器人通道整体不可用，
-		// 静默跳过只会把问题推迟成「接口 404」。本地与首次安装允许降级，
+		// 静默跳过只会把问题推迟成「接口 404」。本地允许降级，
 		// 由 registerRobotGatewayToken 登记 /readyz 检查项。
-		if deployenv.IsProdLike(boot.Env) && !boot.InstallPending {
+		if deployenv.IsProdLike(boot.Env) {
 			return fmt.Errorf("robotgateway signing key: %w", secretErr)
 		}
 		robotGatewayPrivateKey = ""

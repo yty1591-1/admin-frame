@@ -31,11 +31,6 @@ type snapshotConfigAPI struct {
 
 func (f *snapshotConfigAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case r.URL.Path == "/internal/v1/install/status":
-		writeJSON(w, http.StatusOK, map[string]any{
-			"code": 0,
-			"data": map[string]any{"env": "dev", "status": "ready"},
-		})
 	case r.URL.Path == "/internal/v1/configs/repair/reset-defaults":
 		f.handleReset(w, r)
 	case strings.HasPrefix(r.URL.Path, "/internal/v1/configs/"):

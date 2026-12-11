@@ -136,11 +136,6 @@ configCenter:
   cacheDir: /var/configcenter-cache
   # 是否挂载缓存卷；首次部署须先起 config-api。
   cacheVolume: true
-  # ADR-0017：prod-like 安装 setup token（仅注入 config 工作负载）。
-  installSetupToken:
-    secretName: ""
-    key: setup_token
-
 
 # 额外环境变量（Secret 引用示例见 values-prod.yaml）。
 env: []

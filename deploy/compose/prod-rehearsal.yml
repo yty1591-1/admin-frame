@@ -1,4 +1,4 @@
-# 本机 prod 演练入口：基础设施 + Vault + mTLS 五进程应用栈。
+﻿# 本机 prod 演练入口：基础设施 + Vault + mTLS 五进程应用栈。
 #
 # 能力：MySQL + Redis（鉴权）+ RustFS + Vault（file 存储）+ 应用进程。
 # 口令 / root token / 自签证书均为演练固定值，禁止用于任何真实环境。
@@ -11,7 +11,6 @@
 # config-api 内部 8085 / 控制台 8086、admin 8081、biz 8082、c 8083、worker 8090。
 # 与 local/ci compose 端口冲突时请先停掉另一套。
 #
-# 最小启动：不自动 begin/apply/complete；业务配置请用 Admin /setup/install。
 
 name: admin-frame-prod-rehearsal
 
@@ -28,7 +27,6 @@ x-prod-env: &prod-env
   CONFIGCENTER_CACHE_DIR: ${CONFIGCENTER_CACHE_DIR:-/tmp/configcenter-cache-prod}
   CONFIGCENTER_KEK_DRIVER: vault
   CONFIGCENTER_VAULT_TRANSIT_KEY: ${CONFIGCENTER_VAULT_TRANSIT_KEY:-configcenter}
-  CONFIG_INSTALL_SETUP_TOKEN: ${CONFIG_INSTALL_SETUP_TOKEN:-prod-rehearsal-install-setup-token-32b}
   VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
   CONFIG_API_URL: ${CONFIG_API_URL:-https://config-api:8085}
   CONFIG_API_ADDR: ":8085"

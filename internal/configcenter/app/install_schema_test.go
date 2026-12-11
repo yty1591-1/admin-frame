@@ -1,8 +1,7 @@
-package app_test
+﻿package app_test
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -60,7 +59,6 @@ func schemaSpecs(t *testing.T) *spec.Registry {
 
 func newSchemaServices(t *testing.T) (*app.InstallService, *memory.Repositories, *fakeEmitter) {
 	t.Helper()
-	t.Setenv("CONFIG_INSTALL_SETUP_TOKEN", "test-setup-token-32chars-xxxxxx")
 	repos := memory.New()
 	registry := schemaSpecs(t)
 	emitter := &fakeEmitter{}
@@ -75,7 +73,6 @@ func newSchemaServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
 		Options:  options,
-		SetupTok: os.Getenv("CONFIG_INSTALL_SETUP_TOKEN"),
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

@@ -54,16 +54,12 @@ func run() error {
 	// 先 Resolve 再 Validate：JWT / identity 明文只来自 secretclient。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	hashKey, mfaSecret, err := secretruntime.ResolveIdentitySecretsFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending || platformconfig.IsLocalDevEnv(boot.Env) {
-			// 安装未完成或 local/dev：回退空值，由 applyLocalIdentityPIIKeys / 占位完成监听。
+		if platformconfig.IsLocalDevEnv(boot.Env) {
+			// local/dev：回退空值，由 applyLocalIdentityPIIKeys 注入固定开发密钥。
 			hashKey, mfaSecret = "", ""
 		} else {
 			return fmt.Errorf("identity secrets: %w", err)
@@ -76,7 +72,7 @@ func run() error {
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
 	redisPassword, _ := secretruntime.ResolveRedisPasswordFromEnv(ctx, boot.Env)
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
-	// gaps 在装配退出时回传：缺必填键时改走 setup-only，避免带病装配（ADR-0018）。
+	// gaps 在装配退出时回传：缺必填键时 fail-fast，指向配置台与部署变量。
 	var bootGaps []string
 	var bootValues map[string]string
 	gapsKnown := false
@@ -140,22 +136,17 @@ func run() error {
 	appCfg, err := appconfig.LoadFromValues(buildValues)
 	build := httpserver.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime}
 	if gapsKnown && len(bootGaps) > 0 {
-		if err != nil {
-			log.Printf("admin-api: config incomplete (%v); entering setup-only mode: %s", err, strings.Join(bootGaps, ", "))
-		} else {
-			log.Printf("admin-api: missing required keys; entering setup-only mode: %s", strings.Join(bootGaps, ", "))
-		}
-		return runSetupOnly(ctx, boot, bootGaps, build)
+		return fmt.Errorf("admin-api: missing required config keys (%s); fix via config console or deploy vars",
+			strings.Join(bootGaps, ", "))
 	}
 	if err != nil {
 		// 注册表看不出缺键（例如只有配置校验层才要求的值）时再判一次：
 		// 填占位值能过校验即视为「缺值阻塞」；只能把值改回声明默认值才过则视为
-		// 「值非法」（ADR-0018 决策 3 / 待定 1）。两者都判不出则保持 fail-fast。
+		// 「值非法」。缺值与非法值均 fail-fast，由运维在配置台或部署侧修复。
 		heal := healStartupConfig(ctx, boot, bootValues, err, validateValues, configboot.Load)
 		if len(heal.Gaps) > 0 {
-			log.Printf("admin-api: config validation failed (%v); missing values block startup, entering setup-only mode: %s",
+			return fmt.Errorf("admin-api: config validation failed (%v); missing values (%s); fix via config console or deploy vars",
 				err, strings.Join(heal.Gaps, ", "))
-			return runSetupOnly(ctx, boot, heal.Gaps, build)
 		}
 		// 自愈成功后重试一次装配；仍不通过则保留 fail-fast，不带病启动。
 		if heal.Reloaded {
@@ -242,28 +233,12 @@ func run() error {
 			return registerRoutes(deps, mux, built, identityBuilt, appCfg)
 		},
 	})
-	// 对象存储装配失败（缺桶/区域、凭据无效、端点不可达）不退出：降级为
-	// setup-only，让运维经 /setup/install 重新配置对象存储后重启。
-	// 其余装配错误保持 fail-fast，不带病运行（ADR-0018 决策 3）。
+	// 对象存储装配失败同样 fail-fast：运维在配置台修正 storage.* 后重启。
 	if runErr != nil && errors.Is(runErr, platform.ErrStorageUnavailable) {
-		gaps := storageHealGaps()
-		log.Printf("admin-api: storage unavailable (%v); entering setup-only mode to reconfigure storage: %s",
-			runErr, strings.Join(gaps, ", "))
-		return runSetupOnly(context.Background(), boot, gaps, build)
+		return fmt.Errorf("admin-api: storage unavailable (%w); fix platform/storage.* via config console then restart",
+			runErr)
 	}
 	return runErr
-}
-
-// storageHealGaps 返回对象存储自愈时需在向导中确认的键（namespace/key）。
-//
-// 只列非敏感连接参数：AK/SK 由向导按需填写，且任何接口都不回显，
-// 列入 gaps 只会让 /readyz 文案泄露键名而无助于排障。
-func storageHealGaps() []string {
-	return []string{
-		"platform/storage.driver",
-		"platform/storage.s3.bucket",
-		"platform/storage.s3.region",
-	}
 }
 
 // applyLocalIdentityPIIKeys 在缺少托管密钥时填充本地 PII 摘要/加密密钥环。

@@ -1,4 +1,4 @@
-package rest_test
+﻿package rest_test
 
 import (
 	"context"
@@ -41,7 +41,7 @@ func newResetFixture(t *testing.T) *rest.ResetDefaultsHandler {
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options: options, SetupTok: "test-setup-token-32chars-xxxxxx",
+		Options: options,
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

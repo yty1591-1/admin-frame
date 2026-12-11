@@ -33,18 +33,6 @@ paths:
     $ref: './paths/internal/secrets.yaml#/internal-v1-configs-secrets-resolve'
   /internal/v1/configs/repair/reset-defaults:
     $ref: './paths/internal/repair.yaml#/internal-v1-configs-repair-reset-defaults'
-  /internal/v1/install/status:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-status'
-  /internal/v1/install/schema:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-schema'
-  /internal/v1/install/begin:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-begin'
-  /internal/v1/install/apply:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-apply'
-  /internal/v1/install/import:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-import'
-  /internal/v1/install/complete:
-    $ref: './paths/internal/install.yaml#/internal-v1-install-complete'
   /healthz:
     get:
       tags: [probe]

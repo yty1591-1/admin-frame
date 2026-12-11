@@ -59,6 +59,19 @@ require_grep() {
   fi
 }
 
+# require_absent_grep <文件> <正则> <说明>
+require_absent_grep() {
+  if [[ ! -f "$1" ]]; then
+    ok "$3（文件已不存在）"
+    return
+  fi
+  if grep -Eq "$2" "$1"; then
+    fail "$3（仍在 $1 匹配到 /$2/）"
+  else
+    ok "$3"
+  fi
+}
+
 echo "==> CC-01: migration pair and config tables"
 require_file "migrations/000031_create_config_center.up.sql" "配置中心迁移 up"
 require_file "migrations/000031_create_config_center.down.sql" "配置中心迁移 down"
@@ -166,35 +179,29 @@ done
 require_grep "cmd/config-api/main.go" "NewConfigAPI" "config-api 自举入口"
 require_grep "cmd/config-api/main.go" \
   "/internal/v1/configs/notifications" "config-api 注册长轮询"
-require_grep "cmd/config-api/main.go" \
-  "/internal/v1/install/status" "config-api 注册安装态（ADR-0017）"
+require_grep "cmd/config-api/main.go" "ensureRootAdmin" "config-api 根账号引导"
+require_absent_grep "cmd/config-api/main.go" \
+  "/internal/v1/install/" "config-api 已下线安装 HTTP"
+require_absent_grep "cmd/admin-api/register.go" \
+  "registerInstallProxy\|NewInstallProxy" "admin-api 已下线安装代理"
+require_absent_grep "cmd/admin-api/main.go" \
+  "runSetupOnly" "admin-api 缺键改为 fail-fast"
 require_file "api/openapi/paths/internal/configs.yaml" "internal OpenAPI 拉取路径"
-require_file "api/openapi/paths/internal/install.yaml" "internal OpenAPI 安装路径"
 require_file "migrations/000037_create_config_install_state.up.sql" "安装态迁移 up"
 require_grep "api/openapi/internal.yaml" \
   "internal-v1-configs-env-namespace" "internal OpenAPI 登记拉取路径"
-require_grep "api/openapi/internal.yaml" \
-  "internal-v1-install-status" "internal OpenAPI 登记安装态"
-require_grep "api/openapi/internal.yaml" \
-  "internal-v1-install-schema" "internal OpenAPI 登记向导 schema"
-require_file "api/openapi/paths/admin/install.yaml" "admin 安装向导代理 OpenAPI 路径"
-require_grep "api/openapi/admin.yaml" \
-  "admin-v1-install-status" "admin OpenAPI 登记安装向导代理"
-require_grep "api/openapi/admin.yaml" \
-  "admin-v1-install-schema" "admin OpenAPI 登记向导 schema"
+require_absent_grep "api/openapi/internal.yaml" \
+  "internal-v1-install-" "internal OpenAPI 已移除安装路径"
+require_absent_grep "api/openapi/admin.yaml" \
+  "admin-v1-install-" "admin OpenAPI 已移除安装代理路径"
 require_file "migrations/000038_config_install_repair_mode.up.sql" "安装态 repair 迁移 up"
 require_file "migrations/000038_config_install_repair_mode.down.sql" "安装态 repair 迁移 down"
 require_grep "migrations/000038_config_install_repair_mode.up.sql" \
   "repair_keys" "迁移新增 repair 白名单列（ADR-0018）"
-require_grep "api/openapi/components.yaml" \
-  "repair_keys" "安装态契约含 repair 白名单"
-require_grep "api/openapi/schemas/internal/install.yaml" \
-  "remaining_gaps" "apply 响应含剩余阻塞键"
-require_file "internal/platform/setup_only.go" "启动降级态运行器（ADR-0018）"
-require_grep "internal/platform/setup_only.go" \
-  "SETUP-ONLY MODE: missing required keys" "降级态日志首行可 grep"
-require_grep "cmd/admin-api/setup_only.go" \
-  "runSetupOnly" "admin-api 缺键时降级装配"
+require_grep "cmd/internal/configcenterruntime/runtime.go" \
+  "MarkStartupReady" "config-api 启动推进 ready"
+require_grep "internal/configcenter/app/install.go" \
+  "func \(s \*InstallService\) MarkStartupReady" "启动自举 MarkStartupReady"
 require_grep "cmd/internal/configboot/gaps.go" \
   "func MissingRequired" "必填缺值判定（与 status.gaps 同源）"
 require_grep "cmd/biz-api/main.go" \
@@ -214,26 +221,12 @@ require_grep "internal/configcenter/app/install.go" \
   "already have values in the active release" "声明白名单拒绝已有值的键"
 require_grep "internal/configcenter/app/bootstrap.go" \
   "func \(s \*BootstrapService\) CheckRefs" "声明键存在性校验"
-require_grep "api/openapi/paths/internal/install.yaml" \
-  "declared_keys" "internal 契约登记声明白名单"
-require_grep "api/openapi/paths/admin/install.yaml" \
-  "declared_keys" "admin 契约登记声明白名单"
-require_grep "api/openapi/paths/internal/install.yaml" \
-  "internal-v1-install-import" "internal 契约登记安装导入"
-require_grep "api/openapi/paths/admin/install.yaml" \
-  "admin-v1-install-import" "admin 契约登记安装导入"
-require_grep "api/openapi/internal.yaml" \
-  "internal-v1-install-import" "internal OpenAPI 登记安装导入"
-require_grep "api/openapi/admin.yaml" \
-  "admin-v1-install-import" "admin OpenAPI 登记安装导入"
 require_grep "internal/configcenter/app/install_import.go" \
-  "func \(s \*InstallService\) Import" "安装导入用例"
+  "func \(s \*InstallService\) Import" "安装导入用例（应用层保留）"
 require_grep "internal/configcenter/spec/env_constraints.go" \
   "func CheckEnvConstraint" "导入环境硬约束"
-require_grep "cmd/config-api/main.go" \
-  "/internal/v1/install/import" "config-api 注册安装导入"
-require_grep "cmd/internal/configboot/install_proxy.go" \
-  "/admin/v1/install/import" "admin 安装导入代理"
+require_grep "cmd/internal/configboot/install.go" \
+  "PingConfigAPIReady" "业务进程探测 config-api /readyz"
 require_file "internal/configcenter/app/reset_defaults.go" \
   "启动自愈：取值非法时重置为声明默认值（ADR-0018 待定 1）"
 require_grep "internal/configcenter/app/reset_defaults.go" \

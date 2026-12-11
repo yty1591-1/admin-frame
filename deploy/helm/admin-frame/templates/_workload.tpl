@@ -96,7 +96,6 @@ spec:
           resources:
             {{- toYaml $w.resources | nindent 12 }}
           {{- $ccEnabled := and $root.Values.configCenter.enabled (ne $key "config") }}
-          {{- $installTok := and (eq $key "config") $root.Values.configCenter.installSetupToken.secretName }}
           {{- $tunnelTLS := and $w.tunnel $w.tunnel.enabled (($w.tunnel).tls).secretName }}
           {{- $tunnelServer := and $w.tunnel $w.tunnel.enabled }}
           {{- $tunnelChart := (($root.Values.workloads).tunnel) }}
@@ -154,13 +153,6 @@ spec:
             {{- end }}
             - name: CONFIGCENTER_CACHE_DIR
               value: {{ $root.Values.configCenter.cacheDir | quote }}
-            {{- end }}
-            {{- if $installTok }}
-            - name: CONFIG_INSTALL_SETUP_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $root.Values.configCenter.installSetupToken.secretName }}
-                  key: {{ $root.Values.configCenter.installSetupToken.key | default "setup_token" }}
             {{- end }}
             {{- if $tunnelClient }}
             # 亲和开启时，此Service仅提供注册表查询入口，随后直连目标Pod。

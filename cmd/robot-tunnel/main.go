@@ -312,9 +312,8 @@ func startProbeHTTP(
 			}
 		}
 		if boot != nil && boot.ConfigAPIURL != "" {
-			st, err := configboot.FetchInstallStatus(readyCtx, boot.ConfigAPIURL, boot.HTTPClient)
-			if err != nil || !configboot.IsInstallReady(st.Status) {
-				http.Error(w, "config center install not ready", http.StatusServiceUnavailable)
+			if err := configboot.PingConfigAPIReady(readyCtx, boot.ConfigAPIURL, boot.HTTPClient); err != nil {
+				http.Error(w, "config-api not ready", http.StatusServiceUnavailable)
 				return
 			}
 		}

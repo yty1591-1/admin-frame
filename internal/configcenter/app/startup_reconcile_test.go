@@ -1,4 +1,4 @@
-package app_test
+﻿package app_test
 
 import (
 	"context"
@@ -28,7 +28,6 @@ func TestMarkStartupReadyAfterBaseline(t *testing.T) {
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids, Options: options,
-		SetupTok: "test-setup-token-32chars-xxxxxx",
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

@@ -1,9 +1,8 @@
-package app_test
+﻿package app_test
 
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 )
 
 func TestInstallStateMachine(t *testing.T) {
-	t.Setenv("CONFIG_INSTALL_SETUP_TOKEN", "test-setup-token-32chars-xxxxxx")
 	repos := memory.New()
 	registry := testSpecs(t)
 	emitter := &fakeEmitter{}
@@ -28,21 +26,14 @@ func TestInstallStateMachine(t *testing.T) {
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
 		Options:  app.Options{Service: "config-api", Now: func() time.Time { return testNow }},
-		SetupTok: os.Getenv("CONFIG_INSTALL_SETUP_TOKEN"),
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	ctx := context.Background()
-	actor := app.Actor{SubjectID: "system:setup-token", ActorType: "system", Channel: "admin"}
+	actor := app.Actor{SubjectID: "system:startup-reconcile", ActorType: "system", Channel: "admin"}
 	if _, err := install.EnsureState(ctx, "prod", domain.InstallPending); err != nil {
 		t.Fatalf("ensure: %v", err)
-	}
-	if err := install.RequireSetupToken("wrong"); err == nil {
-		t.Fatal("expected unauthorized")
-	}
-	if err := install.RequireSetupToken("test-setup-token-32chars-xxxxxx"); err != nil {
-		t.Fatalf("token: %v", err)
 	}
 	begun, err := install.Begin(ctx, app.BeginInput{Env: "prod", Owner: "owner-a", Actor: actor})
 	if err != nil {

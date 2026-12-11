@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -23,11 +22,9 @@ const (
 	DefaultInstallLease = 15 * time.Minute
 	// ResourceTypeInstall 审计资源类型。
 	ResourceTypeInstall = "config_install"
-	setupTokenEnv       = "CONFIG_INSTALL_SETUP_TOKEN" //nolint:gosec // G101: 环境变量名常量，非凭据。
-	setupTokenHeader    = "X-Config-Install-Token"     //nolint:gosec // G101: 请求头名常量，非凭据。
 )
 
-// InstallService 管理首次安装状态机与 apply/complete（ADR-0017）。
+// InstallService 管理安装态与启动自举（HTTP 安装面向导已下线）。
 type InstallService struct {
 	install   domain.InstallRepository
 	pointers  domain.PointerRepository
@@ -38,7 +35,6 @@ type InstallService struct {
 	ids       id.Generator
 	now       func() time.Time
 	lease     time.Duration
-	setupTok  string
 
 	probeCacheAt  time.Time
 	probeCacheEnv string
@@ -55,11 +51,10 @@ type InstallServiceConfig struct {
 	Emitter   audit.Emitter
 	IDs       id.Generator
 	Options   Options
-	Lease     time.Duration
-	SetupTok  string
+	Lease time.Duration
 }
 
-// NewInstallService 构造安装用例。
+// NewInstallService 构造安装态用例（启动自举 / Gaps / 探测降级；HTTP 安装面已下线）。
 func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 	switch {
 	case cfg.Install == nil:
@@ -83,10 +78,6 @@ func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 	if lease <= 0 {
 		lease = DefaultInstallLease
 	}
-	tok := strings.TrimSpace(cfg.SetupTok)
-	if tok == "" {
-		tok = strings.TrimSpace(os.Getenv(setupTokenEnv))
-	}
 	return &InstallService{
 		install:   cfg.Install,
 		pointers:  cfg.Pointers,
@@ -97,35 +88,7 @@ func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 		ids:       cfg.IDs,
 		now:       now,
 		lease:     lease,
-		setupTok:  tok,
 	}, nil
-}
-
-// SetupTokenHeader 返回写路径鉴权头名。
-func SetupTokenHeader() string { return setupTokenHeader }
-
-// RequireSetupToken 校验 setup token；prod-like 未配置 token 时拒绝。
-func (s *InstallService) RequireSetupToken(provided string) error {
-	want := strings.TrimSpace(s.setupTok)
-	got := strings.TrimSpace(provided)
-	if want == "" {
-		return apperr.Unauthorized("setup token is not configured")
-	}
-	if !secureTokenEqual(want, got) {
-		return apperr.Unauthorized("invalid setup token")
-	}
-	return nil
-}
-
-// RequireSetupTokenConfigured 在启动时断言 token 已配置。
-//
-// 所有环境统一走安装流程（ADR-0018），因此 token 不再按 prod-like 豁免：
-// 缺失时安装态只能停在 pending，业务进程无法就绪。
-func RequireSetupTokenConfigured(env string) error {
-	if strings.TrimSpace(os.Getenv(setupTokenEnv)) == "" {
-		return fmt.Errorf("%s is required for env %q (install wizard is the only seeding path)", setupTokenEnv, env)
-	}
-	return nil
 }
 
 // EnsureState 保证 env 有安装态行；initial 为无行时的初始 status。
@@ -871,17 +834,6 @@ func newInstallOwner() string {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
 	return "install-" + hex.EncodeToString(buf[:])
-}
-
-func secureTokenEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var v byte
-	for i := 0; i < len(a); i++ {
-		v |= a[i] ^ b[i]
-	}
-	return v == 0
 }
 
 func truncateErr(msg string, limit int) string {

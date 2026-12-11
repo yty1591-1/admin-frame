@@ -75,11 +75,7 @@ func run(replayDLQ string, sweepCertifications bool, robotSweep robotSessionSwee
 	// prod-like 快照含 auth.mode=jwt；Validate 前须注入 secretclient 解析的签名密钥。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；解析失败不在此退出，
 	// 交由 Opening 阶段按 opts 判定（worker 无降级，缺凭据即 fail-fast）。
@@ -304,9 +300,8 @@ func startWorkerHTTP(
 			return
 		}
 		if boot != nil && boot.ConfigAPIURL != "" {
-			st, err := configboot.FetchInstallStatus(pingCtx, boot.ConfigAPIURL, boot.HTTPClient)
-			if err != nil || !configboot.IsInstallReady(st.Status) {
-				http.Error(w, "config center install not ready", http.StatusServiceUnavailable)
+			if err := configboot.PingConfigAPIReady(pingCtx, boot.ConfigAPIURL, boot.HTTPClient); err != nil {
+				http.Error(w, "config-api not ready", http.StatusServiceUnavailable)
 				return
 			}
 		}

@@ -30,8 +30,6 @@ func TestLoadRequiresEveryNamespaceFromRemoteOrCache(t *testing.T) {
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/internal/v1/install/status":
-					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"env": "dev", "status": "ready"}})
 				case "/internal/v1/configs/dev/platform":
 					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"env": "dev", "namespace": "platform", "values": map[string]string{"log.level": "info"}}})
 				default:

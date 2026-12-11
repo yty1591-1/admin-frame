@@ -2,13 +2,10 @@ package main
 
 import (
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 
 	appconfig "github.com/admin-frame/admin-frame/cmd/internal/appconfig"
 	"github.com/admin-frame/admin-frame/cmd/internal/auditruntime"
-	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
 	configcenterruntime "github.com/admin-frame/admin-frame/cmd/internal/configcenterruntime"
 	featureflagruntime "github.com/admin-frame/admin-frame/cmd/internal/featureflagruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/filestoreruntime"
@@ -16,7 +13,6 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/notificationruntime"
 	robotgatewayruntime "github.com/admin-frame/admin-frame/cmd/internal/robotgatewayruntime"
 	"github.com/admin-frame/admin-frame/cmd/internal/robottunnelclient"
-	"github.com/admin-frame/admin-frame/cmd/internal/secretruntime"
 	tenantruntime "github.com/admin-frame/admin-frame/cmd/internal/tenantruntime"
 	auditadmin "github.com/admin-frame/admin-frame/internal/audit/transport/admin"
 	featureflagadmin "github.com/admin-frame/admin-frame/internal/featureflag/transport/admin"
@@ -94,9 +90,6 @@ func registerRoutes(deps *platform.Deps, mux *http.ServeMux, rt *iamRuntime,
 	if cerr != nil {
 		deps.Logger.Warn("configcenter runtime unavailable, live refresh disabled", "error", cerr)
 	}
-	// ADR-0017：安装向导经 admin-api 代理到 config-api（mTLS），无 JWT。
-	// 向导迁到配置台控制台面见清单第 18 项。
-	registerInstallProxy(deps, mux)
 	// M1-7：管理面进程内动态刷新（5s ±20%）；未配置快照公钥时为空操作。
 	if configRT != nil {
 		configRT.StartRefresh(deps, 0)
@@ -246,26 +239,6 @@ func robotGatewayEmitter(deps *platform.Deps) audit.Emitter {
 		}
 	}
 	return slogEmitter
-}
-
-// registerInstallProxy 挂载 /admin/v1/install/* → config-api（mTLS 客户端）。
-func registerInstallProxy(deps *platform.Deps, mux *http.ServeMux) {
-	base := strings.TrimSpace(os.Getenv("CONFIG_API_URL"))
-	if base == "" {
-		deps.Logger.Warn("install proxy skipped: CONFIG_API_URL empty")
-		return
-	}
-	env := ""
-	if deps != nil && deps.Config != nil {
-		env = deps.Config.Env
-	}
-	client, err := secretruntime.LoadClientHTTPFromEnvFor(env)
-	if err != nil {
-		deps.Logger.Warn("install proxy skipped: mTLS client unavailable", "error", err)
-		return
-	}
-	configboot.NewInstallProxy(base, client).Register(mux)
-	deps.Logger.Info("install proxy enabled", "upstream", base)
 }
 
 // tenantSessionRevoker 提取 identity 的租户会话撤销器；身份域未启用时返回 nil。

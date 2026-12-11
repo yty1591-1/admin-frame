@@ -1,9 +1,8 @@
-package app_test
+﻿package app_test
 
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -17,7 +16,6 @@ import (
 // newResetFixture 构造已完成首装的配置中心，用于验证「重置为默认值」。
 func newResetFixture(t *testing.T) (*app.BootstrapService, *memory.Repositories, *fakeEmitter) {
 	t.Helper()
-	t.Setenv("CONFIG_INSTALL_SETUP_TOKEN", "test-setup-token-32chars-xxxxxx")
 	repos := memory.New()
 	registry := spec.NewRegistry()
 	registry.MustRegister(
@@ -51,7 +49,6 @@ func newResetFixture(t *testing.T) (*app.BootstrapService, *memory.Repositories,
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
 		Options:  options,
-		SetupTok: os.Getenv("CONFIG_INSTALL_SETUP_TOKEN"),
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

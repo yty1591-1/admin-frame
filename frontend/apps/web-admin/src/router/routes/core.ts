@@ -67,17 +67,6 @@ const coreRoutes: RouteRecordRaw[] = [
       },
     ],
   },
-  {
-    component: () => import('#/views/_core/install/index.vue'),
-    meta: {
-      hideInMenu: true,
-      hideInTab: true,
-      ignoreAccess: true,
-      title: $t('install.brandSubtitle'),
-    },
-    name: 'ConfigInstall',
-    path: '/setup/install',
-  },
 ];
 
 export { coreRoutes, fallbackNotFoundRoute };

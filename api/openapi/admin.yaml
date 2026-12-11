@@ -99,12 +99,6 @@ servers:
 tags:
   - name: probe
     description: 存活/就绪/版本（无需鉴权）
-  - name: install
-    description: |
-      安装向导代理（ADR-0017 / ADR-0018）。安装期业务配置尚未播种，A 端无可用 JWT，
-      因此四个端点均不鉴权；写操作凭 `X-Config-Install-Token`（与 config-api 的
-      `CONFIG_INSTALL_SETUP_TOKEN` 一致）由 config-api 校验，请求经 admin-api 以 mTLS
-      转发到 `/internal/v1/install/*`，响应与错误码原样透传。
   - name: iam
     description: |
       RBAC / IAM 管理。写接口要求 `If-Match` 或 body `version` 与当前版本一致（乐观锁），
@@ -133,18 +127,6 @@ paths:
     $ref: './paths/admin/probe.yaml#/readyz'
   /version:
     $ref: './paths/admin/probe.yaml#/version'
-  /admin/v1/install/status:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-status'
-  /admin/v1/install/schema:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-schema'
-  /admin/v1/install/begin:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-begin'
-  /admin/v1/install/apply:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-apply'
-  /admin/v1/install/import:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-import'
-  /admin/v1/install/complete:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-complete'
   /admin/v1/auth/login:
     $ref: './paths/admin/auth.yaml#/admin-v1-auth-login'
   /admin/v1/auth/refresh:

@@ -52,11 +52,7 @@ func run() error {
 	// 先 Resolve 再 Validate：JWT / identity 明文只来自 secretclient。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；缺失时由装配阶段决定是否致命。
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
@@ -64,7 +60,7 @@ func run() error {
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
 	hashKey, mfaSecret, err := secretruntime.ResolveIdentitySecretsFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending || platformconfig.IsLocalDevEnv(boot.Env) {
+		if platformconfig.IsLocalDevEnv(boot.Env) {
 			hashKey, mfaSecret = "", ""
 		} else {
 			return fmt.Errorf("identity secrets: %w", err)

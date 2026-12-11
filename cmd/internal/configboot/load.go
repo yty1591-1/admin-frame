@@ -20,7 +20,7 @@ type Result struct {
 	Values map[string]string
 	Client *configclient.Client
 	Env    string
-	// InstallPending 为 true 时表示配置中心尚未 ready；Values 来自代码默认值兜底。
+	// InstallPending 已废弃：启动自举后不再以安装态兜底；字段保留为兼容旧调用，恒为 false。
 	InstallPending bool
 	HTTPClient     *http.Client
 	ConfigAPIURL   string
@@ -28,7 +28,8 @@ type Result struct {
 
 // Load 拉取配置：远端成功写缓存；失败读缓存；都没有则返回错误。
 //
-// ADR-0017：若安装态非 ready，允许用 key spec 默认值完成进程监听（InstallPending=true）。
+// M4：不再查询安装态 HTTP；config-api 启动自举未完成时由拉取失败 fail-fast，
+// 运维应检查配置台与部署变量。
 func Load(ctx context.Context) (*Result, error) {
 	base := strings.TrimSpace(os.Getenv("CONFIG_API_URL"))
 	identity := strings.TrimSpace(os.Getenv("CONFIG_SERVICE_IDENTITY"))
@@ -43,20 +44,6 @@ func Load(ctx context.Context) (*Result, error) {
 	httpClient, err := secretruntime.LoadClientHTTPFromEnvFor(env)
 	if err != nil {
 		return nil, err
-	}
-
-	statusCtx, statusCancel := context.WithTimeout(ctx, 2*time.Second)
-	installStatus, statusErr := FetchInstallStatus(statusCtx, base, httpClient)
-	statusCancel()
-	if statusErr == nil && !IsInstallReady(installStatus.Status) {
-		values, buildErr := BuildSpecDefaultValues()
-		if buildErr != nil {
-			return nil, fmt.Errorf("configboot: build defaults while install pending: %w", buildErr)
-		}
-		return &Result{
-			Values: values, Env: env, InstallPending: true,
-			HTTPClient: httpClient, ConfigAPIURL: base,
-		}, nil
 	}
 
 	source, err := configclient.NewHTTPSource(configclient.HTTPSourceConfig{
