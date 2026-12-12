@@ -45,7 +45,10 @@ import {
 } from '#/api';
 import { isConflict } from '#/api/errors';
 
+import ArrayValueEditor from '../components/ArrayValueEditor.vue';
 import FlagDrawer from '../components/FlagDrawer.vue';
+import MapValueEditor from '../components/MapValueEditor.vue';
+import ObjectValueEditor from '../components/ObjectValueEditor.vue';
 import SecretDrawer from '../components/SecretDrawer.vue';
 import VersionDrawer from '../components/VersionDrawer.vue';
 
@@ -62,12 +65,31 @@ const ENV_VALUES = new Set(CONFIG_ENV_OPTIONS.map((item) => item.value));
 const STATUS_VALUES = new Set(CONFIG_ITEM_STATUS_OPTIONS.map((i) => i.value));
 
 const TYPE_LABELS: Record<string, string> = {
+  array: '列表',
   bool: '开关',
   duration: '时长',
   int: '整数',
   json: 'JSON',
+  map: '映射',
+  number: '数值',
+  object: '对象',
   string: '字符串',
 };
+
+const STRUCTURED_TYPES = new Set(['array', 'map', 'object']);
+
+function draftFromValue(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'boolean' || typeof value === 'number') {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
+function isBoolOn(value: unknown) {
+  return value === true || value === 'true';
+}
 
 const STATUS_TAGS: Record<string, { color?: string; label: string }> = {
   active: { color: 'success', label: '生效' },
@@ -128,6 +150,12 @@ const jsonOpen = ref(false);
 const jsonTarget = ref<ConfigItem | null>(null);
 const jsonDraft = ref('');
 const jsonError = ref('');
+
+const structuredOpen = ref(false);
+const structuredTarget = ref<ConfigItem | null>(null);
+const structuredDraft = ref<unknown>(null);
+const structuredError = ref('');
+const structuredEditorRef = ref<{ error?: string } | null>(null);
 
 const secretOpen = ref(false);
 const activeSecret = ref<ConfigSecret | null>(null);
@@ -198,7 +226,7 @@ const requiredRelatedKeys = computed(() => {
   const required = new Map<string, string>();
   for (const item of items.value) {
     if (item.value_type !== 'bool') continue;
-    if (drafts[item.id] !== 'true') continue;
+    if (!isBoolOn(drafts[item.id])) continue;
     for (const related of metaOf(item.key)?.related_keys ?? []) {
       required.set(related, item.key);
     }
@@ -212,6 +240,9 @@ function requiredBySource(item: ConfigItem): string | undefined {
 
 function isDraftEmpty(item: ConfigItem): boolean {
   if (item.value_type === 'bool') return false;
+  if (STRUCTURED_TYPES.has(item.value_type)) {
+    return isEmptyValue(item.value);
+  }
   return !String(drafts[item.id] ?? '').trim();
 }
 
@@ -221,10 +252,17 @@ function isRelatedEmpty(item: ConfigItem): boolean {
 }
 
 function relatedCallout(item: ConfigItem): string {
-  if (item.value_type !== 'bool' || drafts[item.id] !== 'true') return '';
+  if (item.value_type !== 'bool' || !isBoolOn(drafts[item.id])) return '';
   const keys = metaOf(item.key)?.related_keys ?? [];
   if (!keys.length) return '';
   return `开启后必须配置 ${keys.map((key) => splitKey(key).name).join('、')}。`;
+}
+
+function structuredActionLabel(type: string) {
+  if (type === 'array') return '编辑列表';
+  if (type === 'map') return '编辑映射';
+  if (type === 'object') return '编辑对象';
+  return '编辑';
 }
 
 function missingRelatedKeys(switchItem: ConfigItem): string[] {
@@ -311,7 +349,7 @@ async function load() {
     secrets.value = secretData.items;
     declared.value = keyData.items;
     for (const item of itemData.items) {
-      drafts[item.id] = item.value ?? '';
+      drafts[item.id] = draftFromValue(item.value);
     }
     const maxPage = Math.max(1, Math.ceil(allRows.value.length / pageSize.value));
     if (page.value > maxPage) page.value = maxPage;
@@ -324,8 +362,16 @@ async function load() {
   }
 }
 
-async function saveItem(item: ConfigItem, value = drafts[item.id] ?? '') {
-  if (item.value_type === 'bool' && value === 'true') {
+function isEmptyValue(value: unknown) {
+  if (value === undefined || value === null) return true;
+  if (typeof value === 'string') return !value.trim();
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === 'object') return Object.keys(value as object).length === 0;
+  return false;
+}
+
+async function saveItem(item: ConfigItem, value: unknown = drafts[item.id] ?? '') {
+  if (item.value_type === 'bool' && isBoolOn(value)) {
     const missing = missingRelatedKeys(item);
     if (missing.length) {
       message.warning(`开启前请先配置：${missing.join('、')}`);
@@ -333,7 +379,7 @@ async function saveItem(item: ConfigItem, value = drafts[item.id] ?? '') {
     }
   }
 
-  if (requiredBySource(item) && !String(value).trim()) {
+  if (requiredBySource(item) && isEmptyValue(value)) {
     message.warning(`${item.key} 不能为空`);
     return false;
   }
@@ -343,11 +389,11 @@ async function saveItem(item: ConfigItem, value = drafts[item.id] ?? '') {
     const updated = await updateConfigItemValueApi(item.id, {
       change_summary: '保存配置值',
       expected_version: item.version,
-      value: String(value),
+      value,
     });
     message.success('已保存');
     Object.assign(item, updated);
-    drafts[item.id] = updated.value ?? '';
+    drafts[item.id] = draftFromValue(updated.value);
     return true;
   } catch (error) {
     if (
@@ -386,14 +432,75 @@ function openJson(item: ConfigItem) {
 
 async function submitJson() {
   if (!jsonTarget.value) return;
+  let parsed: unknown;
   try {
-    JSON.parse(jsonDraft.value || 'null');
+    parsed = JSON.parse(jsonDraft.value || 'null');
   } catch {
     jsonError.value = 'JSON 格式不正确';
     return;
   }
-  const ok = await saveItem(jsonTarget.value, jsonDraft.value);
+  const ok = await saveItem(jsonTarget.value, parsed);
   if (ok) jsonOpen.value = false;
+}
+
+function defaultStructuredValue(item: ConfigItem): unknown {
+  const meta = metaOf(item.key);
+  switch (item.value_type) {
+    case 'array': {
+      return Array.isArray(item.value)
+        ? JSON.parse(JSON.stringify(item.value))
+        : Array.isArray(meta?.default)
+          ? JSON.parse(JSON.stringify(meta.default))
+          : [];
+    }
+    case 'map': {
+      return item.value && typeof item.value === 'object' && !Array.isArray(item.value)
+        ? JSON.parse(JSON.stringify(item.value))
+        : meta?.default && typeof meta.default === 'object' && !Array.isArray(meta.default)
+          ? JSON.parse(JSON.stringify(meta.default))
+          : {};
+    }
+    case 'object': {
+      return item.value && typeof item.value === 'object' && !Array.isArray(item.value)
+        ? JSON.parse(JSON.stringify(item.value))
+        : meta?.default && typeof meta.default === 'object' && !Array.isArray(meta.default)
+          ? JSON.parse(JSON.stringify(meta.default))
+          : {};
+    }
+    default: {
+      return item.value ?? null;
+    }
+  }
+}
+
+function openStructured(item: ConfigItem) {
+  structuredTarget.value = item;
+  structuredDraft.value = defaultStructuredValue(item);
+  structuredError.value = '';
+  structuredOpen.value = true;
+}
+
+function structuredTitle(item: ConfigItem | null) {
+  if (!item) return '编辑配置值';
+  const label =
+    item.value_type === 'array'
+      ? '列表'
+      : item.value_type === 'map'
+        ? '映射'
+        : '对象';
+  return `编辑${label}：${splitKey(item.key).name}`;
+}
+
+async function submitStructured() {
+  if (!structuredTarget.value) return;
+  const editorError = structuredEditorRef.value?.error;
+  if (editorError) {
+    structuredError.value = editorError;
+    return;
+  }
+  structuredError.value = '';
+  const ok = await saveItem(structuredTarget.value, structuredDraft.value);
+  if (ok) structuredOpen.value = false;
 }
 
 function openSecret(secret: ConfigSecret) {
@@ -684,7 +791,7 @@ onMounted(async () => {
                       <div class="min-w-0 flex-1">
                         <Switch
                           v-if="row.item.value_type === 'bool'"
-                          :checked="drafts[row.item.id] === 'true'"
+                          :checked="isBoolOn(drafts[row.item.id])"
                           @update:checked="
                             (checked) => {
                               drafts[row.item.id] = checked ? 'true' : 'false';
@@ -696,6 +803,12 @@ onMounted(async () => {
                           @click="openJson(row.item)"
                         >
                           编辑 JSON
+                        </Button>
+                        <Button
+                          v-else-if="STRUCTURED_TYPES.has(row.item.value_type)"
+                          @click="openStructured(row.item)"
+                        >
+                          {{ structuredActionLabel(row.item.value_type) }}
                         </Button>
                         <template v-else>
                           <Select
@@ -746,6 +859,13 @@ onMounted(async () => {
                           @click="openJson(row.item)"
                         >
                           编辑 JSON
+                        </Button>
+                        <Button
+                          v-else-if="STRUCTURED_TYPES.has(row.item.value_type)"
+                          type="link"
+                          @click="openStructured(row.item)"
+                        >
+                          {{ structuredActionLabel(row.item.value_type) }}
                         </Button>
                         <Button
                           v-else
@@ -911,6 +1031,38 @@ onMounted(async () => {
       />
       <div v-if="jsonError" class="text-destructive mt-1 text-xs">
         {{ jsonError }}
+      </div>
+    </Modal>
+
+    <Modal
+      v-model:open="structuredOpen"
+      :confirm-loading="savingId === structuredTarget?.id"
+      ok-text="保存"
+      :title="structuredTitle(structuredTarget)"
+      :width="520"
+      @ok="submitStructured"
+    >
+      <ArrayValueEditor
+        v-if="structuredTarget?.value_type === 'array'"
+        ref="structuredEditorRef"
+        v-model="structuredDraft"
+        :element-type="metaOf(structuredTarget.key)?.element_type"
+        :unique-items="metaOf(structuredTarget.key)?.unique_items"
+      />
+      <MapValueEditor
+        v-else-if="structuredTarget?.value_type === 'map'"
+        ref="structuredEditorRef"
+        v-model="structuredDraft"
+        :map-value-type="metaOf(structuredTarget.key)?.map_value_type"
+      />
+      <ObjectValueEditor
+        v-else-if="structuredTarget?.value_type === 'object'"
+        ref="structuredEditorRef"
+        v-model="structuredDraft"
+        :fields="metaOf(structuredTarget.key)?.object_fields"
+      />
+      <div v-if="structuredError" class="text-destructive mt-2 text-xs">
+        {{ structuredError }}
       </div>
     </Modal>
 

@@ -29,6 +29,12 @@ function hash(value: string) {
   return h.toString(16).padStart(8, '0');
 }
 
+/** 对任意 JSON 值做稳定字符串化后再哈希；字符串仍按原文哈希以兼容旧标量 mock。 */
+function hashValue(value: unknown) {
+  if (typeof value === 'string') return hash(value);
+  return hash(JSON.stringify(value ?? null));
+}
+
 const NAMESPACE_TITLES: Record<string, string> = {
   filestore: '文件存储',
   identity: '身份与登录',
@@ -195,6 +201,82 @@ export const declaredKeys: ConfigDeclaredKey[] = [
     sensitive: false,
     value_type: 'duration',
   },
+  {
+    default: ['admin', 'biz', 'c', 'worker', 'internal'],
+    deprecated: false,
+    description: 'JWT 期望 audience 列表',
+    element_type: 'string',
+    group: 'auth.jwt',
+    hot_whitelist: false,
+    key: 'auth.jwt.audience',
+    owner: 'team-platform',
+    reload_mode: 'startup',
+    required: true,
+    sensitive: false,
+    unique_items: true,
+    value_type: 'array',
+  },
+  {
+    default: [],
+    deprecated: false,
+    description: 'M2M 可授予的权限码白名单',
+    element_type: 'string',
+    group: 'identity.m2m',
+    hot_whitelist: false,
+    key: 'identity.m2m.allowed_scopes',
+    owner: 'team-identity',
+    reload_mode: 'startup',
+    required: false,
+    sensitive: false,
+    unique_items: true,
+    value_type: 'array',
+  },
+  {
+    default: {},
+    deprecated: false,
+    description: 'SCIM 组显示名到 A 端角色 code 的映射',
+    group: 'identity.scim',
+    hot_whitelist: false,
+    key: 'identity.scim.group_role_map',
+    map_value_type: 'string',
+    owner: 'team-identity',
+    reload_mode: 'startup',
+    required: false,
+    sensitive: false,
+    value_type: 'map',
+  },
+  {
+    default: ['avatar', 'attachment', 'contract', 'receipt', 'export'],
+    deprecated: false,
+    description: '启用的文件类别白名单；不在列表内的类别上传即拒绝',
+    element_type: 'string',
+    group: 'filestore',
+    hot_whitelist: false,
+    key: 'filestore.allowed_categories',
+    owner: 'team-platform',
+    reload_mode: 'startup',
+    required: false,
+    sensitive: false,
+    unique_items: true,
+    value_type: 'array',
+  },
+  {
+    default: { host: '127.0.0.1', port: 8080 },
+    deprecated: false,
+    description: '测试用 object 夹具（非生产键）',
+    group: 'demo',
+    hot_whitelist: false,
+    key: 'demo.endpoint',
+    object_fields: [
+      { name: 'host', required: true, value_type: 'string' },
+      { name: 'port', required: true, value_type: 'int' },
+    ],
+    owner: 'team-platform',
+    reload_mode: 'startup',
+    required: false,
+    sensitive: false,
+    value_type: 'object',
+  },
 ];
 
 let nextItemId = 200;
@@ -207,14 +289,14 @@ let nextAuditId = 80;
 
 function seedItem(
   partial: Omit<ConfigItem, 'created_at' | 'updated_at' | 'value_hash'> & {
-    value: string;
+    value: unknown;
   },
 ): ConfigItem {
   return {
     ...partial,
     created_at: nowOffset(60 * 24),
     updated_at: nowOffset(30),
-    value_hash: hash(partial.value),
+    value_hash: hashValue(partial.value),
   };
 }
 
@@ -409,6 +491,86 @@ export const items: ConfigItem[] = [
     updated_by: 'system',
     value: '15m',
     value_type: 'duration',
+    version: 1,
+  }),
+  seedItem({
+    created_by: 'system',
+    current_version: 1,
+    description: 'JWT 期望 audience 列表',
+    env: 'dev',
+    id: '501',
+    key: 'auth.jwt.audience',
+    namespace: 'platform',
+    owner: 'team-platform',
+    sensitive: false,
+    status: 'active',
+    updated_by: 'system',
+    value: ['admin', 'biz', 'c', 'worker', 'internal'],
+    value_type: 'array',
+    version: 1,
+  }),
+  seedItem({
+    created_by: 'system',
+    current_version: 1,
+    description: 'M2M 可授予的权限码白名单',
+    env: 'dev',
+    id: '502',
+    key: 'identity.m2m.allowed_scopes',
+    namespace: 'identity',
+    owner: 'team-identity',
+    sensitive: false,
+    status: 'active',
+    updated_by: 'system',
+    value: ['config.read', 'config.write'],
+    value_type: 'array',
+    version: 1,
+  }),
+  seedItem({
+    created_by: 'system',
+    current_version: 1,
+    description: 'SCIM 组显示名到 A 端角色 code 的映射',
+    env: 'dev',
+    id: '503',
+    key: 'identity.scim.group_role_map',
+    namespace: 'identity',
+    owner: 'team-identity',
+    sensitive: false,
+    status: 'active',
+    updated_by: 'system',
+    value: { Admins: 'role.admin', Viewers: 'role.viewer' },
+    value_type: 'map',
+    version: 1,
+  }),
+  seedItem({
+    created_by: 'system',
+    current_version: 1,
+    description: '启用的文件类别白名单；不在列表内的类别上传即拒绝',
+    env: 'dev',
+    id: '504',
+    key: 'filestore.allowed_categories',
+    namespace: 'filestore',
+    owner: 'team-platform',
+    sensitive: false,
+    status: 'active',
+    updated_by: 'system',
+    value: ['avatar', 'attachment', 'contract', 'receipt', 'export'],
+    value_type: 'array',
+    version: 1,
+  }),
+  seedItem({
+    created_by: 'system',
+    current_version: 1,
+    description: '测试用 object 夹具（非生产键）',
+    env: 'dev',
+    id: '505',
+    key: 'demo.endpoint',
+    namespace: 'platform',
+    owner: 'team-platform',
+    sensitive: false,
+    status: 'active',
+    updated_by: 'system',
+    value: { host: '127.0.0.1', port: 8080 },
+    value_type: 'object',
     version: 1,
   }),
 ];
@@ -798,8 +960,8 @@ export function allocateGrantId() {
   return String(nextGrantId);
 }
 
-export function valueHash(value: string) {
-  return hash(value);
+export function valueHash(value: unknown) {
+  return hashValue(value);
 }
 
 export function isoNow() {

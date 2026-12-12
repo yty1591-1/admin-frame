@@ -29,12 +29,22 @@ const emit = defineEmits<{
 const open = defineModel<boolean>('open', { default: false });
 
 const TYPE_LABELS: Record<string, string> = {
+  array: '列表',
   bool: '开关',
   duration: '时长',
   int: '整数',
   json: 'JSON',
+  map: '映射',
+  number: '数值',
+  object: '对象',
   string: '字符串',
 };
+
+function formatValue(value: unknown) {
+  if (value === undefined || value === null) return '—';
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
 
 const loading = ref(false);
 const rows = ref<ConfigItemVersion[]>([]);
@@ -235,7 +245,7 @@ async function confirmArchive() {
         {{ formatTime(viewTarget.created_at) }}
       </DescriptionsItem>
       <DescriptionsItem label="数值">
-        <code class="font-mono text-xs">{{ viewTarget.value ?? '—' }}</code>
+        <code class="font-mono text-xs">{{ formatValue(viewTarget.value) }}</code>
       </DescriptionsItem>
     </Descriptions>
   </Modal>
@@ -252,14 +262,14 @@ async function confirmArchive() {
         <div class="text-muted-foreground mb-1">
           {{ compareLeft?.change_summary || '—' }}
         </div>
-        <code class="font-mono">{{ compareLeft?.value ?? '—' }}</code>
+        <code class="font-mono">{{ formatValue(compareLeft?.value) }}</code>
       </div>
       <div class="rounded-md border p-3">
         <div class="mb-2 font-medium">v{{ compareRight?.version ?? '—' }}</div>
         <div class="text-muted-foreground mb-1">
           {{ compareRight?.change_summary || '—' }}
         </div>
-        <code class="font-mono">{{ compareRight?.value ?? '—' }}</code>
+        <code class="font-mono">{{ formatValue(compareRight?.value) }}</code>
       </div>
     </div>
   </Modal>

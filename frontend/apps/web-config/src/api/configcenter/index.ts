@@ -53,11 +53,13 @@ export type {
   ConfigItemVersion,
   ConfigItemVersionListData,
   ConfigNamespace,
+  ConfigObjectField,
   ConfigOverviewStats,
   ConfigRelease,
   ConfigReleaseCreatePayload,
   ConfigReleaseListData,
   ConfigReleaseRollbackPayload,
   ConfigReleaseStatus,
+  ConfigScalarValueType,
   ConfigValueType,
 } from './types';

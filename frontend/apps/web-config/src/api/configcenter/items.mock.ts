@@ -47,7 +47,11 @@ export async function listConfigDeclaredKeysApi(
   await mockDelay();
   const rows = declaredKeys.filter((key) => {
     if (namespace === 'platform') {
-      return key.key.startsWith('http.');
+      return (
+        key.key.startsWith('http.') ||
+        key.key.startsWith('auth.') ||
+        key.key.startsWith('demo.')
+      );
     }
     if (namespace === 'notification') {
       return key.key.startsWith('notification.');

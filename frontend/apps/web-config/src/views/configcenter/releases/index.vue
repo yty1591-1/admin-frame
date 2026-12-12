@@ -48,10 +48,14 @@ import {
 defineOptions({ name: 'ConfigCenterReleases' });
 
 const TYPE_LABELS: Record<string, string> = {
+  array: '列表',
   bool: '开关',
   duration: '时长',
   int: '整数',
   json: 'JSON',
+  map: '映射',
+  number: '数值',
+  object: '对象',
   string: '字符串',
 };
 

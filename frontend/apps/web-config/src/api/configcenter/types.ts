@@ -4,7 +4,24 @@ export type ConfigEnv = 'dev' | 'local' | 'prod' | 'staging' | 'test';
 
 export type ConfigItemStatus = 'active' | 'archived' | 'deprecated' | 'draft';
 
-export type ConfigValueType = 'bool' | 'duration' | 'int' | 'json' | 'number' | 'string';
+export type ConfigValueType =
+  | 'array'
+  | 'bool'
+  | 'duration'
+  | 'int'
+  | 'json'
+  | 'map'
+  | 'number'
+  | 'object'
+  | 'string';
+
+/** array 元素 / map 值 / object 子字段可用的标量类型。 */
+export type ConfigScalarValueType =
+  | 'bool'
+  | 'duration'
+  | 'int'
+  | 'number'
+  | 'string';
 
 export type ConfigReleaseStatus =
   | 'active'
@@ -41,19 +58,40 @@ export interface ConfigNamespace {
   title: string;
 }
 
+/** object 类型的子字段声明（不嵌套 array/map/object）。 */
+export interface ConfigObjectField {
+  enum?: string[];
+  max_int?: number;
+  max_number?: number;
+  min_int?: number;
+  min_number?: number;
+  name: string;
+  pattern?: string;
+  required?: boolean;
+  value_type: ConfigScalarValueType;
+}
+
 export interface ConfigDeclaredKey {
-  default?: string;
+  default?: unknown;
   deprecated: boolean;
   description: string;
+  element_type?: ConfigScalarValueType;
   enum?: string[];
   group: string;
   hot_whitelist: boolean;
   key: string;
+  map_value_type?: ConfigScalarValueType;
+  max_items?: number;
+  max_keys?: number;
+  min_items?: number;
+  min_keys?: number;
+  object_fields?: ConfigObjectField[];
   owner: string;
   related_keys?: string[];
   reload_mode: 'hot' | 'startup';
   required: boolean;
   sensitive: boolean;
+  unique_items?: boolean;
   value_type: ConfigValueType;
 }
 
@@ -72,7 +110,7 @@ export interface ConfigItem {
   status: ConfigItemStatus;
   updated_at: string;
   updated_by: string;
-  value?: null | string;
+  value?: null | unknown;
   value_hash?: string;
   value_type: ConfigValueType;
   version: number;
@@ -92,13 +130,13 @@ export interface ConfigItemCreatePayload {
   key: string;
   namespace: string;
   owner?: string;
-  value?: null | string;
+  value?: null | unknown;
 }
 
 export interface ConfigItemUpdatePayload {
   change_summary?: string;
   expected_version?: number;
-  value: string;
+  value: unknown;
 }
 
 export interface ConfigItemVersion {
@@ -107,7 +145,7 @@ export interface ConfigItemVersion {
   created_by: string;
   id: string;
   item_id: string;
-  value?: null | string;
+  value?: null | unknown;
   value_hash: string;
   version: number;
 }
