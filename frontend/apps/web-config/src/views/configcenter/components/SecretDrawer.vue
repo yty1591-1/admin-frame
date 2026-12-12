@@ -60,6 +60,7 @@ const grantReason = ref('');
 const grantSubmitting = ref(false);
 
 const rotateFileName = ref('');
+const rotateFile = ref<File | null>(null);
 
 const title = computed(() =>
   props.secret ? `密钥 · ${shortName(props.secret.name)}` : '密钥',
@@ -104,7 +105,8 @@ function shortName(name: string) {
 }
 
 function onRotateFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0];
+  const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+  rotateFile.value = file;
   rotateFileName.value = file?.name ?? '';
 }
 
@@ -138,6 +140,7 @@ watch(
 function openRotate() {
   rotateReason.value = '';
   rotateFileName.value = '';
+  rotateFile.value = null;
   rotateOpen.value = true;
 }
 
@@ -149,10 +152,16 @@ async function confirmRotate() {
     message.warning('请填写原因后再提交');
     return;
   }
+  if (isFileRotate.value && !rotateFile.value) {
+    message.warning('请选择凭据文件');
+    return;
+  }
   rotateSubmitting.value = true;
   try {
     await rotateConfigSecretApi(props.secret.id, {
+      file: rotateFile.value ?? undefined,
       reason: rotateReason.value,
+      source: isFileRotate.value ? undefined : 'generate',
     });
     message.success('已轮换（明文不回显）');
     rotateOpen.value = false;
@@ -195,7 +204,9 @@ async function confirmGrant() {
 
 async function revokeGrant(grantId: string) {
   if (!props.secret) return;
-  await revokeConfigSecretGrantApi(props.secret.id, grantId);
+  await revokeConfigSecretGrantApi(props.secret.id, grantId, {
+    reason: '吊销服务授权',
+  });
   message.success('已吊销');
   await loadDetail();
 }

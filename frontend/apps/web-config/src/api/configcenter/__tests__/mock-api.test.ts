@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import {
   getConfigOverviewApi,
+  listConfigAuditsApi,
+} from '../audit.mock';
+import {
   listConfigItemsApi,
   listConfigNamespacesApi,
-  listConfigReleasesApi,
-  listConfigSecretsApi,
   updateConfigItemValueApi,
-} from '../index';
+} from '../items.mock';
+import { listConfigReleasesApi } from '../releases.mock';
+import { listConfigSecretsApi } from '../secrets.mock';
 
 describe('web-config mock configcenter api', () => {
   it('lists namespaces seeded from spec-inspired mock data', async () => {
@@ -45,10 +48,13 @@ describe('web-config mock configcenter api', () => {
     expect(data.items[0]).not.toHaveProperty('plaintext');
   });
 
-  it('returns overview stats and releases', async () => {
+  it('returns overview stats, releases and audits', async () => {
     const overview = await getConfigOverviewApi();
     expect(overview.item_total).toBeGreaterThan(0);
     const releases = await listConfigReleasesApi({ page: 1, pageSize: 10 });
     expect(releases.total).toBeGreaterThan(0);
+    const audits = await listConfigAuditsApi({ page: 1, pageSize: 10 });
+    expect(audits.total).toBeGreaterThan(0);
+    expect(audits.actions.length).toBeGreaterThan(0);
   });
 });

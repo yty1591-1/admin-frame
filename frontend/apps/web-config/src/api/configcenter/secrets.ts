@@ -6,17 +6,10 @@ import type {
   PageQuery,
 } from './types';
 
-import {
-  allocateGrantId,
-  appendAudit,
-  filterByEnvNamespace,
-  isoNow,
-  mockDelay,
-  secretAccesses,
-  secretGrants,
-  secrets,
-  secretVersions,
-} from './mock-store';
+import { configRequestClient } from '#/api/request';
+
+import { useConfigMock } from './mode';
+import { toPageQuery } from './types';
 
 export type {
   ConfigSecret,
@@ -30,116 +23,127 @@ export interface ConfigSecretListResult {
   total: number;
 }
 
+export interface ConfigSecretRotatePayload {
+  /** 文件轮换时附带的 File；有 file 时走 multipart。 */
+  file?: File;
+  plaintext?: string;
+  reason: string;
+  /** generate | plaintext；文件轮换固定 source=file。 */
+  source?: 'generate' | 'plaintext';
+}
+
+async function mock() {
+  return import('./secrets.mock');
+}
+
 export async function listConfigSecretsApi(params: {
   env?: string;
   namespace?: string;
   page?: number;
   pageSize?: number;
 }): Promise<ConfigSecretListResult> {
-  await mockDelay();
-  const rows = filterByEnvNamespace(secrets, params.env, params.namespace);
-  return { items: rows, total: rows.length };
+  if (useConfigMock()) {
+    return (await mock()).listConfigSecretsApi(params);
+  }
+  return configRequestClient.get('/secrets', {
+    params: toPageQuery(params),
+  });
 }
 
 export async function getConfigSecretApi(id: string): Promise<ConfigSecret> {
-  await mockDelay();
-  const secret = secrets.find((row) => row.id === id);
-  if (!secret) throw new Error('密钥不存在');
-  return { ...secret };
+  if (useConfigMock()) {
+    return (await mock()).getConfigSecretApi(id);
+  }
+  return configRequestClient.get(`/secrets/${encodeURIComponent(id)}`);
 }
 
-export async function listConfigSecretVersionsApi(id: string): Promise<ConfigSecretVersion[]> {
-  await mockDelay();
-  return [...(secretVersions[id] ?? [])];
+export async function listConfigSecretVersionsApi(
+  id: string,
+): Promise<ConfigSecretVersion[]> {
+  if (useConfigMock()) {
+    return (await mock()).listConfigSecretVersionsApi(id);
+  }
+  const data = await configRequestClient.get<{
+    items: ConfigSecretVersion[];
+    total: number;
+  }>(`/secrets/${encodeURIComponent(id)}/versions`);
+  return data.items;
 }
 
-export async function listConfigSecretGrantsApi(id: string): Promise<ConfigSecretGrant[]> {
-  await mockDelay();
-  return secretGrants.filter((row) => row.secret_id === id && !row.revoked_at);
+export async function listConfigSecretGrantsApi(
+  id: string,
+): Promise<ConfigSecretGrant[]> {
+  if (useConfigMock()) {
+    return (await mock()).listConfigSecretGrantsApi(id);
+  }
+  const data = await configRequestClient.get<{
+    items: ConfigSecretGrant[];
+    total: number;
+  }>(`/secrets/${encodeURIComponent(id)}/grants`);
+  return data.items;
 }
 
 export async function listConfigSecretAccessesApi(
   id: string,
-  _params: PageQuery = {},
+  params: PageQuery = {},
 ): Promise<ConfigSecretAccess[]> {
-  await mockDelay();
-  const secret = secrets.find((row) => row.id === id);
-  if (!secret) return [];
-  return secretAccesses.filter((row) => row.secret_name === secret.name);
+  if (useConfigMock()) {
+    return (await mock()).listConfigSecretAccessesApi(id, params);
+  }
+  const data = await configRequestClient.get<{
+    items: ConfigSecretAccess[];
+    total: number;
+  }>(`/secrets/${encodeURIComponent(id)}/accesses`, {
+    params: toPageQuery(params),
+  });
+  return data.items;
 }
 
 export async function rotateConfigSecretApi(
   id: string,
-  payload: { reason: string },
+  payload: ConfigSecretRotatePayload,
 ): Promise<ConfigSecret> {
-  await mockDelay();
-  if (!payload.reason.trim()) throw new Error('请填写原因后再提交');
-  const secret = secrets.find((row) => row.id === id);
-  if (!secret) throw new Error('密钥不存在');
-  const next = (secret.active_version ?? secret.version) + 1;
-  const fingerprint = Math.random().toString(16).slice(2, 10);
-  const versions = secretVersions[id] ?? (secretVersions[id] = []);
-  for (const row of versions) {
-    if (row.status === 'active') row.status = 'grace';
+  if (useConfigMock()) {
+    return (await mock()).rotateConfigSecretApi(id, { reason: payload.reason });
   }
-  versions.unshift({
-    algorithm: secret.algorithm,
-    created_at: isoNow(),
-    created_by: 'config-ops',
-    fingerprint,
-    status: 'active',
-    version: next,
+  const path = `/secrets/${encodeURIComponent(id)}/rotate`;
+  if (payload.file) {
+    return configRequestClient.upload(path, {
+      file: payload.file,
+      reason: payload.reason,
+      source: 'file',
+    });
+  }
+  return configRequestClient.post(path, {
+    plaintext: payload.plaintext,
+    reason: payload.reason,
+    source: payload.source ?? 'generate',
   });
-  secret.active_version = next;
-  secret.version += 1;
-  secret.fingerprint = fingerprint;
-  secret.updated_at = isoNow();
-  secret.updated_by = 'config-ops';
-  appendAudit({
-    action: 'config.secret.rotate',
-    actor: 'config-ops',
-    result: 'success',
-    summary: `轮换 ${secret.name}：${payload.reason}`,
-    target: `${secret.env}/${secret.namespace}/${secret.name}`,
-    trace_id: `tr-rot-${secret.id}`,
-  });
-  return { ...secret };
 }
 
 export async function createConfigSecretGrantApi(
   id: string,
   payload: { reason: string; service_identity: string },
 ): Promise<ConfigSecretGrant> {
-  await mockDelay();
-  if (!payload.service_identity.trim()) throw new Error('请填写服务身份');
-  if (!payload.reason.trim()) throw new Error('请填写原因后再提交');
-  const secret = secrets.find((row) => row.id === id);
-  if (!secret) throw new Error('密钥不存在');
-  const grant: ConfigSecretGrant = {
-    created_at: isoNow(),
-    created_by: 'config-ops',
-    env: secret.env,
-    id: allocateGrantId(),
-    namespace: secret.namespace,
-    permission: 'resolve',
-    secret_id: id,
-    service_identity: payload.service_identity.trim(),
-  };
-  secretGrants.unshift(grant);
-  appendAudit({
-    action: 'config.secret.grant',
-    actor: 'config-ops',
-    result: 'success',
-    summary: `授权 ${secret.name} → ${grant.service_identity}`,
-    target: `${secret.env}/${secret.namespace}/${secret.name}`,
-    trace_id: `tr-grant-${grant.id}`,
-  });
-  return grant;
+  if (useConfigMock()) {
+    return (await mock()).createConfigSecretGrantApi(id, payload);
+  }
+  return configRequestClient.post(
+    `/secrets/${encodeURIComponent(id)}/grants`,
+    payload,
+  );
 }
 
-export async function revokeConfigSecretGrantApi(secretId: string, grantId: string): Promise<void> {
-  await mockDelay();
-  const grant = secretGrants.find((row) => row.id === grantId && row.secret_id === secretId);
-  if (!grant) throw new Error('授权不存在');
-  grant.revoked_at = isoNow();
+export async function revokeConfigSecretGrantApi(
+  secretId: string,
+  grantId: string,
+  payload: { reason: string } = { reason: 'revoke grant' },
+): Promise<void> {
+  if (useConfigMock()) {
+    return (await mock()).revokeConfigSecretGrantApi(secretId, grantId);
+  }
+  await configRequestClient.post(
+    `/secrets/${encodeURIComponent(secretId)}/grants/${encodeURIComponent(grantId)}/revoke`,
+    payload,
+  );
 }

@@ -5,11 +5,15 @@ export default defineConfig(async () => {
     application: {},
     vite: {
       server: {
-        // mock 模式不依赖后端；代理仅匹配 API 前缀，避免吃掉 /configcenter 页面路由
+        // 配置台控制台面 :8086；双前缀原样转发，避免吃掉 /configcenter 页面路由
         proxy: {
+          '/admin/v1': {
+            changeOrigin: true,
+            target: 'http://localhost:8086',
+          },
           '/config/v1': {
             changeOrigin: true,
-            target: 'http://localhost:8081',
+            target: 'http://localhost:8086',
           },
         },
       },

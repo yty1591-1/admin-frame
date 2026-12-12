@@ -19,12 +19,16 @@ export function useAppConfig(
     VITE_GLOB_API_URL,
     VITE_GLOB_AUTH_DINGDING_CORP_ID,
     VITE_GLOB_AUTH_DINGDING_CLIENT_ID,
+    VITE_GLOB_CONFIG_API_URL,
   } = config;
 
   const applicationConfig: ApplicationConfig = {
     apiURL: VITE_GLOB_API_URL,
     auth: {},
   };
+  if (VITE_GLOB_CONFIG_API_URL) {
+    applicationConfig.configApiURL = VITE_GLOB_CONFIG_API_URL;
+  }
   if (VITE_GLOB_AUTH_DINGDING_CORP_ID && VITE_GLOB_AUTH_DINGDING_CLIENT_ID) {
     applicationConfig.auth.dingding = {
       clientId: VITE_GLOB_AUTH_DINGDING_CLIENT_ID,

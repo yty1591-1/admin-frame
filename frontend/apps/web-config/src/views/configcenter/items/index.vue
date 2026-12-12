@@ -43,6 +43,7 @@ import {
   listConfigSecretsApi,
   updateConfigItemValueApi,
 } from '#/api';
+import { isConflict } from '#/api/errors';
 
 import FlagDrawer from '../components/FlagDrawer.vue';
 import SecretDrawer from '../components/SecretDrawer.vue';
@@ -291,16 +292,18 @@ async function load() {
   try {
     const [itemData, secretData, keyData] = await Promise.all([
       listConfigItemsApi({
+        all: true,
         env: env.value,
+        include_value: true,
         keyword: keyword.value.trim() || undefined,
         namespace: namespace.value,
-        page: 1,
-        pageSize: 100,
         status: status.value,
       }),
       listConfigSecretsApi({
         env: env.value,
         namespace: namespace.value,
+        page: 1,
+        pageSize: 100,
       }),
       listConfigDeclaredKeysApi(namespace.value),
     ]);
@@ -348,8 +351,9 @@ async function saveItem(item: ConfigItem, value = drafts[item.id] ?? '') {
     return true;
   } catch (error) {
     if (
-      error instanceof Error &&
-      (error as Error & { code?: string }).code === 'conflict'
+      isConflict(error) ||
+      (error instanceof Error &&
+        (error as Error & { code?: string }).code === 'conflict')
     ) {
       conflictMessage.value = `${splitKey(item.key).name} 的版本已经变了，不能覆盖刚才的修改。`;
       conflictOpen.value = true;

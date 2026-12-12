@@ -620,6 +620,7 @@ export const releases: ConfigRelease[] = [
     description: '通知回调调优',
     env: 'dev',
     id: '6',
+    item_count: 2,
     items: [
       {
         config_key: 'notification.enabled',
@@ -644,12 +645,13 @@ export const releases: ConfigRelease[] = [
     strategy: 'all',
     updated_at: nowOffset(60 * 4),
   },
-  {
+{
     created_at: nowOffset(60 * 30),
     created_by: 'bob',
     description: 'HTTP 超时草案',
     env: 'dev',
     id: '5',
+    item_count: 1,
     items: [
       {
         config_key: 'http.timeout',
@@ -667,12 +669,13 @@ export const releases: ConfigRelease[] = [
     strategy: 'all',
     updated_at: nowOffset(60 * 28),
   },
-  {
+{
     created_at: nowOffset(60 * 80),
     created_by: 'alice',
     description: '身份域基线',
     env: 'dev',
     id: '4',
+    item_count: 1,
     items: [
       {
         config_key: 'identity.access_ttl',
@@ -690,7 +693,7 @@ export const releases: ConfigRelease[] = [
     status: 'rolled_back',
     strategy: 'all',
     updated_at: nowOffset(60 * 60),
-  },
+  }
 ];
 
 export const audits: ConfigAuditRecord[] = [

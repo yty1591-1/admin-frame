@@ -29,13 +29,17 @@ export default defineConfig({
         },
       },
     },
+    // mock-api 冒烟用例依赖本地 mock-store，不连 config-api
+    env: {
+      VITE_USE_MOCK: 'true',
+    },
     exclude: ['**/node_modules/**', '**/dist/**', '**/e2e/**'],
     coverage: {
       enabled: true,
       provider: 'v8',
       reporter: ['text-summary', 'json-summary'],
       reportsDirectory: './.coverage',
-      include: ['src/api/configcenter/audit.ts'],
+      include: ['src/api/configcenter/audit.mock.ts'],
       exclude: ['**/*.test.ts', '**/__tests__/**'],
       thresholds: {
         branches: 0,

@@ -262,10 +262,10 @@ async function refreshCreateItems() {
   try {
     const [itemData, keyData] = await Promise.all([
       listConfigItemsApi({
+        all: true,
         env: createForm.env,
+        include_value: true,
         namespace: createForm.namespace,
-        page: 1,
-        pageSize: 100,
         status: 'active',
       }),
       listConfigDeclaredKeysApi(createForm.namespace),
@@ -493,7 +493,7 @@ onMounted(async () => {
               </Tag>
             </template>
             <template v-else-if="column.dataIndex === 'items'">
-              {{ record.items?.length ?? 0 }}
+              {{ record.item_count ?? record.items?.length ?? 0 }}
             </template>
             <template v-else-if="column.dataIndex === 'updated_at'">
               {{ formatTime(String(text)) }}

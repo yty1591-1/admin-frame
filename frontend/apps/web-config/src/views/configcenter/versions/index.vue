@@ -71,10 +71,9 @@ const title = computed(() =>
 
 async function loadItems() {
   const data = await listConfigItemsApi({
+    all: true,
     env: env.value as 'dev',
     namespace: namespace.value,
-    page: 1,
-    pageSize: 100,
   });
   itemOptions.value = data.items.map((item) => ({
     label: item.key,

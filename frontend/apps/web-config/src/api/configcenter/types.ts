@@ -8,11 +8,8 @@ export type ConfigValueType = 'bool' | 'duration' | 'int' | 'json' | 'number' | 
 
 export type ConfigReleaseStatus =
   | 'active'
-  | 'approved'
   | 'cancelled'
   | 'draft'
-  | 'pending_review'
-  | 'rejected'
   | 'rolled_back'
   | 'superseded';
 
@@ -135,6 +132,8 @@ export interface ConfigRelease {
   description: string;
   env: ConfigEnv;
   id: string;
+  /** 快照成员条数；列表用本字段，详情另有 items。 */
+  item_count: number;
   items?: ConfigReleaseItem[];
   name: string;
   namespace: string;
@@ -169,10 +168,9 @@ export interface ConfigReleaseRollbackPayload {
 
 export type ConfigSecretStatus =
   | 'active'
+  | 'cancelled'
   | 'destroyed'
   | 'draft'
-  | 'pending_review'
-  | 'rejected'
   | 'revoked';
 
 export interface ConfigSecret {
@@ -267,6 +265,7 @@ export const CONFIG_RELEASE_STATUS_OPTIONS: {
 }[] = [
   { label: '草稿', value: 'draft' },
   { label: '已生效', value: 'active' },
+  { label: '已取代', value: 'superseded' },
   { label: '已回滚', value: 'rolled_back' },
   { label: '已取消', value: 'cancelled' },
 ];
