@@ -83,10 +83,23 @@ function draftFromValue(value: unknown, valueType?: string): unknown {
     if (value === undefined || value === null) return false;
     return value === true || value === 'true';
   }
+  if (
+    valueType === 'array' ||
+    valueType === 'map' ||
+    valueType === 'object' ||
+    valueType === 'json'
+  ) {
+    if (value === undefined || value === null) {
+      if (valueType === 'array') return [];
+      if (valueType === 'map' || valueType === 'object') return {};
+      return null;
+    }
+    return value;
+  }
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
   if (typeof value === 'number') return String(value);
-  return JSON.stringify(value);
+  return String(value);
 }
 
 function isBoolOn(value: unknown) {
@@ -129,6 +142,19 @@ const items = ref<ConfigItem[]>([]);
 const secrets = ref<ConfigSecret[]>([]);
 const declared = ref<ConfigDeclaredKey[]>([]);
 const drafts = reactive<Record<string, unknown>>({});
+
+/** 标量表单控件只绑定字符串草稿，不把复合值压成 JSON 文本。 */
+function draftAsText(id: string): string {
+  const value = drafts[id];
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  return '';
+}
+
+function setDraftText(id: string, value: null | number | string | undefined) {
+  drafts[id] = value === null || value === undefined ? '' : String(value);
+}
+
 const savingId = ref<null | string>(null);
 const collapsed = reactive<Record<string, boolean>>({});
 
@@ -157,7 +183,7 @@ const structuredOpen = ref(false);
 const structuredTarget = ref<ConfigItem | null>(null);
 const structuredDraft = ref<unknown>(null);
 const structuredError = ref('');
-const structuredEditorRef = ref<{ error?: string } | null>(null);
+const structuredEditorRef = ref<null | { error?: string }>(null);
 
 const secretOpen = ref(false);
 const activeSecret = ref<ConfigSecret | null>(null);
@@ -242,10 +268,10 @@ function requiredBySource(item: ConfigItem): string | undefined {
 
 function isDraftEmpty(item: ConfigItem): boolean {
   if (item.value_type === 'bool') return false;
-  if (STRUCTURED_TYPES.has(item.value_type)) {
-    return isEmptyValue(item.value);
+  if (STRUCTURED_TYPES.has(item.value_type) || item.value_type === 'json') {
+    return isEmptyValue(drafts[item.id] ?? item.value);
   }
-  return !String(drafts[item.id] ?? '').trim();
+  return draftAsText(item.id).trim().length === 0;
 }
 
 /** 被开关要求必填且当前草稿为空 */
@@ -256,7 +282,7 @@ function isRelatedEmpty(item: ConfigItem): boolean {
 function relatedCallout(item: ConfigItem): string {
   if (item.value_type !== 'bool' || !isBoolOn(drafts[item.id])) return '';
   const keys = metaOf(item.key)?.related_keys ?? [];
-  if (!keys.length) return '';
+  if (keys.length === 0) return '';
   return `开启后必须配置 ${keys.map((key) => splitKey(key).name).join('、')}。`;
 }
 
@@ -311,7 +337,7 @@ function isRowActive(row: TreeRow) {
 }
 
 const isEmpty = computed(
-  () => !loading.value && !loadError.value && !allRows.value.length,
+  () => !loading.value && !loadError.value && allRows.value.length === 0,
 );
 
 function shortTraceId() {
@@ -352,7 +378,10 @@ async function load() {
     for (const item of itemData.items) {
       drafts[item.id] = draftFromValue(item.value, item.value_type);
     }
-    const maxPage = Math.max(1, Math.ceil(allRows.value.length / pageSize.value));
+    const maxPage = Math.max(
+      1,
+      Math.ceil(allRows.value.length / pageSize.value),
+    );
     if (page.value > maxPage) page.value = maxPage;
   } catch {
     items.value = [];
@@ -367,7 +396,8 @@ function isEmptyValue(value: unknown) {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return !value.trim();
   if (Array.isArray(value)) return value.length === 0;
-  if (typeof value === 'object') return Object.keys(value as object).length === 0;
+  if (typeof value === 'object')
+    return Object.keys(value as object).length === 0;
   return false;
 }
 
@@ -377,7 +407,7 @@ async function saveItem(
 ) {
   if (item.value_type === 'bool' && isBoolOn(value)) {
     const missing = missingRelatedKeys(item);
-    if (missing.length) {
+    if (missing.length > 0) {
       message.warning(`开启前请先配置：${missing.join('、')}`);
       return false;
     }
@@ -429,10 +459,9 @@ async function saveFlag(value: boolean) {
 
 function openJson(item: ConfigItem) {
   jsonTarget.value = item;
+  const draft = drafts[item.id];
   jsonDraft.value =
-    typeof drafts[item.id] === 'string'
-      ? drafts[item.id]
-      : JSON.stringify(drafts[item.id] ?? null);
+    typeof draft === 'string' ? draft : JSON.stringify(draft ?? null);
   jsonError.value = '';
   jsonOpen.value = true;
 }
@@ -450,29 +479,42 @@ async function submitJson() {
   if (ok) jsonOpen.value = false;
 }
 
+function cloneOrFallback(value: unknown, fallback: unknown): unknown {
+  if (value === undefined || value === null) {
+    return JSON.parse(JSON.stringify(fallback));
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
 function defaultStructuredValue(item: ConfigItem): unknown {
   const meta = metaOf(item.key);
   switch (item.value_type) {
     case 'array': {
-      return Array.isArray(item.value)
-        ? JSON.parse(JSON.stringify(item.value))
-        : Array.isArray(meta?.default)
-          ? JSON.parse(JSON.stringify(meta.default))
-          : [];
+      if (Array.isArray(item.value)) {
+        return cloneOrFallback(item.value, []);
+      }
+      if (Array.isArray(meta?.default)) {
+        return cloneOrFallback(meta.default, []);
+      }
+      return [];
     }
-    case 'map': {
-      return item.value && typeof item.value === 'object' && !Array.isArray(item.value)
-        ? JSON.parse(JSON.stringify(item.value))
-        : meta?.default && typeof meta.default === 'object' && !Array.isArray(meta.default)
-          ? JSON.parse(JSON.stringify(meta.default))
-          : {};
-    }
+    case 'map':
     case 'object': {
-      return item.value && typeof item.value === 'object' && !Array.isArray(item.value)
-        ? JSON.parse(JSON.stringify(item.value))
-        : meta?.default && typeof meta.default === 'object' && !Array.isArray(meta.default)
-          ? JSON.parse(JSON.stringify(meta.default))
-          : {};
+      if (
+        item.value &&
+        typeof item.value === 'object' &&
+        !Array.isArray(item.value)
+      ) {
+        return cloneOrFallback(item.value, {});
+      }
+      if (
+        meta?.default &&
+        typeof meta.default === 'object' &&
+        !Array.isArray(meta.default)
+      ) {
+        return cloneOrFallback(meta.default, {});
+      }
+      return {};
     }
     default: {
       return item.value ?? null;
@@ -489,12 +531,9 @@ function openStructured(item: ConfigItem) {
 
 function structuredTitle(item: ConfigItem | null) {
   if (!item) return '编辑配置值';
-  const label =
-    item.value_type === 'array'
-      ? '列表'
-      : item.value_type === 'map'
-        ? '映射'
-        : '对象';
+  let label = '对象';
+  if (item.value_type === 'array') label = '列表';
+  else if (item.value_type === 'map') label = '映射';
   return `编辑${label}：${splitKey(item.key).name}`;
 }
 
@@ -691,12 +730,7 @@ onMounted(async () => {
           </Button>
         </div>
 
-        <Alert
-          v-if="loadError"
-          show-icon
-          type="error"
-          :message="loadError"
-        >
+        <Alert v-if="loadError" show-icon type="error" :message="loadError">
           <template #action>
             <Button size="small" type="link" @click="load">重试</Button>
           </template>
@@ -714,244 +748,269 @@ onMounted(async () => {
           </Empty>
 
           <div v-else class="overflow-x-auto">
-          <div class="flex min-w-[920px] flex-col">
-            <div
-              class="text-muted-foreground flex h-9 items-center gap-2 px-3 text-xs"
-            >
-              <span class="w-[280px] shrink-0">配置键</span>
-              <span class="w-14 shrink-0">类型</span>
-              <span class="w-16 shrink-0">状态</span>
-              <span class="min-w-0 flex-1">值</span>
-              <span class="w-[176px] shrink-0 text-right">操作</span>
-            </div>
-
-            <template v-for="group in pagedGroups" :key="group.name">
-              <button
-                class="bg-muted flex h-9 w-full items-center gap-2 px-3 text-left"
-                type="button"
-                @click="toggleGroup(group.name)"
+            <div class="flex min-w-[920px] flex-col">
+              <div
+                class="text-muted-foreground flex h-9 items-center gap-2 px-3 text-xs"
               >
-                <ChevronDown
-                  class="text-muted-foreground size-3.5 transition-transform"
-                  :class="collapsed[group.name] ? '-rotate-90' : ''"
-                />
-                <span class="font-mono text-sm font-medium">
-                  {{ group.name }}
-                </span>
-              </button>
+                <span class="w-[280px] shrink-0">配置键</span>
+                <span class="w-14 shrink-0">类型</span>
+                <span class="w-16 shrink-0">状态</span>
+                <span class="min-w-0 flex-1">值</span>
+                <span class="w-[176px] shrink-0 text-right">操作</span>
+              </div>
 
-              <template v-if="!collapsed[group.name]">
-                <div
-                  v-for="row in group.rows"
-                  :key="row.kind === 'item' ? `i-${row.item.id}` : `s-${row.secret.id}`"
-                  class="bg-card border-b"
+              <template v-for="group in pagedGroups" :key="group.name">
+                <button
+                  class="bg-muted flex h-9 w-full items-center gap-2 px-3 text-left"
+                  type="button"
+                  @click="toggleGroup(group.name)"
                 >
-                  <div class="flex items-center gap-2 px-3 py-2">
-                    <span
-                      class="h-4 w-[3px] shrink-0 rounded-sm"
-                      :class="isRowActive(row) ? 'bg-primary' : ''"
-                    ></span>
+                  <ChevronDown
+                    class="text-muted-foreground size-3.5 transition-transform"
+                    :class="collapsed[group.name] ? '-rotate-90' : ''"
+                  />
+                  <span class="font-mono text-sm font-medium">
+                    {{ group.name }}
+                  </span>
+                </button>
 
-                    <template v-if="row.kind === 'item'">
-                      <div
-                        class="w-[268px] shrink-0"
-                        :class="
-                          row.item.value_type === 'bool' ? 'cursor-pointer' : ''
-                        "
-                        :title="row.item.key"
-                        @click="
-                          row.item.value_type === 'bool' && openFlag(row.item)
-                        "
-                      >
-                        <div class="truncate font-mono text-sm">
-                          {{ row.name }}
-                        </div>
+                <template v-if="!collapsed[group.name]">
+                  <div
+                    v-for="row in group.rows"
+                    :key="
+                      row.kind === 'item'
+                        ? `i-${row.item.id}`
+                        : `s-${row.secret.id}`
+                    "
+                    class="bg-card border-b"
+                  >
+                    <div class="flex items-center gap-2 px-3 py-2">
+                      <span
+                        class="h-4 w-[3px] shrink-0 rounded-sm"
+                        :class="isRowActive(row) ? 'bg-primary' : ''"
+                      ></span>
+
+                      <template v-if="row.kind === 'item'">
                         <div
-                          class="truncate text-xs"
+                          class="w-[268px] shrink-0"
                           :class="
-                            requiredBySource(row.item)
-                              ? 'text-warning'
-                              : 'text-muted-foreground'
+                            row.item.value_type === 'bool'
+                              ? 'cursor-pointer'
+                              : ''
+                          "
+                          :title="row.item.key"
+                          @click="
+                            row.item.value_type === 'bool' && openFlag(row.item)
                           "
                         >
-                          {{ row.item.description }}
-                          <template v-if="requiredBySource(row.item)">
-                            · 必须配置
-                          </template>
-                        </div>
-                      </div>
-                      <span class="text-muted-foreground w-14 shrink-0 text-xs">
-                        {{
-                          enumOptions(row.item).length
-                            ? '枚举'
-                            : TYPE_LABELS[row.item.value_type]
-                        }}
-                      </span>
-                      <span class="w-16 shrink-0">
-                        <Tag
-                          :bordered="false"
-                          :color="statusTag(row.item.status).color"
-                        >
-                          {{ statusTag(row.item.status).label }}
-                        </Tag>
-                      </span>
-                      <div class="min-w-0 flex-1">
-                        <Switch
-                          v-if="row.item.value_type === 'bool'"
-                          :checked="isBoolOn(drafts[row.item.id])"
-                          @update:checked="
-                            (checked) => {
-                              drafts[row.item.id] = checked;
-                            }
-                          "
-                        />
-                        <Button
-                          v-else-if="row.item.value_type === 'json'"
-                          @click="openJson(row.item)"
-                        >
-                          编辑 JSON
-                        </Button>
-                        <Button
-                          v-else-if="STRUCTURED_TYPES.has(row.item.value_type)"
-                          @click="openStructured(row.item)"
-                        >
-                          {{ structuredActionLabel(row.item.value_type) }}
-                        </Button>
-                        <template v-else>
-                          <Select
-                            v-if="enumOptions(row.item).length"
-                            v-model:value="drafts[row.item.id]"
-                            :options="enumOptions(row.item)"
-                            :status="isRelatedEmpty(row.item) ? 'error' : undefined"
-                            class="w-full"
-                          />
-                          <InputNumber
-                            v-else-if="row.item.value_type === 'int'"
-                            :status="isRelatedEmpty(row.item) ? 'error' : undefined"
-                            :value="
-                              drafts[row.item.id] === '' ||
-                              drafts[row.item.id] === undefined
-                                ? undefined
-                                : Number(drafts[row.item.id])
+                          <div class="truncate font-mono text-sm">
+                            {{ row.name }}
+                          </div>
+                          <div
+                            class="truncate text-xs"
+                            :class="
+                              requiredBySource(row.item)
+                                ? 'text-warning'
+                                : 'text-muted-foreground'
                             "
-                            class="w-full"
-                            @update:value="
-                              (value) => {
-                                drafts[row.item.id] =
-                                  value === null || value === undefined
-                                    ? ''
-                                    : String(value);
+                          >
+                            {{ row.item.description }}
+                            <template v-if="requiredBySource(row.item)">
+                              · 必须配置
+                            </template>
+                          </div>
+                        </div>
+                        <span
+                          class="text-muted-foreground w-14 shrink-0 text-xs"
+                        >
+                          {{
+                            enumOptions(row.item).length
+                              ? '枚举'
+                              : TYPE_LABELS[row.item.value_type]
+                          }}
+                        </span>
+                        <span class="w-16 shrink-0">
+                          <Tag
+                            :bordered="false"
+                            :color="statusTag(row.item.status).color"
+                          >
+                            {{ statusTag(row.item.status).label }}
+                          </Tag>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                          <Switch
+                            v-if="row.item.value_type === 'bool'"
+                            :checked="isBoolOn(drafts[row.item.id])"
+                            @update:checked="
+                              (checked) => {
+                                drafts[row.item.id] = checked;
                               }
                             "
                           />
-                          <Input
-                            v-else
-                            v-model:value="drafts[row.item.id]"
-                            :status="isRelatedEmpty(row.item) ? 'error' : undefined"
-                          />
-                          <div
-                            v-if="isRelatedEmpty(row.item)"
-                            class="text-destructive mt-1 text-xs"
+                          <Button
+                            v-else-if="row.item.value_type === 'json'"
+                            @click="openJson(row.item)"
                           >
-                            开启开关后必须填写{{ row.item.description }}
+                            编辑 JSON
+                          </Button>
+                          <Button
+                            v-else-if="
+                              STRUCTURED_TYPES.has(row.item.value_type)
+                            "
+                            @click="openStructured(row.item)"
+                          >
+                            {{ structuredActionLabel(row.item.value_type) }}
+                          </Button>
+                          <template v-else>
+                            <Select
+                              v-if="enumOptions(row.item).length"
+                              :value="draftAsText(row.item.id)"
+                              :options="enumOptions(row.item)"
+                              :status="
+                                isRelatedEmpty(row.item) ? 'error' : undefined
+                              "
+                              class="w-full"
+                              @update:value="
+                                (value) =>
+                                  setDraftText(row.item.id, value as string)
+                              "
+                            />
+                            <InputNumber
+                              v-else-if="row.item.value_type === 'int'"
+                              :status="
+                                isRelatedEmpty(row.item) ? 'error' : undefined
+                              "
+                              :value="
+                                draftAsText(row.item.id) === ''
+                                  ? undefined
+                                  : Number(draftAsText(row.item.id))
+                              "
+                              class="w-full"
+                              @update:value="
+                                (value) => setDraftText(row.item.id, value)
+                              "
+                            />
+                            <Input
+                              v-else
+                              :value="draftAsText(row.item.id)"
+                              :status="
+                                isRelatedEmpty(row.item) ? 'error' : undefined
+                              "
+                              @update:value="
+                                (value) => setDraftText(row.item.id, value)
+                              "
+                            />
+                            <div
+                              v-if="isRelatedEmpty(row.item)"
+                              class="text-destructive mt-1 text-xs"
+                            >
+                              开启开关后必须填写{{ row.item.description }}
+                            </div>
+                          </template>
+                        </div>
+                        <div
+                          class="flex w-[176px] shrink-0 items-center justify-end"
+                        >
+                          <Button
+                            v-if="row.item.value_type === 'json'"
+                            type="link"
+                            @click="openJson(row.item)"
+                          >
+                            编辑 JSON
+                          </Button>
+                          <Button
+                            v-else-if="
+                              STRUCTURED_TYPES.has(row.item.value_type)
+                            "
+                            type="link"
+                            @click="openStructured(row.item)"
+                          >
+                            {{ structuredActionLabel(row.item.value_type) }}
+                          </Button>
+                          <Button
+                            v-else
+                            :loading="savingId === row.item.id"
+                            type="link"
+                            @click="saveItem(row.item)"
+                          >
+                            {{ savingId === row.item.id ? '提交中' : '保存' }}
+                          </Button>
+                          <Button type="link" @click="openVersions(row.item)">
+                            版本
+                          </Button>
+                        </div>
+                      </template>
+
+                      <template v-else>
+                        <div
+                          class="w-[268px] shrink-0 cursor-pointer"
+                          :title="row.secret.name"
+                          @click="openSecret(row.secret)"
+                        >
+                          <div class="truncate font-mono text-sm">
+                            {{ row.name }}
                           </div>
-                        </template>
-                      </div>
-                      <div
-                        class="flex w-[176px] shrink-0 items-center justify-end"
-                      >
-                        <Button
-                          v-if="row.item.value_type === 'json'"
-                          type="link"
-                          @click="openJson(row.item)"
-                        >
-                          编辑 JSON
-                        </Button>
-                        <Button
-                          v-else-if="STRUCTURED_TYPES.has(row.item.value_type)"
-                          type="link"
-                          @click="openStructured(row.item)"
-                        >
-                          {{ structuredActionLabel(row.item.value_type) }}
-                        </Button>
-                        <Button
-                          v-else
-                          :loading="savingId === row.item.id"
-                          type="link"
-                          @click="saveItem(row.item)"
-                        >
-                          {{ savingId === row.item.id ? '提交中' : '保存' }}
-                        </Button>
-                        <Button type="link" @click="openVersions(row.item)">
-                          版本
-                        </Button>
-                      </div>
-                    </template>
-
-                    <template v-else>
-                      <div
-                        class="w-[268px] shrink-0 cursor-pointer"
-                        :title="row.secret.name"
-                        @click="openSecret(row.secret)"
-                      >
-                        <div class="truncate font-mono text-sm">
-                          {{ row.name }}
+                          <div class="text-muted-foreground truncate text-xs">
+                            {{ row.secret.description }}
+                          </div>
                         </div>
-                        <div class="text-muted-foreground truncate text-xs">
-                          {{ row.secret.description }}
-                        </div>
-                      </div>
-                      <span class="text-muted-foreground w-14 shrink-0 text-xs">
-                        密钥
-                      </span>
-                      <span class="w-16 shrink-0">
-                        <Tag
-                          :bordered="false"
-                          :color="statusTag(row.secret.status).color"
+                        <span
+                          class="text-muted-foreground w-14 shrink-0 text-xs"
                         >
-                          {{ statusTag(row.secret.status).label }}
-                        </Tag>
-                      </span>
-                      <div class="flex min-w-0 flex-1 items-center gap-2">
-                        <Tag
-                          :bordered="false"
-                          :color="
-                            secretConfigured(row.secret) ? undefined : 'warning'
-                          "
-                        >
-                          {{ secretConfigured(row.secret) ? '已配置' : '未配置' }}
-                        </Tag>
-                        <span class="text-muted-foreground font-mono text-xs">
-                          {{ secretAlgoLabel(row.secret) }}
+                          密钥
                         </span>
-                      </div>
-                      <div
-                        class="flex w-[176px] shrink-0 items-center justify-end"
-                      >
-                        <Button type="link" @click="rotateSecret(row.secret)">
-                          {{ secretAction(row.secret) }}
-                        </Button>
-                        <Button type="link" @click="openSecret(row.secret)">
-                          更多
-                        </Button>
-                      </div>
-                    </template>
-                  </div>
+                        <span class="w-16 shrink-0">
+                          <Tag
+                            :bordered="false"
+                            :color="statusTag(row.secret.status).color"
+                          >
+                            {{ statusTag(row.secret.status).label }}
+                          </Tag>
+                        </span>
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
+                          <Tag
+                            :bordered="false"
+                            :color="
+                              secretConfigured(row.secret)
+                                ? undefined
+                                : 'warning'
+                            "
+                          >
+                            {{
+                              secretConfigured(row.secret) ? '已配置' : '未配置'
+                            }}
+                          </Tag>
+                          <span class="text-muted-foreground font-mono text-xs">
+                            {{ secretAlgoLabel(row.secret) }}
+                          </span>
+                        </div>
+                        <div
+                          class="flex w-[176px] shrink-0 items-center justify-end"
+                        >
+                          <Button type="link" @click="rotateSecret(row.secret)">
+                            {{ secretAction(row.secret) }}
+                          </Button>
+                          <Button type="link" @click="openSecret(row.secret)">
+                            更多
+                          </Button>
+                        </div>
+                      </template>
+                    </div>
 
-                  <div
-                    v-if="row.kind === 'item' && relatedCallout(row.item)"
-                    class="px-3 pb-2"
-                  >
                     <div
-                      class="bg-warning/15 text-warning rounded-lg px-2.5 py-2 text-xs"
+                      v-if="row.kind === 'item' && relatedCallout(row.item)"
+                      class="px-3 pb-2"
                     >
-                      {{ relatedCallout(row.item) }}
+                      <div
+                        class="bg-warning/15 text-warning rounded-lg px-2.5 py-2 text-xs"
+                      >
+                        {{ relatedCallout(row.item) }}
+                      </div>
                     </div>
                   </div>
-                </div>
+                </template>
               </template>
-            </template>
-          </div>
+            </div>
           </div>
 
           <div v-if="!isEmpty" class="flex justify-end">

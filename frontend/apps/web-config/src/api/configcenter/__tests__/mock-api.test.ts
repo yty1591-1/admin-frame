@@ -8,8 +8,20 @@ import {
   updateConfigItemValueApi,
 } from '../items.mock';
 import { listNamespaces } from '../mock-store';
-import { cancelConfigReleaseApi, listConfigReleasesApi } from '../releases.mock';
+import {
+  cancelConfigReleaseApi,
+  listConfigReleasesApi,
+} from '../releases.mock';
 import { listConfigSecretsApi } from '../secrets.mock';
+
+function requireItem<T>(value: T | undefined, label: string): T {
+  expect(value).toBeTruthy();
+  if (!value) {
+    throw new Error(`expected ${label}`);
+  }
+  return value;
+}
+
 describe('web-config mock configcenter api', () => {
   it('lists namespaces seeded from spec-inspired mock data', async () => {
     const data = await listConfigNamespacesApi();
@@ -43,11 +55,13 @@ describe('web-config mock configcenter api', () => {
       pageSize: 20,
     });
     expect(listed.total).toBeGreaterThan(0);
-    const target = listed.items.find((item) => item.key === 'http.retries');
-    expect(target).toBeTruthy();
-    const prevVersion = target!.current_version;
-    const updated = await updateConfigItemValueApi(target!.id, {
-      expected_version: target!.version,
+    const target = requireItem(
+      listed.items.find((item) => item.key === 'http.retries'),
+      'http.retries',
+    );
+    const prevVersion = target.current_version;
+    const updated = await updateConfigItemValueApi(target.id, {
+      expected_version: target.version,
       value: '5',
     });
     expect(updated.value).toBe('5');
@@ -61,12 +75,15 @@ describe('web-config mock configcenter api', () => {
       page: 1,
       pageSize: 20,
     });
-    const target = listed.items.find((item) => item.key === 'filestore.enabled');
-    expect(target?.value_type).toBe('bool');
-    expect(target?.value === false || target?.value === 'false').toBe(true);
+    const target = requireItem(
+      listed.items.find((item) => item.key === 'filestore.enabled'),
+      'filestore.enabled',
+    );
+    expect(target.value_type).toBe('bool');
+    expect(target.value === false || target.value === 'false').toBe(true);
 
-    const updated = await updateConfigItemValueApi(target!.id, {
-      expected_version: target!.version,
+    const updated = await updateConfigItemValueApi(target.id, {
+      expected_version: target.version,
       value: true,
     });
     expect(updated.value).toBe(true);
@@ -80,12 +97,15 @@ describe('web-config mock configcenter api', () => {
       page: 1,
       pageSize: 50,
     });
-    const audience = platform.items.find((item) => item.key === 'auth.jwt.audience');
-    expect(audience?.value_type).toBe('array');
-    expect(Array.isArray(audience?.value)).toBe(true);
+    const audience = requireItem(
+      platform.items.find((item) => item.key === 'auth.jwt.audience'),
+      'auth.jwt.audience',
+    );
+    expect(audience.value_type).toBe('array');
+    expect(Array.isArray(audience.value)).toBe(true);
 
-    const audienceUpdated = await updateConfigItemValueApi(audience!.id, {
-      expected_version: audience!.version,
+    const audienceUpdated = await updateConfigItemValueApi(audience.id, {
+      expected_version: audience.version,
       value: ['admin', 'biz'],
     });
     expect(audienceUpdated.value).toEqual(['admin', 'biz']);
@@ -96,24 +116,30 @@ describe('web-config mock configcenter api', () => {
       page: 1,
       pageSize: 50,
     });
-    const roleMap = identity.items.find(
-      (item) => item.key === 'identity.scim.group_role_map',
+    const roleMap = requireItem(
+      identity.items.find(
+        (item) => item.key === 'identity.scim.group_role_map',
+      ),
+      'identity.scim.group_role_map',
     );
-    expect(roleMap?.value_type).toBe('map');
-    expect(roleMap?.value).toEqual(
+    expect(roleMap.value_type).toBe('map');
+    expect(roleMap.value).toEqual(
       expect.objectContaining({ Admins: 'role.admin' }),
     );
-    const mapUpdated = await updateConfigItemValueApi(roleMap!.id, {
-      expected_version: roleMap!.version,
+    const mapUpdated = await updateConfigItemValueApi(roleMap.id, {
+      expected_version: roleMap.version,
       value: { Admins: 'role.admin', Ops: 'role.ops' },
     });
     expect(mapUpdated.value).toEqual({ Admins: 'role.admin', Ops: 'role.ops' });
 
-    const endpoint = platform.items.find((item) => item.key === 'demo.endpoint');
-    expect(endpoint?.value_type).toBe('object');
-    expect(endpoint?.value).toEqual({ host: '127.0.0.1', port: 8080 });
-    const objectUpdated = await updateConfigItemValueApi(endpoint!.id, {
-      expected_version: endpoint!.version,
+    const endpoint = requireItem(
+      platform.items.find((item) => item.key === 'demo.endpoint'),
+      'demo.endpoint',
+    );
+    expect(endpoint.value_type).toBe('object');
+    expect(endpoint.value).toEqual({ host: '127.0.0.1', port: 8080 });
+    const objectUpdated = await updateConfigItemValueApi(endpoint.id, {
+      expected_version: endpoint.version,
       value: { host: 'api.local', port: 9000 },
     });
     expect(objectUpdated.value).toEqual({ host: 'api.local', port: 9000 });
@@ -121,7 +147,9 @@ describe('web-config mock configcenter api', () => {
 
   it('exposes composite constraints on declared catalog keys', async () => {
     const platformKeys = await listConfigDeclaredKeysApi('platform');
-    const audience = platformKeys.items.find((key) => key.key === 'auth.jwt.audience');
+    const audience = platformKeys.items.find(
+      (key) => key.key === 'auth.jwt.audience',
+    );
     expect(audience?.value_type).toBe('array');
     expect(audience?.element_type).toBe('string');
     expect(audience?.unique_items).toBe(true);
@@ -163,10 +191,12 @@ describe('web-config mock configcenter api', () => {
 
   it('cancels a draft release and records the cancellation reason', async () => {
     const listed = await listConfigReleasesApi({ page: 1, pageSize: 100 });
-    const draft = listed.items.find((release) => release.status === 'draft');
-    expect(draft).toBeTruthy();
+    const draft = requireItem(
+      listed.items.find((release) => release.status === 'draft'),
+      'draft release',
+    );
 
-    const cancelled = await cancelConfigReleaseApi(draft!.id, {
+    const cancelled = await cancelConfigReleaseApi(draft.id, {
       reason: '配置内容已过期',
     });
     expect(cancelled.status).toBe('cancelled');
@@ -176,7 +206,9 @@ describe('web-config mock configcenter api', () => {
   });
 
   it('rejects cancellation without a reason', async () => {
-    await expect(cancelConfigReleaseApi('5', { reason: '   ' })).rejects.toThrow('请填写取消原因');
+    await expect(
+      cancelConfigReleaseApi('5', { reason: '   ' }),
+    ).rejects.toThrow('请填写取消原因');
   });
 
   it('filters mock audit records by resource path and displays that path', async () => {

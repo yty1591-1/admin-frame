@@ -3,7 +3,14 @@ import type { ConfigObjectField } from '#/api';
 
 import { computed, watch } from 'vue';
 
-import { Form, FormItem, Input, InputNumber, Select, Switch } from 'ant-design-vue';
+import {
+  Form,
+  FormItem,
+  Input,
+  InputNumber,
+  Select,
+  Switch,
+} from 'ant-design-vue';
 
 const props = defineProps<{
   fields?: ConfigObjectField[];
@@ -15,7 +22,11 @@ const fieldList = computed(() => props.fields ?? []);
 
 const objectValue = computed({
   get(): Record<string, unknown> {
-    if (!model.value || typeof model.value !== 'object' || Array.isArray(model.value)) {
+    if (
+      !model.value ||
+      typeof model.value !== 'object' ||
+      Array.isArray(model.value)
+    ) {
       return {};
     }
     return model.value as Record<string, unknown>;
@@ -28,7 +39,11 @@ const objectValue = computed({
 watch(
   () => [model.value, fieldList.value] as const,
   () => {
-    if (!model.value || typeof model.value !== 'object' || Array.isArray(model.value)) {
+    if (
+      !model.value ||
+      typeof model.value !== 'object' ||
+      Array.isArray(model.value)
+    ) {
       const seeded: Record<string, unknown> = {};
       for (const field of fieldList.value) {
         seeded[field.name] = defaultForField(field);
@@ -125,9 +140,7 @@ function enumOptions(field: ConfigObjectField) {
         v-else
         class="font-mono"
         :value="
-          objectValue[field.name] == null
-            ? ''
-            : String(objectValue[field.name])
+          objectValue[field.name] == null ? '' : String(objectValue[field.name])
         "
         @update:value="(value) => setField(field.name, value)"
       />

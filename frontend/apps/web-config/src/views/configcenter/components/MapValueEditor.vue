@@ -97,14 +97,16 @@ function removeRow(index: number) {
 
 function setKey(index: number, key: string) {
   const next = [...rows.value];
-  next[index] = { ...next[index]!, key };
+  const current = next[index] ?? { key: '', value: emptyValue() };
+  next[index] = { ...current, key };
   rows.value = next;
   emitObject(next);
 }
 
 function setValue(index: number, value: unknown) {
   const next = [...rows.value];
-  next[index] = { ...next[index]!, value };
+  const current = next[index] ?? { key: '', value: emptyValue() };
+  next[index] = { ...current, value };
   rows.value = next;
   emitObject(next);
 }

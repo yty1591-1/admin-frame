@@ -107,7 +107,8 @@ function setRow(index: number, value: unknown) {
         class="min-w-0 flex-1"
         :value="typeof row === 'number' ? row : undefined"
         @update:value="
-          (value) => setRow(index, value === null || value === undefined ? 0 : value)
+          (value) =>
+            setRow(index, value === null || value === undefined ? 0 : value)
         "
       />
       <Input
