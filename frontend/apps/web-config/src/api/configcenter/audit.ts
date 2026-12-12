@@ -9,11 +9,15 @@ async function mock() {
   return import('./audit.mock');
 }
 
-export async function getConfigOverviewApi(): Promise<ConfigOverviewStats> {
+export async function getConfigOverviewApi(
+  env = 'dev',
+): Promise<ConfigOverviewStats> {
   if (useConfigMock()) {
     return (await mock()).getConfigOverviewApi();
   }
-  return configRequestClient.get('/overview');
+  return configRequestClient.get('/overview', {
+    params: { env },
+  });
 }
 
 export interface ConfigAuditListParams extends PageQuery {

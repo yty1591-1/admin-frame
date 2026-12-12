@@ -32,7 +32,7 @@ onMounted(() => {
 
 <template>
   <Page
-    description="配置项、密钥、发布单与审计的只读汇总（mock 数据）。"
+    description="配置项、密钥、发布单与审计的只读汇总。"
     title="配置中心"
   >
     <Spin :spinning="loading">

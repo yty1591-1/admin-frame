@@ -69,10 +69,15 @@ export async function getUserInfoApi(): Promise<UserInfo> {
   }
   const me = await getMeApi();
   const name = me.display_name || me.subject;
+  // 本端无 /dashboard；避免偏好缓存残留把登录后落到 404。
+  const homePath =
+    preferences.app.defaultHomePath === '/dashboard'
+      ? '/configcenter/overview'
+      : preferences.app.defaultHomePath || '/configcenter/overview';
   return {
     avatar: '',
     desc: '',
-    homePath: preferences.app.defaultHomePath,
+    homePath,
     realName: name,
     roles: [],
     token: '',

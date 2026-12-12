@@ -6,5 +6,12 @@ defineOptions({ name: 'Fallback404Demo' });
 </script>
 
 <template>
-  <Fallback :home-path="preferences.app.defaultHomePath" status="404" />
+  <Fallback
+    :home-path="
+      preferences.app.defaultHomePath === '/dashboard'
+        ? '/configcenter/overview'
+        : preferences.app.defaultHomePath || '/configcenter/overview'
+    "
+    status="404"
+  />
 </template>
