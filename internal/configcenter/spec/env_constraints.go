@@ -161,7 +161,11 @@ func ValidateImportValue(env string, keySpec domain.KeySpec, value string) error
 		}
 		return keySpec.SecretRule.MatchPlaintext(value)
 	}
-	if err := keySpec.ValidateValue(value); err != nil {
+	raw, err := keySpec.LegacyTextJSON(value)
+	if err != nil {
+		return err
+	}
+	if err := keySpec.ValidateValue(raw); err != nil {
 		return err
 	}
 	if reason := CheckEnvConstraint(env, keySpec.Key, value); reason != "" {

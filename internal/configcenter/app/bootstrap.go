@@ -319,7 +319,12 @@ func (s *BootstrapService) emitBootstrapAudit(ctx context.Context, in BootstrapI
 // buildSeededItem 按声明与解析后的取值生成一条 active 配置键与版本 1。
 func (s *BootstrapService) buildSeededItem(keySpec domain.KeySpec, in BootstrapInput,
 	seedValue string, now time.Time) (domain.Item, domain.ItemVersion, error) {
-	if err := keySpec.ValidateValue(seedValue); err != nil {
+	seedJSON, err := keySpec.LegacyTextJSON(seedValue)
+	if err != nil {
+		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(
+			fmt.Sprintf("seed value for %s: %v", keySpec.Key, err))
+	}
+	if err := keySpec.ValidateValue(seedJSON); err != nil {
 		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(
 			fmt.Sprintf("seed value for %s: %v", keySpec.Key, err))
 	}

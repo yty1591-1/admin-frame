@@ -75,7 +75,11 @@ func assertKeySpec(t *testing.T, keySpec domain.KeySpec) {
 		t.Fatalf("sensitive key %s must declare secret_rule (M2)", keySpec.Key)
 	}
 	if keySpec.Default != "" {
-		if err := keySpec.ValidateValue(keySpec.Default); err != nil {
+		raw, err := keySpec.LegacyTextJSON(keySpec.Default)
+		if err != nil {
+			t.Fatalf("default of %s is invalid: %v", keySpec.Key, err)
+		}
+		if err := keySpec.ValidateValue(raw); err != nil {
 			t.Fatalf("default of %s is invalid: %v", keySpec.Key, err)
 		}
 	}

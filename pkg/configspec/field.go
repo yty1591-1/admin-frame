@@ -1,10 +1,10 @@
-// Package configspec defines module-owned configuration field declarations.
+// Package configspec 定义模块侧配置字段声明（与 configcenter 域解耦）。
 package configspec
 
-// ValueType identifies the serialized type understood by configuration consumers.
+// ValueType 标识配置消费者理解的序列化类型。
 type ValueType string
 
-// Supported field value types.
+// 支持的字段值类型。
 const (
 	ValueTypeString   ValueType = "string"
 	ValueTypeInt      ValueType = "int"
@@ -12,10 +12,13 @@ const (
 	ValueTypeBool     ValueType = "bool"
 	ValueTypeDuration ValueType = "duration"
 	ValueTypeJSON     ValueType = "json"
+	ValueTypeArray    ValueType = "array"
+	ValueTypeMap      ValueType = "map"
+	ValueTypeObject   ValueType = "object"
 )
 
-// SecretRule describes generation, source, and missing-value policy for sensitive fields.
-// Generation and matching stay in the configcenter domain; modules only declare policy.
+// SecretRule 描述敏感字段的生成、来源与缺项策略。
+// 生成与匹配逻辑留在 configcenter 域；模块仅声明策略。
 type SecretRule struct {
 	MinLen         int
 	MaxLen         int
@@ -23,15 +26,28 @@ type SecretRule struct {
 	Algorithm      string // empty (random) / rsa-pem / ec-p256-pem / fcm-sa-json
 	Prefix         string
 	AutoGenerate   bool
-	AllowedSources []string          // generate / plaintext / file; empty derives from algorithm
-	EnvMissing     map[string]string // env or group -> generate|placeholder|require|skip
+	AllowedSources []string          // generate / plaintext / file；空则由算法推导
+	EnvMissing     map[string]string // env 或环境组 -> generate|placeholder|require|skip
 }
 
-// Field is a module-owned configuration declaration, independent of configcenter.
+// ObjectField 是 object 类型的子字段声明（本期不嵌套 array/map/object）。
+type ObjectField struct {
+	Name       string
+	ValueType  ValueType
+	Required   bool
+	Enum       []string
+	MinInt     *int64
+	MaxInt     *int64
+	MinNumber  *float64
+	MaxNumber  *float64
+	Pattern    string
+}
+
+// Field 是模块侧配置声明，独立于 configcenter。
 type Field struct {
 	Namespace       string
 	Key             string
-	BindingPath     string // optional YAML path when it differs from Key
+	BindingPath     string // 与 Key 不同时的可选 YAML 路径
 	ValueType       ValueType
 	Default         string
 	EnvDefaults     map[string]string
@@ -47,5 +63,13 @@ type Field struct {
 	MinNumber       *float64
 	MaxNumber       *float64
 	Pattern         string
+	ElementType     ValueType
+	MapValueType    ValueType
+	MinItems        *int
+	MaxItems        *int
+	UniqueItems     bool
+	MinKeys         *int
+	MaxKeys         *int
+	ObjectFields    []ObjectField
 	SecretRule      *SecretRule
 }

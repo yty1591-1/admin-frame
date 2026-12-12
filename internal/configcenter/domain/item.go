@@ -80,12 +80,26 @@ const (
 	ValueTypeBool     ValueType = "bool"
 	ValueTypeDuration ValueType = "duration"
 	ValueTypeJSON     ValueType = "json"
+	ValueTypeArray    ValueType = "array"
+	ValueTypeMap      ValueType = "map"
+	ValueTypeObject   ValueType = "object"
 )
 
 // Valid 判断值类型枚举合法性。
 func (t ValueType) Valid() bool {
 	switch t {
-	case ValueTypeString, ValueTypeInt, ValueTypeNumber, ValueTypeBool, ValueTypeDuration, ValueTypeJSON:
+	case ValueTypeString, ValueTypeInt, ValueTypeNumber, ValueTypeBool, ValueTypeDuration,
+		ValueTypeJSON, ValueTypeArray, ValueTypeMap, ValueTypeObject:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsScalarValueType 判断是否为可用于 array 元素 / map 值的标量类型。
+func (t ValueType) IsScalarValueType() bool {
+	switch t {
+	case ValueTypeString, ValueTypeInt, ValueTypeNumber, ValueTypeBool, ValueTypeDuration:
 		return true
 	default:
 		return false

@@ -86,7 +86,11 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 	nextValue := ""
 	if in.Value != nil {
 		nextValue = *in.Value
-		if err := keySpec.ValidateValue(nextValue); err != nil {
+		raw, err := keySpec.LegacyTextJSON(nextValue)
+		if err != nil {
+			return domain.Item{}, apperr.BadRequest(err.Error())
+		}
+		if err := keySpec.ValidateValue(raw); err != nil {
 			return domain.Item{}, apperr.BadRequest(err.Error())
 		}
 	}
@@ -195,7 +199,11 @@ func (s *ItemService) UpdateValue(ctx context.Context, in UpdateValueInput) (dom
 	if item.Status == domain.ItemStatusArchived {
 		return domain.Item{}, apperr.Conflict("archived item is terminal and cannot accept new values")
 	}
-	if err := keySpec.ValidateValue(in.Value); err != nil {
+	raw, err := keySpec.LegacyTextJSON(in.Value)
+	if err != nil {
+		return domain.Item{}, apperr.BadRequest(err.Error())
+	}
+	if err := keySpec.ValidateValue(raw); err != nil {
 		return domain.Item{}, apperr.BadRequest(err.Error())
 	}
 	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, in.Value); err != nil {

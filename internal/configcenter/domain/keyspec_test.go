@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"math"
 	"strings"
 	"testing"
@@ -230,65 +231,108 @@ func TestKeySpecValidateValue(t *testing.T) {
 		t.Fatal("non-finite number bound must be rejected")
 	}
 
-	if err := intSpec.ValidateValue(""); err != nil {
+	if err := intSpec.ValidateValue(nil); err != nil {
 		t.Fatalf("empty value must be allowed: %v", err)
 	}
-	if err := intSpec.ValidateValue("5"); err != nil {
+	if err := intSpec.ValidateValue(json.RawMessage(`5`)); err != nil {
 		t.Fatalf("valid int rejected: %v", err)
 	}
-	if err := intSpec.ValidateValue("x"); err == nil {
+	if err := intSpec.ValidateValue(json.RawMessage(`"5"`)); err == nil {
+		t.Fatal("JSON string must be rejected for int")
+	}
+	if err := intSpec.ValidateValue(json.RawMessage(`x`)); err == nil {
 		t.Fatal("non-integer must be rejected")
 	}
-	if err := intSpec.ValidateValue("0"); err == nil {
+	if err := intSpec.ValidateValue(json.RawMessage(`0`)); err == nil {
 		t.Fatal("below-min must be rejected")
 	}
-	if err := intSpec.ValidateValue("11"); err == nil {
+	if err := intSpec.ValidateValue(json.RawMessage(`11`)); err == nil {
 		t.Fatal("above-max must be rejected")
 	}
 
-	if err := enumSpec.ValidateValue("warn"); err != nil {
+	if err := enumSpec.ValidateValue(json.RawMessage(`"warn"`)); err != nil {
 		t.Fatalf("enum member rejected: %v", err)
 	}
-	if err := enumSpec.ValidateValue("debug"); err == nil {
+	if err := enumSpec.ValidateValue(json.RawMessage(`"debug"`)); err == nil {
 		t.Fatal("non-member must be rejected")
 	}
 
-	if err := patternSpec.ValidateValue("api.example"); err != nil {
+	if err := patternSpec.ValidateValue(json.RawMessage(`"api.example"`)); err != nil {
 		t.Fatalf("pattern match rejected: %v", err)
 	}
-	if err := patternSpec.ValidateValue("API.example"); err == nil {
+	if err := patternSpec.ValidateValue(json.RawMessage(`"API.example"`)); err == nil {
 		t.Fatal("pattern mismatch must be rejected")
 	}
 
-	for _, raw := range []string{"0", "0.25", "1"} {
-		if err := numberSpec.ValidateValue(raw); err != nil {
-			t.Errorf("valid number %q rejected: %v", raw, err)
+	for _, raw := range []string{`0`, `0.25`, `1`} {
+		if err := numberSpec.ValidateValue(json.RawMessage(raw)); err != nil {
+			t.Errorf("valid number %s rejected: %v", raw, err)
 		}
 	}
-	for _, raw := range []string{"-0.1", "1.1", "NaN", "+Inf", "bad"} {
-		if err := numberSpec.ValidateValue(raw); err == nil {
-			t.Errorf("invalid number %q accepted", raw)
+	for _, raw := range []string{`-0.1`, `1.1`, `"NaN"`, `"bad"`, `true`} {
+		if err := numberSpec.ValidateValue(json.RawMessage(raw)); err == nil {
+			t.Errorf("invalid number %s accepted", raw)
 		}
 	}
 
-	if err := boolSpec.ValidateValue("true"); err != nil {
+	if err := boolSpec.ValidateValue(json.RawMessage(`true`)); err != nil {
 		t.Fatalf("valid bool rejected: %v", err)
 	}
-	if err := boolSpec.ValidateValue("yes"); err == nil {
+	if err := boolSpec.ValidateValue(json.RawMessage(`"yes"`)); err == nil {
 		t.Fatal("invalid bool must be rejected")
 	}
 
-	if err := jsonSpec.ValidateValue(`{"a":1}`); err != nil {
+	if err := jsonSpec.ValidateValue(json.RawMessage(`{"a":1}`)); err != nil {
 		t.Fatalf("valid json rejected: %v", err)
 	}
-	if err := jsonSpec.ValidateValue(`{`); err == nil {
+	if err := jsonSpec.ValidateValue(json.RawMessage(`{`)); err == nil {
 		t.Fatal("invalid json must be rejected")
 	}
 
 	sensitive := KeySpec{Namespace: "platform", Key: "smtp.password", ValueType: ValueTypeString,
 		Description: "SMTP 口令", Owner: "team", Sensitive: true}
-	if err := sensitive.ValidateValue("secret"); err == nil {
+	if err := sensitive.ValidateValue(json.RawMessage(`"secret"`)); err == nil {
 		t.Fatal("sensitive value must be rejected in M1")
+	}
+}
+
+func TestKeySpecValidateValueArrayUnique(t *testing.T) {
+	spec := KeySpec{
+		Namespace: "platform", Key: "auth.jwt.audience",
+		ValueType: ValueTypeArray, ElementType: ValueTypeString, UniqueItems: true,
+		Description: "aud", Owner: "platform",
+	}
+	if err := spec.ValidateValue(json.RawMessage(`["a","a"]`)); err == nil {
+		t.Fatal("expected unique violation")
+	}
+	if err := spec.ValidateValue(json.RawMessage(`["a","b"]`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeySpecValidateValueMapAndObject(t *testing.T) {
+	mapSpec := KeySpec{
+		Namespace: "identity", Key: "identity.scim.group_role_map",
+		ValueType: ValueTypeMap, MapValueType: ValueTypeString,
+		Description: "map", Owner: "identity",
+	}
+	if err := mapSpec.ValidateValue(json.RawMessage(`{"":"x"}`)); err == nil {
+		t.Fatal("empty key")
+	}
+	obj := KeySpec{
+		Namespace: "test", Key: "demo.object",
+		ValueType: ValueTypeObject,
+		ObjectFields: []ObjectField{
+			{Name: "host", ValueType: ValueTypeString, Required: true},
+			{Name: "port", ValueType: ValueTypeInt, Required: true},
+		},
+		Description: "obj", Owner: "test",
+	}
+	if err := obj.ValidateValue(json.RawMessage(`{"host":"h"}`)); err == nil {
+		t.Fatal("missing port")
+	}
+	if err := obj.ValidateValue(json.RawMessage(`{"host":"h","port":1}`)); err != nil {
+		t.Fatal(err)
 	}
 }
 

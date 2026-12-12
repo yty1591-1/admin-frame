@@ -1,13 +1,15 @@
 package domain
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/admin-frame/admin-frame/pkg/configjson"
 )
 
 // ReloadMode 是 CFG-02 的 reloadable 枚举（startup | hot）。
@@ -72,6 +74,20 @@ type KeySpec struct {
 	MaxNumber *float64
 	// Pattern 是 string 类型的正则约束；空表示不限制。
 	Pattern string
+	// ElementType 是 array 元素类型（仅标量）；仅 ValueTypeArray 有意义。
+	ElementType ValueType
+	// MapValueType 是 map 值类型（仅标量）；仅 ValueTypeMap 有意义。
+	MapValueType ValueType
+	// MinItems / MaxItems 是 array 长度闭区间；nil 表示不限制。
+	MinItems *int
+	MaxItems *int
+	// UniqueItems 为 true 时按 canonical JSON 对 array 元素去重。
+	UniqueItems bool
+	// MinKeys / MaxKeys 是 map 键数量闭区间；nil 表示不限制。
+	MinKeys *int
+	MaxKeys *int
+	// ObjectFields 是 object 子字段声明；仅 ValueTypeObject 有意义。
+	ObjectFields []ObjectField
 	// Deprecated 标记键已废弃；仅用于治理展示，不阻断读取。
 	Deprecated bool
 	// Group 是配置项页的分组。空值在 Normalize 时取键名最后一个点之前的部分。
@@ -80,6 +96,19 @@ type KeySpec struct {
 	RelatedKeys []string
 	// SecretRule 是敏感键生成规则；仅 Sensitive=true 时有意义（M2）。
 	SecretRule *SecretRule
+}
+
+// ObjectField 是 object 类型的子字段声明（本期不嵌套 array/map/object）。
+type ObjectField struct {
+	Name      string
+	ValueType ValueType
+	Required  bool
+	Enum      []string
+	MinInt    *int64
+	MaxInt    *int64
+	MinNumber *float64
+	MaxNumber *float64
+	Pattern   string
 }
 
 // Validate 校验声明本身的一致性；装配期（Registry.Register）失败即拒绝启动。
@@ -112,7 +141,11 @@ func (s KeySpec) Validate() error {
 		if !validDefaultEnvironment(env) {
 			return fmt.Errorf("configcenter: key spec %s has unsupported default environment %q", s.Key, env)
 		}
-		if err := s.ValidateValue(value); err != nil {
+		raw, err := s.LegacyTextJSON(value)
+		if err != nil {
+			return fmt.Errorf("configcenter: key spec %s default for %s is invalid: %w", s.Key, env, err)
+		}
+		if err := s.ValidateValue(raw); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default for %s is invalid: %w", s.Key, env, err)
 		}
 	}
@@ -191,11 +224,33 @@ func (s KeySpec) Validate() error {
 		return err
 	}
 	if s.Default != "" {
-		if err := s.ValidateValue(s.Default); err != nil {
+		raw, err := s.LegacyTextJSON(s.Default)
+		if err != nil {
+			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
+		}
+		if err := s.ValidateValue(raw); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
 		}
 	}
 	return nil
+}
+
+// LegacyTextJSON 将 Task 3 前仍为 string 的默认值 / ValueText 转为 JSON 字面量。
+// string / duration 加 JSON 引号；其余类型假定已是合法 JSON 文本。
+func (s KeySpec) LegacyTextJSON(text string) (json.RawMessage, error) {
+	if text == "" {
+		return nil, nil
+	}
+	switch s.ValueType {
+	case ValueTypeString, ValueTypeDuration:
+		b, err := json.Marshal(text)
+		if err != nil {
+			return nil, err
+		}
+		return json.RawMessage(b), nil
+	default:
+		return json.RawMessage(text), nil
+	}
 }
 
 func validDefaultEnvironment(env string) bool {
@@ -268,69 +323,275 @@ func (s KeySpec) validateRelatedKeys() error {
 	return nil
 }
 
-// ValidateValue 按类型、枚举、区间与正则校验一个配置值。
+// ValidateValue 按 JSON 种类与声明约束校验一个配置值。
 //
-// 空串表示「未设置」，仅跳过类型解析；Required 的缺失由 Registry.ValidateValues
+// 空 / nil 表示「未设置」，仅跳过类型解析；Required 的缺失由 Registry.ValidateValues
 // 判定。敏感键的值一律拒绝（M1 不允许承载密钥值）。
-func (s KeySpec) ValidateValue(raw string) error {
+func (s KeySpec) ValidateValue(raw json.RawMessage) error {
 	if s.Sensitive {
 		return fmt.Errorf("configcenter: %s is sensitive; values must be stored via config_secret (M2)", s.Key)
 	}
-	if raw == "" {
+	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
 	switch s.ValueType {
 	case ValueTypeString:
-		if len(s.Enum) > 0 && !contains(s.Enum, raw) {
-			return fmt.Errorf("value %q is not in enum %v", raw, s.Enum)
-		}
-		if s.Pattern != "" {
-			re, err := regexp.Compile(s.Pattern)
-			if err != nil {
-				return fmt.Errorf("invalid pattern: %w", err)
-			}
-			if !re.MatchString(raw) {
-				return fmt.Errorf("value %q does not match pattern %q", raw, s.Pattern)
-			}
-		}
+		return s.validateStringJSON(raw, s.Enum, s.Pattern)
 	case ValueTypeInt:
-		value, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			return fmt.Errorf("value %q is not an integer", raw)
-		}
-		if s.MinInt != nil && value < *s.MinInt {
-			return fmt.Errorf("value %d is below min %d", value, *s.MinInt)
-		}
-		if s.MaxInt != nil && value > *s.MaxInt {
-			return fmt.Errorf("value %d exceeds max %d", value, *s.MaxInt)
-		}
+		return s.validateIntJSON(raw, s.MinInt, s.MaxInt)
 	case ValueTypeNumber:
-		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-			return fmt.Errorf("value %q is not a finite number", raw)
-		}
-		if s.MinNumber != nil && value < *s.MinNumber {
-			return fmt.Errorf("value %g is below min %g", value, *s.MinNumber)
-		}
-		if s.MaxNumber != nil && value > *s.MaxNumber {
-			return fmt.Errorf("value %g exceeds max %g", value, *s.MaxNumber)
-		}
+		return s.validateNumberJSON(raw, s.MinNumber, s.MaxNumber)
 	case ValueTypeBool:
-		if _, err := strconv.ParseBool(raw); err != nil {
-			return fmt.Errorf("value %q is not a bool", raw)
-		}
+		return validateBoolJSON(raw)
 	case ValueTypeDuration:
-		if _, err := time.ParseDuration(raw); err != nil {
-			return fmt.Errorf("value %q is not a duration", raw)
-		}
+		return validateDurationJSON(raw)
 	case ValueTypeJSON:
-		if err := jsonValid([]byte(raw)); err != nil {
-			return err
-		}
+		return jsonValid(raw)
+	case ValueTypeArray:
+		return s.validateArrayJSON(raw)
+	case ValueTypeMap:
+		return s.validateMapJSON(raw)
+	case ValueTypeObject:
+		return s.validateObjectJSON(raw)
 	default:
 		return fmt.Errorf("unsupported value_type %q", s.ValueType)
 	}
+}
+
+func (s KeySpec) validateStringJSON(raw json.RawMessage, enum []string, pattern string) error {
+	var value string
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("value is not a JSON string")
+	}
+	str, ok := tok.(string)
+	if !ok {
+		return fmt.Errorf("value is not a JSON string")
+	}
+	value = str
+	if len(enum) > 0 && !contains(enum, value) {
+		return fmt.Errorf("value %q is not in enum %v", value, enum)
+	}
+	if pattern != "" {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return fmt.Errorf("invalid pattern: %w", err)
+		}
+		if !re.MatchString(value) {
+			return fmt.Errorf("value %q does not match pattern %q", value, pattern)
+		}
+	}
 	return nil
+}
+
+func (s KeySpec) validateIntJSON(raw json.RawMessage, minInt, maxInt *int64) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("value is not an integer")
+	}
+	num, ok := tok.(json.Number)
+	if !ok {
+		return fmt.Errorf("value is not an integer")
+	}
+	// 拒绝带小数点或指数的 JSON number，仅接受整数字面量。
+	if strings.ContainsAny(num.String(), ".eE") {
+		return fmt.Errorf("value is not an integer")
+	}
+	value, err := num.Int64()
+	if err != nil {
+		return fmt.Errorf("value is not an integer")
+	}
+	if minInt != nil && value < *minInt {
+		return fmt.Errorf("value %d is below min %d", value, *minInt)
+	}
+	if maxInt != nil && value > *maxInt {
+		return fmt.Errorf("value %d exceeds max %d", value, *maxInt)
+	}
+	return nil
+}
+
+func (s KeySpec) validateNumberJSON(raw json.RawMessage, minNumber, maxNumber *float64) error {
+	var value float64
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return fmt.Errorf("value is not a finite number")
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return fmt.Errorf("value is not a finite number")
+	}
+	// 拒绝非 number 的 JSON 种类（bool / string 等）。
+	var probe any
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return fmt.Errorf("value is not a finite number")
+	}
+	switch probe.(type) {
+	case float64:
+		// encoding/json 将 number 解为 float64。
+	default:
+		return fmt.Errorf("value is not a finite number")
+	}
+	if minNumber != nil && value < *minNumber {
+		return fmt.Errorf("value %g is below min %g", value, *minNumber)
+	}
+	if maxNumber != nil && value > *maxNumber {
+		return fmt.Errorf("value %g exceeds max %g", value, *maxNumber)
+	}
+	return nil
+}
+
+func validateBoolJSON(raw json.RawMessage) error {
+	var value bool
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return fmt.Errorf("value is not a bool")
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if !bytes.Equal(trimmed, []byte("true")) && !bytes.Equal(trimmed, []byte("false")) {
+		return fmt.Errorf("value is not a bool")
+	}
+	return nil
+}
+
+func validateDurationJSON(raw json.RawMessage) error {
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return fmt.Errorf("value is not a duration")
+	}
+	if _, err := time.ParseDuration(value); err != nil {
+		return fmt.Errorf("value %q is not a duration", value)
+	}
+	return nil
+}
+
+func (s KeySpec) validateArrayJSON(raw json.RawMessage) error {
+	if !s.ElementType.IsScalarValueType() {
+		return fmt.Errorf("array element_type %q is unsupported", s.ElementType)
+	}
+	var elems []json.RawMessage
+	if err := json.Unmarshal(raw, &elems); err != nil {
+		return fmt.Errorf("value is not a JSON array")
+	}
+	if s.MinItems != nil && len(elems) < *s.MinItems {
+		return fmt.Errorf("array length %d is below min_items %d", len(elems), *s.MinItems)
+	}
+	if s.MaxItems != nil && len(elems) > *s.MaxItems {
+		return fmt.Errorf("array length %d exceeds max_items %d", len(elems), *s.MaxItems)
+	}
+	seen := make(map[string]struct{}, len(elems))
+	for i, elem := range elems {
+		if err := s.validateScalarByType(s.ElementType, elem, nil); err != nil {
+			return fmt.Errorf("[%d]: %w", i, err)
+		}
+		if s.UniqueItems {
+			canon, err := configjson.Canonical(elem)
+			if err != nil {
+				return fmt.Errorf("[%d]: %w", i, err)
+			}
+			key := string(canon)
+			if _, dup := seen[key]; dup {
+				return fmt.Errorf("[%d]: duplicate array item", i)
+			}
+			seen[key] = struct{}{}
+		}
+	}
+	return nil
+}
+
+func (s KeySpec) validateMapJSON(raw json.RawMessage) error {
+	if !s.MapValueType.IsScalarValueType() {
+		return fmt.Errorf("map map_value_type %q is unsupported", s.MapValueType)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("value is not a JSON object")
+	}
+	if s.MinKeys != nil && len(obj) < *s.MinKeys {
+		return fmt.Errorf("map size %d is below min_keys %d", len(obj), *s.MinKeys)
+	}
+	if s.MaxKeys != nil && len(obj) > *s.MaxKeys {
+		return fmt.Errorf("map size %d exceeds max_keys %d", len(obj), *s.MaxKeys)
+	}
+	for key, val := range obj {
+		if key == "" {
+			return fmt.Errorf("map key must not be empty")
+		}
+		if err := s.validateScalarByType(s.MapValueType, val, nil); err != nil {
+			return fmt.Errorf("map[%q]: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func (s KeySpec) validateObjectJSON(raw json.RawMessage) error {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return fmt.Errorf("value is not a JSON object")
+	}
+	known := make(map[string]ObjectField, len(s.ObjectFields))
+	for _, field := range s.ObjectFields {
+		known[field.Name] = field
+	}
+	for key := range obj {
+		if _, ok := known[key]; !ok {
+			return fmt.Errorf("unknown object field %q", key)
+		}
+	}
+	for _, field := range s.ObjectFields {
+		val, ok := obj[field.Name]
+		if !ok {
+			if field.Required {
+				return fmt.Errorf("missing required field %q", field.Name)
+			}
+			continue
+		}
+		if err := s.validateObjectField(field, val); err != nil {
+			return fmt.Errorf("fields.%s: %w", field.Name, err)
+		}
+	}
+	return nil
+}
+
+func (s KeySpec) validateObjectField(field ObjectField, raw json.RawMessage) error {
+	constraints := &scalarConstraints{
+		Enum:      field.Enum,
+		MinInt:    field.MinInt,
+		MaxInt:    field.MaxInt,
+		MinNumber: field.MinNumber,
+		MaxNumber: field.MaxNumber,
+		Pattern:   field.Pattern,
+	}
+	return s.validateScalarByType(field.ValueType, raw, constraints)
+}
+
+type scalarConstraints struct {
+	Enum      []string
+	MinInt    *int64
+	MaxInt    *int64
+	MinNumber *float64
+	MaxNumber *float64
+	Pattern   string
+}
+
+func (s KeySpec) validateScalarByType(vt ValueType, raw json.RawMessage, c *scalarConstraints) error {
+	if c == nil {
+		c = &scalarConstraints{}
+	}
+	switch vt {
+	case ValueTypeString:
+		return s.validateStringJSON(raw, c.Enum, c.Pattern)
+	case ValueTypeInt:
+		return s.validateIntJSON(raw, c.MinInt, c.MaxInt)
+	case ValueTypeNumber:
+		return s.validateNumberJSON(raw, c.MinNumber, c.MaxNumber)
+	case ValueTypeBool:
+		return validateBoolJSON(raw)
+	case ValueTypeDuration:
+		return validateDurationJSON(raw)
+	default:
+		return fmt.Errorf("unsupported scalar value_type %q", vt)
+	}
 }
 
 // ValidationJSON 把声明中的校验规则序列化为 config_item.validation_json。

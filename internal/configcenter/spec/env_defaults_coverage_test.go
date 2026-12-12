@@ -43,7 +43,12 @@ func TestEnvDefaultOverlayIntegrity(t *testing.T) {
 				t.Errorf("%s[%q] is channel/process exclusive (%s)", name, key, reason)
 				continue
 			}
-			if err := keySpec.ValidateValue(value); err != nil {
+			raw, err := keySpec.LegacyTextJSON(value)
+			if err != nil {
+				t.Errorf("%s[%q]=%q fails LegacyTextJSON: %v", name, key, value, err)
+				continue
+			}
+			if err := keySpec.ValidateValue(raw); err != nil {
 				t.Errorf("%s[%q]=%q fails ValidateValue: %v", name, key, value, err)
 			}
 		}
@@ -96,7 +101,13 @@ func TestEnvDefaultCoverage(t *testing.T) {
 				}
 
 				if value != "" {
-					if err := keySpec.ValidateValue(value); err != nil {
+					raw, err := keySpec.LegacyTextJSON(value)
+					if err != nil {
+						t.Errorf("%s %s: resolved %q (%s) invalid: %v",
+							env, keySpec.Key, value, source, err)
+						continue
+					}
+					if err := keySpec.ValidateValue(raw); err != nil {
 						t.Errorf("%s %s: resolved %q (%s) invalid: %v",
 							env, keySpec.Key, value, source, err)
 					}

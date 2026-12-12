@@ -124,7 +124,12 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "no_default"})
 			continue
 		}
-		if verr := keySpec.ValidateValue(value); verr != nil {
+		raw, jerr := keySpec.LegacyTextJSON(value)
+		if jerr != nil {
+			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "default_invalid"})
+			continue
+		}
+		if verr := keySpec.ValidateValue(raw); verr != nil {
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "default_invalid"})
 			continue
 		}

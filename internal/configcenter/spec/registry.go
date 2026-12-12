@@ -144,7 +144,12 @@ func (r *Registry) ValidateValues(namespace string, values map[string]string) er
 		if !present || value == "" {
 			continue
 		}
-		if err := keySpec.ValidateValue(value); err != nil {
+		raw, err := keySpec.LegacyTextJSON(value)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("key %q: %v", keySpec.Key, err))
+			continue
+		}
+		if err := keySpec.ValidateValue(raw); err != nil {
 			errs = append(errs, fmt.Sprintf("key %q: %v", keySpec.Key, err))
 		}
 	}
