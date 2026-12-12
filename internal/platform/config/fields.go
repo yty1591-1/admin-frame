@@ -53,8 +53,9 @@ func FieldSpecs() []configspec.Field {
 		intField("db.max_open_conns", 0, "连接池上限；0 沿用 pkg/db 默认值", false, int64Ptr(0), nil),
 		intField("db.max_idle_conns", 0, "空闲连接数；0 沿用 pkg/db 默认值", false, int64Ptr(0), nil),
 		durationField("db.conn_max_lifetime", "0s", "连接最长存活时间；0 沿用默认值", false),
+		// 安装向导下线后：非生产由启动自举播种 compose 服务名；prod-like 无默认，须运维填写。
 		stringField("redis.addr", "", "Redis 地址；空表示不启用", false,
-			noDefault("运维按环境填写；叠加强制地址易导致连通性失败")),
+			envDefaults(map[string]string{"non-prod": "redis:6379"})),
 		stringField("redis.username", "", "Redis 用户名；空表示匿名", false,
 			noDefault("可空表示匿名；由运维按 Redis ACL 填写")),
 		sensitiveField("redis.password", "Redis 口令（密钥子域；可空表示无密；安装向导可覆盖）",

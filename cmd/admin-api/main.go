@@ -93,8 +93,8 @@ func run() error {
 		// identity.enabled 与 channel/addr 同属进程能力：A 端进程必须启用登录路由；
 		// 共享快照默认 false（且 worker 禁止启用），不能走 SetIfEmpty，否则冒烟 404。
 		values["identity.enabled"] = "true"
-		// issuer/mode/alg/audience：仅补齐快照缺失项（CC-R-15）。
-		configboot.SetIfEmpty(values, "auth.mode", "jwt")
+		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
+		values["auth.mode"] = "jwt"
 		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
 		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 		configboot.SetIfEmpty(values, "auth.jwt.audience", "admin")

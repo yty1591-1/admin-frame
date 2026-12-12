@@ -75,7 +75,8 @@ func run() error {
 		})
 		// C 端启用登录路由；prod-like 短信渠道由 ApplyChannelProcessDefaults 补齐。
 		values["identity.enabled"] = "true"
-		configboot.SetIfEmpty(values, "auth.mode", "jwt")
+		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
+		values["auth.mode"] = "jwt"
 		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
 		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 		configboot.SetIfEmpty(values, "auth.jwt.audience", "c")

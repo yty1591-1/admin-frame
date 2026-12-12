@@ -93,7 +93,8 @@ func run() error {
 		})
 		// B 端须启用登录路由；与 admin 同属进程能力，不走共享快照默认。
 		values["identity.enabled"] = "true"
-		configboot.SetIfEmpty(values, "auth.mode", "jwt")
+		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
+		values["auth.mode"] = "jwt"
 		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
 		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 		configboot.SetIfEmpty(values, "auth.jwt.audience", "biz")

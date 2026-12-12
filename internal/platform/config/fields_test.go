@@ -52,8 +52,11 @@ func TestFieldSpecsCoverExpectedPlatformKeys(t *testing.T) {
 	if !byKey["auth.jwt.issuer"].Required || !byKey["auth.jwt.audience"].Required {
 		t.Fatal("auth.jwt.issuer/audience must remain required")
 	}
-	if byKey["redis.addr"].NoDefaultReason == "" {
-		t.Fatal("redis.addr must declare no-default reason")
+	if byKey["redis.addr"].EnvDefaults["non-prod"] != "redis:6379" {
+		t.Fatalf("redis.addr non-prod default=%q", byKey["redis.addr"].EnvDefaults["non-prod"])
+	}
+	if byKey["redis.addr"].NoDefaultReason != "" {
+		t.Fatal("redis.addr uses envDefaults for non-prod; must not set no_default_reason")
 	}
 	if byKey["redis.password"].SecretRule == nil || byKey["redis.password"].SecretRule.AutoGenerate {
 		t.Fatal("redis.password must carry non-autogen secret rule")

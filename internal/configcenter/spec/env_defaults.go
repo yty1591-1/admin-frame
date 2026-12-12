@@ -125,7 +125,10 @@ var nonProdDefaults = map[string]string{
 
 // emptyRecommendReasons is the residual allowlist for keys that still lack
 // NoDefaultReason on their module FieldSpecs. Prefer declaring NoDefaultReason.
-var emptyRecommendReasons = map[string]string{}
+var emptyRecommendReasons = map[string]string{
+	// 非生产有 envDefaults；prod-like 故意留空，由运维填写真实地址。
+	"redis.addr": "prod-like 无统一推荐；非生产由 FieldSpec envDefaults 播种",
+}
 
 // overlayForbiddenKeys lists process-specific values forbidden in shared snapshots.
 var overlayForbiddenKeys = map[string]string{
