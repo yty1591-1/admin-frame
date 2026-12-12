@@ -363,7 +363,7 @@ func (r *releaseRepository) Transition(_ context.Context, id int64, from, to dom
 	if to == domain.ReleaseStatusActive {
 		release.PublishedAt = timePtr(at)
 	}
-	_ = actor // 发布迁移不再回写 submitted_by / approved_by
+	_ = actor // 接口保留 actor；状态迁移本身不写主体列
 	r.store.releases[id] = release
 	return nil
 }
@@ -477,7 +477,6 @@ func cloneItem(item domain.Item) domain.Item {
 
 func cloneRelease(release domain.Release) domain.Release {
 	release.BasedOnReleaseID = cloneInt64(release.BasedOnReleaseID)
-	release.ApprovedAt = cloneTime(release.ApprovedAt)
 	release.PublishedAt = cloneTime(release.PublishedAt)
 	return release
 }

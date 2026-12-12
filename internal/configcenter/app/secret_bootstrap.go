@@ -12,7 +12,8 @@ import (
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 )
 
-const bootstrapReviewer = "system:config-bootstrap-reviewer"
+// bootstrapActorID 是启动期密钥补齐与授权的系统主体（非审批人）。
+const bootstrapActorID = "system:config-bootstrap"
 
 // EnsureAutoSecrets 对敏感键按声明缺项策略幂等补齐（D16 / AC-CC-17 / 模块字段规划 M3）。
 //
@@ -29,12 +30,6 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 	}
 	if err := requireActor(actor); err != nil {
 		return err
-	}
-	reviewer := Actor{
-		SubjectID: bootstrapReviewer,
-		ActorType: "system",
-		Channel:   actor.Channel,
-		TraceID:   actor.TraceID,
 	}
 	for _, namespace := range registry.Namespaces() {
 		for _, keySpec := range registry.List(namespace) {
@@ -54,7 +49,7 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 			policy := keySpec.SecretRule.EffectiveMissingPolicy(env)
 			secret, err := s.secrets.GetByName(ctx, env, namespace, keySpec.Key)
 			if err == nil {
-				if err := s.ensureBootstrapGrant(ctx, secret, reviewer); err != nil {
+				if err := s.ensureBootstrapGrant(ctx, secret, actor); err != nil {
 					return err
 				}
 				continue
@@ -101,7 +96,7 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 			if err != nil {
 				return err
 			}
-			if err := s.ensureBootstrapGrant(ctx, secret, reviewer); err != nil {
+			if err := s.ensureBootstrapGrant(ctx, secret, actor); err != nil {
 				return err
 			}
 		}
@@ -114,15 +109,15 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 // 默认覆盖 admin/biz/c/worker 短名与 spiffe://local/*；可用
 // CONFIG_BOOTSTRAP_GRANT_IDENTITY 覆盖（逗号分隔）。JWT 等密钥须被
 // 各业务进程 CONFIG_SERVICE_IDENTITY 命中，否则 resolve 返回 forbidden。
-func (s *SecretService) ensureBootstrapGrant(ctx context.Context, secret domain.Secret, reviewer Actor) error {
+func (s *SecretService) ensureBootstrapGrant(ctx context.Context, secret domain.Secret, actor Actor) error {
 	if secret.Status != domain.SecretStatusActive {
 		return nil
 	}
-	submitter := Actor{
-		SubjectID: "system:config-bootstrap",
+	grantActor := Actor{
+		SubjectID: bootstrapActorID,
 		ActorType: "system",
-		Channel:   reviewer.Channel,
-		TraceID:   reviewer.TraceID,
+		Channel:   actor.Channel,
+		TraceID:   actor.TraceID,
 	}
 	identities, err := bootstrapGrantIdentities(secret.Env)
 	if err != nil {
@@ -134,7 +129,7 @@ func (s *SecretService) ensureBootstrapGrant(ctx context.Context, secret domain.
 		}
 		if _, err := s.CreateGrant(ctx, CreateGrantInput{
 			SecretID: secret.ID, ServiceIdentity: identity,
-			Reason: "config bootstrap grant", Actor: submitter,
+			Reason: "config bootstrap grant", Actor: grantActor,
 		}); err != nil {
 			return err
 		}

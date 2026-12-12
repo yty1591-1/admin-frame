@@ -9,7 +9,7 @@ import (
 // SecretStatus 是业务密钥治理状态（ADR-0014 / 计划 §6.5）。
 type SecretStatus string
 
-// 密钥治理状态枚举。cancelled 只承接迁移前未完成的送审，不再由写路径产生。
+// 密钥治理状态枚举。cancelled 只承接历史审批残留迁移，不再由写路径产生。
 const (
 	SecretStatusDraft     SecretStatus = "draft"
 	SecretStatusActive    SecretStatus = "active"

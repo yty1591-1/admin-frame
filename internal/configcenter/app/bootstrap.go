@@ -378,8 +378,6 @@ func (s *BootstrapService) buildSeedRelease(ctx context.Context, in BootstrapInp
 		SnapshotHash: SnapshotHash(entries),
 		SnapshotSize: len(entries),
 		CreatedBy:    in.Actor.SubjectID,
-		ApprovedBy:   in.Actor.SubjectID,
-		ApprovedAt:   &now,
 		PublishedAt:  &now,
 		CreatedAt:    now,
 		UpdatedAt:    now,

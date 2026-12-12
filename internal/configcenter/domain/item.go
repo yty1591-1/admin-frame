@@ -27,7 +27,6 @@ const (
 	MaxOwnerLength       = 64
 	MaxChangeSummary     = 512
 	MaxReleaseName       = 128
-	MaxReviewComment     = 512
 )
 
 var (

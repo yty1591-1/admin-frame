@@ -354,23 +354,21 @@ func NewReleaseRepository(sqlDB *sql.DB) (*ReleaseRepository, error) {
 	return &ReleaseRepository{db: sqlDB}, nil
 }
 
-// releaseColumns 与 scanRelease 一一对齐（ADR-0016 起无签名列）。
+// releaseColumns 与 scanRelease 一一对齐（无审批列；签名列见 ADR-0016）。
 const releaseColumns = "id, env, namespace, release_no, name, description, status, strategy, " +
 	"target_rule_json, snapshot_hash, snapshot_size, " +
-	"based_on_release_id, created_by, submitted_by, approved_by, approved_at, published_at, " +
-	"created_at, updated_at"
+	"based_on_release_id, created_by, published_at, created_at, updated_at"
 
 // Create 在同一事务内写入发布头与快照条目；ID 或 release_no 冲突返回 ErrDuplicateKey。
 func (r *ReleaseRepository) Create(ctx context.Context, release domain.Release, items []domain.ReleaseItem) error {
 	return db.WithinUnitOfWork(ctx, r.db, nil, func(ctx context.Context) error {
 		_, err := execFrom(ctx, r.db).ExecContext(ctx,
-			`INSERT INTO config_release (`+releaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO config_release (`+releaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			release.ID, release.Env, release.Namespace, release.ReleaseNo, release.Name,
 			release.Description, string(release.Status), string(release.Strategy),
 			nullJSON(release.TargetRuleJSON), release.SnapshotHash, release.SnapshotSize,
 			nullInt64(release.BasedOnReleaseID),
-			release.CreatedBy, nullString(release.SubmittedBy), nullString(release.ApprovedBy),
-			nullTimePtr(release.ApprovedAt), nullTimePtr(release.PublishedAt),
+			release.CreatedBy, nullTimePtr(release.PublishedAt),
 			release.CreatedAt.UTC(), release.UpdatedAt.UTC())
 		if err != nil {
 			if isDuplicateEntry(err) {
@@ -505,7 +503,7 @@ func (r *ReleaseRepository) Transition(ctx context.Context, id int64, from, to d
 		sets = append(sets, "published_at = ?")
 		args = append(args, at.UTC())
 	}
-	_ = actor // 发布迁移不再回写 submitted_by / approved_by
+	_ = actor // 接口保留 actor 供审计调用方传入；状态迁移本身不写主体列
 	args = append(args, id, string(from))
 	res, err := execFrom(ctx, r.db).ExecContext(ctx,
 		`UPDATE config_release SET `+strings.Join(sets, ", ")+` WHERE id = ? AND status = ?`,
@@ -697,16 +695,12 @@ func scanRelease(s scanner) (domain.Release, error) {
 		strategy    string
 		targetRule  sql.NullString
 		basedOn     sql.NullInt64
-		submittedBy sql.NullString
-		approvedBy  sql.NullString
-		approvedAt  sql.NullTime
 		publishedAt sql.NullTime
 	)
 	if err := s.Scan(&release.ID, &release.Env, &release.Namespace, &release.ReleaseNo,
 		&release.Name, &release.Description, &status, &strategy, &targetRule,
 		&release.SnapshotHash, &release.SnapshotSize, &basedOn, &release.CreatedBy,
-		&submittedBy, &approvedBy, &approvedAt, &publishedAt, &release.CreatedAt,
-		&release.UpdatedAt); err != nil {
+		&publishedAt, &release.CreatedAt, &release.UpdatedAt); err != nil {
 		return domain.Release{}, err
 	}
 	release.Status = domain.ReleaseStatus(status)
@@ -717,16 +711,6 @@ func scanRelease(s scanner) (domain.Release, error) {
 	if basedOn.Valid {
 		basedOnID := basedOn.Int64
 		release.BasedOnReleaseID = &basedOnID
-	}
-	if submittedBy.Valid {
-		release.SubmittedBy = submittedBy.String
-	}
-	if approvedBy.Valid {
-		release.ApprovedBy = approvedBy.String
-	}
-	if approvedAt.Valid {
-		approvedAtTime := approvedAt.Time
-		release.ApprovedAt = &approvedAtTime
 	}
 	if publishedAt.Valid {
 		publishedAtTime := publishedAt.Time

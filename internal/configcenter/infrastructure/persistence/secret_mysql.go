@@ -47,13 +47,11 @@ func (r *secretMySQL) Create(ctx context.Context, secret domain.Secret, version 
 	_, err := q.ExecContext(ctx, `
 INSERT INTO config_secret (
   id, env, namespace, name, description, owner, status, active_version, version,
-  rotate_interval_days, dual_version, submitted_by, pending_action, pending_payload,
-  expires_at, created_by, updated_by, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  rotate_interval_days, dual_version, expires_at, created_by, updated_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		secret.ID, secret.Env, secret.Namespace, secret.Name, secret.Description, secret.Owner,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), "", "", "",
-		nullTime(secret.ExpiresAt),
+		boolToTiny(secret.DualVersion), nullTime(secret.ExpiresAt),
 		secret.CreatedBy, secret.UpdatedBy, secret.CreatedAt, secret.UpdatedAt)
 	if err != nil {
 		if isDuplicate(err) {
@@ -199,12 +197,10 @@ SELECT v.secret_id, v.created_at
 func (r *secretMySQL) UpdateCAS(ctx context.Context, secret domain.Secret, expectedVersion int64) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `
 UPDATE config_secret SET status=?, active_version=?, version=?, rotate_interval_days=?, dual_version=?,
-  submitted_by=?, pending_action=?, pending_payload=?, expires_at=?, updated_by=?, updated_at=?,
-  description=?, owner=?
+  expires_at=?, updated_by=?, updated_at=?, description=?, owner=?
  WHERE id=? AND version=?`,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), "", "", "",
-		nullTime(secret.ExpiresAt),
+		boolToTiny(secret.DualVersion), nullTime(secret.ExpiresAt),
 		secret.UpdatedBy, secret.UpdatedAt, secret.Description, secret.Owner,
 		secret.ID, expectedVersion)
 	if err != nil {

@@ -93,9 +93,6 @@ type Release struct {
 	SnapshotKeyID     string
 	BasedOnReleaseID  *int64
 	CreatedBy         string
-	SubmittedBy       string
-	ApprovedBy        string
-	ApprovedAt        *time.Time
 	PublishedAt       *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
@@ -185,18 +182,4 @@ func (i ReleaseItem) Validate() error {
 		return fmt.Errorf("configcenter: value_hash must be 64 lowercase hex characters")
 	}
 	return nil
-}
-
-// ReviewDecision 是密钥审批结论。
-type ReviewDecision string
-
-// 审批结论枚举。
-const (
-	DecisionApproved ReviewDecision = "approved"
-	DecisionRejected ReviewDecision = "rejected"
-)
-
-// Valid 判断审批结论合法性。
-func (d ReviewDecision) Valid() bool {
-	return d == DecisionApproved || d == DecisionRejected
 }
