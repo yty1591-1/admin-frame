@@ -43,7 +43,7 @@ func FieldSpecs() []configspec.Field {
 			envDefaults(map[string]string{"non-prod": "HS256", "prod-like": "HS256"})),
 		// Required 与 EnvDefaults 互斥；推荐值暂由中心 overlay 提供，待 Required 语义扩展后再迁入声明。
 		requiredField("auth.jwt.issuer", configspec.ValueTypeString, "JWT 期望 issuer"),
-		requiredField("auth.jwt.audience", configspec.ValueTypeJSON, "JWT 期望 audience 列表（JSON 数组）"),
+		requiredArrayField("auth.jwt.audience", configspec.ValueTypeString, true, "JWT 期望 audience 列表"),
 		sensitiveField("auth.jwt.private_key", "JWT 签名私钥（M2 密钥子域；首次按 secret_rule 生成）",
 			configspec.LocalRandomRule(32, 64, "base64url")),
 
@@ -240,6 +240,15 @@ func sensitiveField(key, description string, rule *configspec.SecretRule) config
 func requiredField(key string, valueType configspec.ValueType, description string) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: valueType,
+		Description: description, Owner: configOwner, Required: true,
+	}
+}
+
+// requiredArrayField 声明必填 array 键；无 Default，由中心 overlay / 运维写入。
+func requiredArrayField(key string, elementType configspec.ValueType, uniqueItems bool, description string) configspec.Field {
+	return configspec.Field{
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeArray,
+		ElementType: elementType, UniqueItems: uniqueItems,
 		Description: description, Owner: configOwner, Required: true,
 	}
 }

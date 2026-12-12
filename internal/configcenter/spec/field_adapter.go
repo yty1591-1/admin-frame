@@ -32,6 +32,29 @@ func adaptField(field configspec.Field) domain.KeySpec {
 		MinNumber:       field.MinNumber,
 		MaxNumber:       field.MaxNumber,
 		Pattern:         field.Pattern,
+		ElementType:     domain.ValueType(field.ElementType),
+		MapValueType:    domain.ValueType(field.MapValueType),
+		MinItems:        field.MinItems,
+		MaxItems:        field.MaxItems,
+		UniqueItems:     field.UniqueItems,
+		MinKeys:         field.MinKeys,
+		MaxKeys:         field.MaxKeys,
+	}
+	if len(field.ObjectFields) > 0 {
+		keySpec.ObjectFields = make([]domain.ObjectField, 0, len(field.ObjectFields))
+		for _, of := range field.ObjectFields {
+			keySpec.ObjectFields = append(keySpec.ObjectFields, domain.ObjectField{
+				Name:      of.Name,
+				ValueType: domain.ValueType(of.ValueType),
+				Required:  of.Required,
+				Enum:      of.Enum,
+				MinInt:    of.MinInt,
+				MaxInt:    of.MaxInt,
+				MinNumber: of.MinNumber,
+				MaxNumber: of.MaxNumber,
+				Pattern:   of.Pattern,
+			})
+		}
 	}
 	if field.SecretRule != nil {
 		keySpec.SecretRule = &domain.SecretRule{

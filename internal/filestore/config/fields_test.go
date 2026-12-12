@@ -50,11 +50,15 @@ func TestFieldSpecsCoverFilestoreKeys(t *testing.T) {
 	if !byKey["filestore.max_file_bytes"].Reloadable {
 		t.Fatal("filestore.max_file_bytes must be reloadable")
 	}
-	if byKey["filestore.allowed_categories"].Reloadable {
+	categories := byKey["filestore.allowed_categories"]
+	if categories.Reloadable {
 		t.Fatal("filestore.allowed_categories must stay startup-only")
 	}
-	if byKey["filestore.allowed_categories"].ValueType != configspec.ValueTypeJSON {
-		t.Fatalf("allowed_categories type=%s", byKey["filestore.allowed_categories"].ValueType)
+	if categories.ValueType != configspec.ValueTypeArray ||
+		categories.ElementType != configspec.ValueTypeString ||
+		!categories.UniqueItems {
+		t.Fatalf("allowed_categories must be array<string> unique, got type=%s element=%s unique=%v",
+			categories.ValueType, categories.ElementType, categories.UniqueItems)
 	}
 	if got := string(byKey["filestore.quota_enforced"].Default); got != "true" {
 		t.Fatalf("quota_enforced default=%s", got)

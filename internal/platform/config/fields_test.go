@@ -52,6 +52,13 @@ func TestFieldSpecsCoverExpectedPlatformKeys(t *testing.T) {
 	if !byKey["auth.jwt.issuer"].Required || !byKey["auth.jwt.audience"].Required {
 		t.Fatal("auth.jwt.issuer/audience must remain required")
 	}
+	audience := byKey["auth.jwt.audience"]
+	if audience.ValueType != configspec.ValueTypeArray ||
+		audience.ElementType != configspec.ValueTypeString ||
+		!audience.UniqueItems {
+		t.Fatalf("auth.jwt.audience must be array<string> unique, got type=%s element=%s unique=%v",
+			audience.ValueType, audience.ElementType, audience.UniqueItems)
+	}
 	if string(byKey["redis.addr"].EnvDefaults["non-prod"]) != `"redis:6379"` {
 		t.Fatalf("redis.addr non-prod default=%s", byKey["redis.addr"].EnvDefaults["non-prod"])
 	}

@@ -57,4 +57,17 @@ func TestFieldSpecsCoverIdentityKeys(t *testing.T) {
 	if byKey["identity.login_rate_limit.rps"].Pattern == "" {
 		t.Fatal("login_rate_limit.rps must keep float pattern")
 	}
+	scopes := byKey["identity.m2m.allowed_scopes"]
+	if scopes.ValueType != configspec.ValueTypeArray ||
+		scopes.ElementType != configspec.ValueTypeString ||
+		!scopes.UniqueItems {
+		t.Fatalf("allowed_scopes must be array<string> unique, got type=%s element=%s unique=%v",
+			scopes.ValueType, scopes.ElementType, scopes.UniqueItems)
+	}
+	roleMap := byKey["identity.scim.group_role_map"]
+	if roleMap.ValueType != configspec.ValueTypeMap ||
+		roleMap.MapValueType != configspec.ValueTypeString {
+		t.Fatalf("group_role_map must be map<string>, got type=%s map_value=%s",
+			roleMap.ValueType, roleMap.MapValueType)
+	}
 }

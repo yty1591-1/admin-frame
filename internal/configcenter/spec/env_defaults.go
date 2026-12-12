@@ -30,11 +30,7 @@ func ResolveDefault(env string, keySpec domain.KeySpec) (value json.RawMessage, 
 		return nil, DefaultSourceNone
 	}
 	if overlay, overlaySource := envOverlay(env, keySpec.Key); overlaySource != "" {
-		raw, err := keySpec.LegacyTextJSON(overlay)
-		if err != nil {
-			return nil, DefaultSourceNone
-		}
-		return raw, overlaySource
+		return append(json.RawMessage(nil), overlay...), overlaySource
 	}
 	if len(keySpec.Default) > 0 {
 		return keySpec.Default, DefaultSourceCode
@@ -84,7 +80,7 @@ func EmptyRecommendReasons() map[string]string {
 	return copyStringMap(emptyRecommendReasons)
 }
 
-func envOverlay(env, key string) (value, source string) {
+func envOverlay(env, key string) (value json.RawMessage, source string) {
 	defaults := prodLikeDefaults
 	source = DefaultSourceProd
 	if isNonProd(env) {
@@ -93,7 +89,7 @@ func envOverlay(env, key string) (value, source string) {
 	}
 	value, ok := defaults[key]
 	if !ok {
-		return "", ""
+		return nil, ""
 	}
 	return value, source
 }
@@ -120,15 +116,16 @@ func copyStringMap(in map[string]string) map[string]string {
 
 // prodLikeDefaults 是尚未迁入模块声明的残留中心 overlay（M4 收敛后仅两项）。
 // auth.jwt.issuer/audience 暂留：Required 尚不能与 EnvDefaults 组合。
-var prodLikeDefaults = map[string]string{
-	"auth.jwt.issuer":   "admin-frame",
-	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,
+// 取值为原生 JSON（array/string 字面量），不再经 LegacyTextJSON 转义。
+var prodLikeDefaults = map[string]json.RawMessage{
+	"auth.jwt.issuer":   json.RawMessage(`"admin-frame"`),
+	"auth.jwt.audience": json.RawMessage(`["admin","biz","c","worker","internal"]`),
 }
 
 // nonProdDefaults 与 prodLikeDefaults 同源残留；解除 Required∩EnvDefaults 后删除。
-var nonProdDefaults = map[string]string{
-	"auth.jwt.issuer":   "admin-frame",
-	"auth.jwt.audience": `["admin","biz","c","worker","internal"]`,
+var nonProdDefaults = map[string]json.RawMessage{
+	"auth.jwt.issuer":   json.RawMessage(`"admin-frame"`),
+	"auth.jwt.audience": json.RawMessage(`["admin","biz","c","worker","internal"]`),
 }
 
 // emptyRecommendReasons is the residual allowlist for keys that still lack

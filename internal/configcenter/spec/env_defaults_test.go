@@ -68,6 +68,18 @@ func TestResolveDefaultPlatformEnvDefaults(t *testing.T) {
 	if !rawEq(value, `"admin-frame"`) || source != spec.DefaultSourceDev {
 		t.Fatalf("dev issuer=%s/%q", value, source)
 	}
+
+	audience, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.audience")
+	if !ok {
+		t.Fatal("auth.jwt.audience missing")
+	}
+	value, source = spec.ResolveDefault(domain.EnvProd, audience)
+	if !rawEq(value, `["admin","biz","c","worker","internal"]`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod audience=%s/%q", value, source)
+	}
+	if err := audience.ValidateValue(value); err != nil {
+		t.Fatalf("prod audience overlay invalid: %v", err)
+	}
 }
 
 func TestResolveDefaultFallsBackToCodeDefault(t *testing.T) {

@@ -35,10 +35,10 @@ func FieldSpecs() []configspec.Field {
 		intField("filestore.sweep.batch_size", 200, "sweep 单批处理条数上限", true, int64Ptr(1), nil),
 		durationField("filestore.sweep.interval", "10m", "sweep 执行间隔", true),
 
-		// Startup-only: JSON arrays are unsupported in the hot view, and shrinking
-		// the allowlist needs coordinated read-path changes for existing objects.
-		jsonField("filestore.allowed_categories",
+		// Startup-only: array 热更视图尚未支持；缩表白名单须与存量对象读路径协调。
+		arrayField("filestore.allowed_categories",
 			`["avatar","attachment","contract","receipt","export"]`,
+			configspec.ValueTypeString, true,
 			"启用的文件类别白名单；不在列表内的类别上传即拒绝", false),
 	}
 }
@@ -89,13 +89,14 @@ func boolField(key string, defaultValue bool, description string, reloadable boo
 	}
 }
 
-func jsonField(key, defaultValue, description string, reloadable bool) configspec.Field {
+func arrayField(key, defaultValue string, elementType configspec.ValueType, uniqueItems bool, description string, reloadable bool) configspec.Field {
 	var def json.RawMessage
 	if defaultValue != "" {
 		def = json.RawMessage(defaultValue)
 	}
 	return configspec.Field{
-		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeJSON,
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeArray,
+		ElementType: elementType, UniqueItems: uniqueItems,
 		Default: def, Description: description, Owner: configOwner, Reloadable: reloadable,
 	}
 }

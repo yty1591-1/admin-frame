@@ -2,6 +2,7 @@ package spec
 
 import (
 	"bytes"
+	"encoding/json"
 	"sort"
 	"strings"
 	"testing"
@@ -17,18 +18,18 @@ func TestEnvDefaultOverlayIntegrity(t *testing.T) {
 	}
 	byKey := indexSpecsByKey(registry)
 
-	for name, overlay := range map[string]map[string]string{
+	for name, overlay := range map[string]map[string]json.RawMessage{
 		"prodLikeDefaults": prodLikeDefaults,
 		"nonProdDefaults":  nonProdDefaults,
 	} {
 		if len(overlay) == 0 {
 			t.Fatalf("%s must not be empty", name)
 		}
-		keys := sortedKeys(overlay)
+		keys := sortedRawKeys(overlay)
 		for _, key := range keys {
 			value := overlay[key]
-			if strings.TrimSpace(value) == "" {
-				t.Errorf("%s[%q] must not be empty string", name, key)
+			if len(bytes.TrimSpace(value)) == 0 {
+				t.Errorf("%s[%q] must not be empty JSON", name, key)
 				continue
 			}
 			keySpec, ok := byKey[key]
@@ -44,13 +45,8 @@ func TestEnvDefaultOverlayIntegrity(t *testing.T) {
 				t.Errorf("%s[%q] is channel/process exclusive (%s)", name, key, reason)
 				continue
 			}
-			raw, err := keySpec.LegacyTextJSON(value)
-			if err != nil {
-				t.Errorf("%s[%q]=%q fails LegacyTextJSON: %v", name, key, value, err)
-				continue
-			}
-			if err := keySpec.ValidateValue(raw); err != nil {
-				t.Errorf("%s[%q]=%q fails ValidateValue: %v", name, key, value, err)
+			if err := keySpec.ValidateValue(value); err != nil {
+				t.Errorf("%s[%q]=%s fails ValidateValue: %v", name, key, value, err)
 			}
 		}
 	}
@@ -188,6 +184,15 @@ func indexSpecsByKey(registry *Registry) map[string]domain.KeySpec {
 }
 
 func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func sortedRawKeys(m map[string]json.RawMessage) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)

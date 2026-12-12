@@ -75,8 +75,10 @@ func placeholderValue(keySpec domain.KeySpec) json.RawMessage {
 		return json.RawMessage(`true`)
 	case domain.ValueTypeDuration:
 		return jsonString("1s")
-	case domain.ValueTypeJSON:
+	case domain.ValueTypeJSON, domain.ValueTypeMap, domain.ValueTypeObject:
 		return json.RawMessage(`{}`)
+	case domain.ValueTypeArray:
+		return json.RawMessage(`[]`)
 	default:
 		return jsonString("placeholder")
 	}

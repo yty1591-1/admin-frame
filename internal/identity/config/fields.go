@@ -120,7 +120,8 @@ func FieldSpecs() []configspec.Field {
 		stringField("identity.saml.rate_limit.failure_mode", "fail_closed",
 			"SAML 限流 Redis 故障策略", enumValues("fail_closed", "fail_open")),
 		boolField("identity.m2m.enabled", false, "是否启用 client_credentials 令牌端点"),
-		jsonField("identity.m2m.allowed_scopes", "[]", "M2M 可授予的权限码白名单（JSON 数组）"),
+		arrayField("identity.m2m.allowed_scopes", `[]`, configspec.ValueTypeString, true,
+			"M2M 可授予的权限码白名单"),
 		durationField("identity.m2m.token_ttl", "15m", "机器令牌有效期"),
 		durationField("identity.m2m.rotate_grace", "24h", "旧 secret 退役宽限"),
 		durationField("identity.m2m.max_secret_age", "2160h", "secret 最长生命周期"),
@@ -133,7 +134,8 @@ func FieldSpecs() []configspec.Field {
 		stringField("identity.scim.provider", "", "SCIM 目录提供方标识（如 okta）",
 			noDefault("启用 SCIM 后由运维填写"),
 			pattern(`^[a-z][a-z0-9_-]{1,31}$`)),
-		jsonField("identity.scim.group_role_map", "{}", "SCIM 组显示名到 A 端角色 code 的映射（JSON 对象）"),
+		mapField("identity.scim.group_role_map", `{}`, configspec.ValueTypeString,
+			"SCIM 组显示名到 A 端角色 code 的映射"),
 		intField("identity.scim.page_size", 50, "SCIM 列表默认每页条数", int64Ptr(1), nil),
 		intField("identity.scim.max_payload", 1048576, "SCIM 单请求体上限（字节）", int64Ptr(1024), nil),
 		durationField("identity.scim.request_timeout", "10s", "SCIM 单请求处理超时"),
@@ -214,14 +216,27 @@ func boolField(key string, defaultValue bool, description string, opts ...fieldO
 	}, opts)
 }
 
-func jsonField(key, defaultValue, description string) configspec.Field {
+func arrayField(key, defaultValue string, elementType configspec.ValueType, uniqueItems bool, description string) configspec.Field {
 	var def json.RawMessage
 	if defaultValue != "" {
 		def = json.RawMessage(defaultValue)
 	}
 	return configspec.Field{
-		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeJSON,
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeArray,
+		ElementType: elementType, UniqueItems: uniqueItems,
 		Default: def, Description: description, Owner: configOwner,
+	}
+}
+
+func mapField(key, defaultValue string, mapValueType configspec.ValueType, description string) configspec.Field {
+	var def json.RawMessage
+	if defaultValue != "" {
+		def = json.RawMessage(defaultValue)
+	}
+	return configspec.Field{
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeMap,
+		MapValueType: mapValueType,
+		Default:      def, Description: description, Owner: configOwner,
 	}
 }
 

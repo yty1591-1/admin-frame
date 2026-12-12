@@ -129,3 +129,33 @@ func TestRegistryValidateValues(t *testing.T) {
 		t.Fatalf("invalid value must be rejected, got %v", err)
 	}
 }
+
+// TestMockObjectKeyFixture 仅登记测试夹具 object 键，不进入生产 Fields 清单。
+func TestMockObjectKeyFixture(t *testing.T) {
+	t.Parallel()
+	registry := spec.NewRegistry()
+	fixture := domain.KeySpec{
+		Namespace: "test", Key: "demo.endpoint",
+		ValueType: domain.ValueTypeObject,
+		ObjectFields: []domain.ObjectField{
+			{Name: "host", ValueType: domain.ValueTypeString, Required: true},
+			{Name: "port", ValueType: domain.ValueTypeInt, Required: true},
+		},
+		Default:     json.RawMessage(`{"host":"localhost","port":8080}`),
+		Description: "测试用 object 夹具",
+		Owner:       "team-test",
+	}
+	if err := registry.Register(fixture); err != nil {
+		t.Fatalf("register object fixture: %v", err)
+	}
+	got, ok := registry.Lookup("test", "demo.endpoint")
+	if !ok || got.ValueType != domain.ValueTypeObject || len(got.ObjectFields) != 2 {
+		t.Fatalf("object fixture lookup mismatch: ok=%v got=%+v", ok, got)
+	}
+	if err := got.ValidateValue(json.RawMessage(`{"host":"h","port":1}`)); err != nil {
+		t.Fatalf("valid object value rejected: %v", err)
+	}
+	if err := got.ValidateValue(json.RawMessage(`{"host":"h"}`)); err == nil {
+		t.Fatal("missing required object field must be rejected")
+	}
+}

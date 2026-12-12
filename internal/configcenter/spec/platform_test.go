@@ -113,6 +113,36 @@ func TestPlatformCatalogExcludesSecrets(t *testing.T) {
 	}
 }
 
+func TestPlatformUpgradedCompositeKeys(t *testing.T) {
+	registry, err := spec.Platform()
+	if err != nil {
+		t.Fatalf("platform registry: %v", err)
+	}
+	audience, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.audience")
+	if !ok || audience.ValueType != domain.ValueTypeArray ||
+		audience.ElementType != domain.ValueTypeString || !audience.UniqueItems {
+		t.Fatalf("auth.jwt.audience upgrade mismatch: %+v", audience)
+	}
+	scopes, ok := registry.Lookup(spec.NamespaceIdentity, "identity.m2m.allowed_scopes")
+	if !ok || scopes.ValueType != domain.ValueTypeArray ||
+		scopes.ElementType != domain.ValueTypeString || !scopes.UniqueItems {
+		t.Fatalf("allowed_scopes upgrade mismatch: %+v", scopes)
+	}
+	roleMap, ok := registry.Lookup(spec.NamespaceIdentity, "identity.scim.group_role_map")
+	if !ok || roleMap.ValueType != domain.ValueTypeMap ||
+		roleMap.MapValueType != domain.ValueTypeString {
+		t.Fatalf("group_role_map upgrade mismatch: %+v", roleMap)
+	}
+	categories, ok := registry.Lookup(spec.NamespaceFilestore, "filestore.allowed_categories")
+	if !ok || categories.ValueType != domain.ValueTypeArray ||
+		categories.ElementType != domain.ValueTypeString || !categories.UniqueItems {
+		t.Fatalf("allowed_categories upgrade mismatch: %+v", categories)
+	}
+	if _, ok := registry.Lookup("test", "demo.endpoint"); ok {
+		t.Fatal("object fixture must not enter production Platform registry")
+	}
+}
+
 func TestPlatformDefaultsExcludeRequiredKeys(t *testing.T) {
 	registry, err := spec.Platform()
 	if err != nil {
