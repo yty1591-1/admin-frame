@@ -16,6 +16,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -238,9 +239,9 @@ func (r *ItemRepository) AppendVersion(ctx context.Context, version domain.ItemV
 		return fmt.Errorf("configcenter: check item for version: %w", err)
 	}
 	_, err = execFrom(ctx, r.db).ExecContext(ctx,
-		`INSERT INTO config_item_version (id, item_id, version, value_text, value_hash, change_summary, created_by, created_at)
+		`INSERT INTO config_item_version (id, item_id, version, value_json, value_hash, change_summary, created_by, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		version.ID, version.ItemID, version.Version, version.ValueText,
+		version.ID, version.ItemID, version.Version, []byte(version.ValueJSON),
 		version.ValueHash, version.ChangeSummary, version.CreatedBy,
 		version.CreatedAt.UTC())
 	if err != nil {
@@ -255,7 +256,7 @@ func (r *ItemRepository) AppendVersion(ctx context.Context, version domain.ItemV
 // GetVersion 读取指定版本；不存在返回 ErrNotFound。
 func (r *ItemRepository) GetVersion(ctx context.Context, itemID, version int64) (domain.ItemVersion, error) {
 	row := queryFrom(ctx, r.db).QueryRowContext(ctx,
-		`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+		`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
 		 FROM config_item_version WHERE item_id = ? AND version = ?`, itemID, version)
 	item, err := scanItemVersion(row)
 	if err != nil {
@@ -287,7 +288,7 @@ func (r *ItemRepository) CurrentValues(ctx context.Context, refs []domain.Versio
 			args = append(args, ref.ItemID, ref.Version)
 		}
 		rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
-			`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+			`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
 			 FROM config_item_version WHERE (item_id, version) IN (`+strings.Join(placeholders, ",")+`)`,
 			args...)
 		if err != nil {
@@ -319,7 +320,7 @@ func (r *ItemRepository) ListVersions(ctx context.Context, itemID int64, limit, 
 	}
 	limit, offset = normalizePage(limit, offset)
 	rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
-		`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+		`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
 		 FROM config_item_version WHERE item_id = ? ORDER BY version LIMIT ? OFFSET ?`,
 		itemID, limit, offset)
 	if err != nil {
@@ -679,12 +680,16 @@ func scanItem(s scanner) (domain.Item, error) {
 }
 
 func scanItemVersion(s scanner) (domain.ItemVersion, error) {
-	var version domain.ItemVersion
-	if err := s.Scan(&version.ID, &version.ItemID, &version.Version, &version.ValueText,
+	var (
+		version domain.ItemVersion
+		raw     []byte
+	)
+	if err := s.Scan(&version.ID, &version.ItemID, &version.Version, &raw,
 		&version.ValueHash, &version.ChangeSummary, &version.CreatedBy,
 		&version.CreatedAt); err != nil {
 		return domain.ItemVersion{}, err
 	}
+	version.ValueJSON = append(json.RawMessage(nil), raw...)
 	return version, nil
 }
 

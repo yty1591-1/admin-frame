@@ -115,6 +115,14 @@ func mustRepos(t *testing.T, sqlDB *sql.DB) *persistence.Repositories {
 //
 // MySQL JSON 列会重排键序并规范化空白（写入 {"min":"1s","max":"60s"} 读回为
 // {"max": "60s", "min": "1s"}），因此不能按字节比较；语义相等才是契约要求。
+func mustJSONString(s string) json.RawMessage {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 func sameJSON(t *testing.T, want, got string) bool {
 	t.Helper()
 	var wantValue, gotValue any
@@ -207,12 +215,13 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 	}
 
 	// 只追加版本。
+	raw, _ := json.Marshal("10s")
 	version := domain.ItemVersion{
 		ID:            9101,
 		ItemID:        item.ID,
 		Version:       1,
-		ValueText:     "10s",
-		ValueHash:     domain.HashValue("10s"),
+		ValueJSON:     raw,
+		ValueHash:     domain.HashValueJSON(raw),
 		ChangeSummary: "初始版本",
 		CreatedBy:     "admin-1",
 		CreatedAt:     testNow,
@@ -224,7 +233,7 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 		t.Fatalf("duplicate version must be ErrDuplicateKey, got %v", err)
 	}
 	loaded, err := repos.Items.GetVersion(ctx, item.ID, 1)
-	if err != nil || loaded.ValueText != "10s" || loaded.ValueHash != version.ValueHash {
+	if err != nil || string(loaded.ValueJSON) != string(raw) || loaded.ValueHash != version.ValueHash {
 		t.Fatalf("get version: %v %+v", err, loaded)
 	}
 
@@ -257,8 +266,8 @@ func TestReleaseRepositorySnapshotAndTransition(t *testing.T) {
 	release.Strategy = domain.StrategyTenantList
 	release.TargetRuleJSON = `{"tenant_ids":["t-1","t-2"]}`
 	items := []domain.ReleaseItem{
-		{ReleaseID: release.ID, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("10s")},
-		{ReleaseID: release.ID, ItemID: 9002, ItemVersion: 2, ConfigKey: "http.retries", ValueHash: domain.HashValue("3")},
+		{ReleaseID: release.ID, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(mustJSONString("10s"))},
+		{ReleaseID: release.ID, ItemID: 9002, ItemVersion: 2, ConfigKey: "http.retries", ValueHash: domain.HashValueJSON(mustJSONString("3"))},
 	}
 	if err := repos.Releases.Create(ctx, release, items); err != nil {
 		t.Fatalf("create release: %v", err)
@@ -283,7 +292,7 @@ func TestReleaseRepositorySnapshotAndTransition(t *testing.T) {
 	}
 
 	// 头写入成功但条目失败时必须整体回滚（原子性）。
-	brokenItems := []domain.ReleaseItem{{ReleaseID: 9999, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("1")}}
+	brokenItems := []domain.ReleaseItem{{ReleaseID: 9999, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(mustJSONString("1"))}}
 	if err := repos.Releases.Create(ctx, newRelease(9202, 2), brokenItems); !errors.Is(err, domain.ErrStateConflict) {
 		t.Fatalf("mismatched release item must be ErrStateConflict, got %v", err)
 	}
@@ -380,12 +389,13 @@ func TestItemVersionListAndPagination(t *testing.T) {
 
 	for version := int64(1); version <= 3; version++ {
 		value := strconv.FormatInt(version, 10)
+		raw := mustJSONString(value)
 		record := domain.ItemVersion{
 			ID:            9400 + version,
 			ItemID:        item.ID,
 			Version:       version,
-			ValueText:     value,
-			ValueHash:     domain.HashValue(value),
+			ValueJSON:     raw,
+			ValueHash:     domain.HashValueJSON(raw),
 			ChangeSummary: "批量写入",
 			CreatedBy:     "admin-1",
 			CreatedAt:     testNow.Add(time.Duration(version) * time.Minute),

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -149,7 +150,11 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 		"current_version": fmt.Sprintf("%d", item.CurrentVersion),
 	}
 	if in.Value != nil {
-		version, err := buildVersion(s.ids, item, 1, *in.Value, in.ChangeSummary, in.Actor.SubjectID, now)
+		raw, rawErr := keySpec.LegacyTextJSON(*in.Value)
+		if rawErr != nil {
+			return domain.Item{}, apperr.BadRequest(rawErr.Error())
+		}
+		version, err := buildVersion(s.ids, item, 1, raw, in.ChangeSummary, in.Actor.SubjectID, now)
 		if err != nil {
 			return domain.Item{}, err
 		}
@@ -212,7 +217,7 @@ func (s *ItemService) UpdateValue(ctx context.Context, in UpdateValueInput) (dom
 
 	now := s.now().UTC()
 	nextVersion := item.CurrentVersion + 1
-	version, err := buildVersion(s.ids, item, nextVersion, in.Value, in.ChangeSummary, in.Actor.SubjectID, now)
+	version, err := buildVersion(s.ids, item, nextVersion, raw, in.ChangeSummary, in.Actor.SubjectID, now)
 	if err != nil {
 		return domain.Item{}, err
 	}
@@ -398,9 +403,17 @@ func (s *ItemService) CurrentValues(ctx context.Context, items []domain.Item) (m
 	if err != nil {
 		return nil, translate(err)
 	}
+	types := make(map[int64]domain.ValueType, len(items))
+	for _, item := range items {
+		types[item.ID] = item.ValueType
+	}
 	out := make(map[int64]ItemCurrentValue, len(loaded))
 	for id, version := range loaded {
-		out[id] = ItemCurrentValue{Text: version.ValueText, Hash: version.ValueHash}
+		text, textErr := domain.LegacyDisplayText(types[id], version.ValueJSON)
+		if textErr != nil {
+			return nil, apperr.Internal("decode current value failed", textErr)
+		}
+		out[id] = ItemCurrentValue{Text: text, Hash: version.ValueHash}
 	}
 	return out, nil
 }
@@ -497,7 +510,11 @@ func (s *ItemService) currentValue(ctx context.Context, env, namespace, key stri
 	if err != nil {
 		return "", translate(err)
 	}
-	return version.ValueText, nil
+	text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+	if textErr != nil {
+		return "", apperr.Internal("decode current value failed", textErr)
+	}
+	return text, nil
 }
 
 func containsString(values []string, want string) bool {
@@ -522,8 +539,8 @@ func (s *ItemService) get(ctx context.Context, env, namespace, key string) (doma
 }
 
 // buildVersion 构造并校验一条不可变版本。
-func buildVersion(ids id.Generator, item domain.Item, versionNo int64, value, summary, actorID string,
-	now time.Time) (domain.ItemVersion, error) {
+func buildVersion(ids id.Generator, item domain.Item, versionNo int64, valueJSON json.RawMessage,
+	summary, actorID string, now time.Time) (domain.ItemVersion, error) {
 	versionID, err := ids.Next()
 	if err != nil {
 		return domain.ItemVersion{}, apperr.Internal("generate version id failed", err)
@@ -532,8 +549,8 @@ func buildVersion(ids id.Generator, item domain.Item, versionNo int64, value, su
 		ID:            versionID,
 		ItemID:        item.ID,
 		Version:       versionNo,
-		ValueText:     value,
-		ValueHash:     domain.HashValue(value),
+		ValueJSON:     valueJSON,
+		ValueHash:     domain.HashValueJSON(valueJSON),
 		ChangeSummary: summary,
 		CreatedBy:     actorID,
 		CreatedAt:     now,

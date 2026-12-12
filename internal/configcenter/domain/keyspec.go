@@ -292,11 +292,16 @@ func validateNonNegCountBounds(key, minName, maxName string, min, max *int) erro
 	return nil
 }
 
-// LegacyTextJSON 将 Task 3 前仍为 string 的默认值 / ValueText 转为 JSON 字面量。
-// string / duration 加 JSON 引号；其余类型假定已是合法 JSON 文本。
+// LegacyTextJSON 将仍为 string 的默认值（Task 6 前）转为 JSON 字面量。
+// string / duration 加 JSON 引号；空串变为 JSON ""；其余类型假定已是合法 JSON 文本。
 func (s KeySpec) LegacyTextJSON(text string) (json.RawMessage, error) {
 	if text == "" {
-		return nil, nil
+		switch s.ValueType {
+		case ValueTypeString, ValueTypeDuration:
+			return json.RawMessage(`""`), nil
+		default:
+			return nil, nil
+		}
 	}
 	switch s.ValueType {
 	case ValueTypeString, ValueTypeDuration:
@@ -308,6 +313,11 @@ func (s KeySpec) LegacyTextJSON(text string) (json.RawMessage, error) {
 	default:
 		return json.RawMessage(text), nil
 	}
+}
+
+// LegacyJSONText 将 ValueJSON 还原为 string API / 快照文本形式。
+func (s KeySpec) LegacyJSONText(raw json.RawMessage) (string, error) {
+	return LegacyDisplayText(s.ValueType, raw)
 }
 
 func validDefaultEnvironment(env string) bool {

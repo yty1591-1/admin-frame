@@ -164,9 +164,10 @@ func (f *fixture) seedSensitiveItem(t *testing.T) (itemID, versionID int64) {
 	if err := f.repos.Items.Create(context.Background(), item); err != nil {
 		t.Fatalf("seed item: %v", err)
 	}
+	raw, _ := json.Marshal("p@ssw0rd")
 	version := domain.ItemVersion{
 		ID: versionID, ItemID: itemID, Version: 1,
-		ValueText: "p@ssw0rd", ValueHash: domain.HashValue("p@ssw0rd"),
+		ValueJSON: raw, ValueHash: domain.HashValueJSON(raw),
 		ChangeSummary: "fixture", CreatedBy: "system", CreatedAt: now,
 	}
 	if err := f.repos.Items.AppendVersion(context.Background(), version); err != nil {

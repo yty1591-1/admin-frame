@@ -208,7 +208,12 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		switch {
 		case getErr == nil && exists && in.Repair && hasOverride:
 			nextVersion := item.CurrentVersion + 1
-			version, buildErr := buildVersion(s.ids, item, nextVersion, seedValue,
+			seedJSON, jsonErr := keySpec.LegacyTextJSON(seedValue)
+			if jsonErr != nil {
+				return BootstrapResult{}, apperr.BadRequest(
+					fmt.Sprintf("seed value for %s: %v", keySpec.Key, jsonErr))
+			}
+			version, buildErr := buildVersion(s.ids, item, nextVersion, seedJSON,
 				"install-repair", in.Actor.SubjectID, now)
 			if buildErr != nil {
 				return BootstrapResult{}, buildErr
@@ -353,7 +358,7 @@ func (s *BootstrapService) buildSeededItem(keySpec domain.KeySpec, in BootstrapI
 	if err := item.Validate(); err != nil {
 		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(err.Error())
 	}
-	version, err := buildVersion(s.ids, item, 1, seedValue, "bootstrap", in.Actor.SubjectID, now)
+	version, err := buildVersion(s.ids, item, 1, seedJSON, "bootstrap", in.Actor.SubjectID, now)
 	if err != nil {
 		return domain.Item{}, domain.ItemVersion{}, err
 	}
@@ -605,7 +610,15 @@ func (s *BootstrapService) activeValues(ctx context.Context, env, namespace stri
 		if verErr != nil {
 			return nil, false, translate(verErr)
 		}
-		values[entry.ConfigKey] = version.ValueText
+		item, itemErr := s.items.GetByID(ctx, entry.ItemID)
+		if itemErr != nil {
+			return nil, false, translate(itemErr)
+		}
+		text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+		if textErr != nil {
+			return nil, false, apperr.Internal("decode active value failed", textErr)
+		}
+		values[entry.ConfigKey] = text
 	}
 	return values, true, nil
 }

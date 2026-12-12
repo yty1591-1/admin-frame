@@ -476,12 +476,7 @@ func (s *ReleaseService) dryRunSnapshot(ctx context.Context, release domain.Rele
 		if err != nil {
 			return translate(err)
 		}
-		raw, verr := keySpec.LegacyTextJSON(version.ValueText)
-		if verr != nil {
-			errs = append(errs, fmt.Errorf("key %q: %w", releaseItem.ConfigKey, verr))
-			continue
-		}
-		if err := keySpec.ValidateValue(raw); err != nil {
+		if err := keySpec.ValidateValue(version.ValueJSON); err != nil {
 			errs = append(errs, fmt.Errorf("key %q: %w", releaseItem.ConfigKey, err))
 		}
 	}

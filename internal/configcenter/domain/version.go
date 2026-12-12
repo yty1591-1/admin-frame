@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +12,7 @@ type ItemVersion struct {
 	ID            int64
 	ItemID        int64
 	Version       int64
-	ValueText     string
+	ValueJSON     json.RawMessage
 	ValueHash     string
 	ChangeSummary string
 	CreatedBy     string
@@ -32,8 +33,9 @@ func (v ItemVersion) Validate() error {
 	if !ValidSHA256(v.ValueHash) {
 		return fmt.Errorf("configcenter: value_hash must be 64 lowercase hex characters")
 	}
-	if v.ValueHash != HashValue(v.ValueText) {
-		return fmt.Errorf("configcenter: value_hash does not match value_text")
+	canonicalHash, err := HashValueJSONErr(v.ValueJSON)
+	if err != nil || v.ValueHash != canonicalHash {
+		return fmt.Errorf("configcenter: value_hash does not match value_json")
 	}
 	if len(v.ChangeSummary) > MaxChangeSummary {
 		return fmt.Errorf("configcenter: change_summary exceeds %d bytes", MaxChangeSummary)

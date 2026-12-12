@@ -243,7 +243,10 @@ func (h *Handler) itemDetail(ctx context.Context, item domain.Item) (itemRespons
 	}
 	view.ValueHash = version.ValueHash
 	if !item.Sensitive {
-		value := version.ValueText
+		value, valueErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+		if valueErr != nil {
+			return itemResponse{}, valueErr
+		}
 		view.Value = &value
 	}
 	return view, nil
@@ -475,7 +478,7 @@ func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // toVersionView 版本 → 视图；敏感项不输出 value。
-func toVersionView(version domain.ItemVersion, sensitive bool) itemVersionResponse {
+func toVersionView(version domain.ItemVersion, valueType domain.ValueType, sensitive bool) itemVersionResponse {
 	view := itemVersionResponse{
 		ID:            formatID(version.ID),
 		ItemID:        formatID(version.ItemID),
@@ -486,8 +489,14 @@ func toVersionView(version domain.ItemVersion, sensitive bool) itemVersionRespon
 		CreatedAt:     formatTime(version.CreatedAt),
 	}
 	if !sensitive {
-		value := version.ValueText
-		view.Value = &value
+		value, err := domain.LegacyDisplayText(valueType, version.ValueJSON)
+		if err != nil {
+			// 非法存量极少见；回退 compact JSON 文本以免整页失败。
+			fallback := string(version.ValueJSON)
+			view.Value = &fallback
+		} else {
+			view.Value = &value
+		}
 	}
 	return view
 }
@@ -517,7 +526,7 @@ func (h *Handler) ListVersions(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]itemVersionResponse, 0, len(versions))
 	for _, version := range versions {
-		views = append(views, toVersionView(version, item.Sensitive))
+		views = append(views, toVersionView(version, item.ValueType, item.Sensitive))
 	}
 	apiresp.OK(w, versionListResponse{
 		Items: views, Total: total, Page: page.Page, PageSize: page.PageSize,
@@ -547,7 +556,7 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, err, traceID)
 		return
 	}
-	apiresp.OK(w, toVersionView(version, item.Sensitive), traceID)
+	apiresp.OK(w, toVersionView(version, item.ValueType, item.Sensitive), traceID)
 }
 
 func toReleaseView(release domain.Release) releaseResponse {

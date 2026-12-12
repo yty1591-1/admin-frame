@@ -82,7 +82,11 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		if versionErr != nil {
 			return configclient.Snapshot{}, false, translate(versionErr)
 		}
-		values[releaseItem.ConfigKey] = version.ValueText
+		text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+		if textErr != nil {
+			return configclient.Snapshot{}, false, apperr.Internal("decode snapshot value failed", textErr)
+		}
+		values[releaseItem.ConfigKey] = text
 	}
 
 	generatedAt := release.UpdatedAt

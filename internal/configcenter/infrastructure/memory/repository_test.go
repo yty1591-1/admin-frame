@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -11,6 +12,14 @@ import (
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/infrastructure/memory"
 )
+
+func jsonString(s string) json.RawMessage {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
 var testNow = time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
 
@@ -118,13 +127,14 @@ func TestItemRepositoryVersions(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
+	raw := jsonString("10s")
 	for v := int64(1); v <= 3; v++ {
 		version := domain.ItemVersion{
 			ID:        100 + v,
 			ItemID:    item.ID,
 			Version:   v,
-			ValueText: "10s",
-			ValueHash: domain.HashValue("10s"),
+			ValueJSON: raw,
+			ValueHash: domain.HashValueJSON(raw),
 			CreatedBy: "admin",
 			CreatedAt: testNow.Add(time.Duration(v) * time.Second),
 		}
@@ -202,7 +212,7 @@ func TestReleaseRepositoryCreateAndQuery(t *testing.T) {
 		ItemID:      1,
 		ItemVersion: 1,
 		ConfigKey:   "http.timeout",
-		ValueHash:   domain.HashValue("10s"),
+		ValueHash:   domain.HashValueJSON(jsonString("10s")),
 	}}
 	if err := repos.Releases.Create(ctx, release, items); err != nil {
 		t.Fatalf("create release: %v", err)
@@ -227,7 +237,7 @@ func TestReleaseRepositoryCreateAndQuery(t *testing.T) {
 		t.Fatalf("duplicate release no must be ErrDuplicateKey, got %v", err)
 	}
 	// 条目归属错误必须在写入前拒绝。
-	badItems := []domain.ReleaseItem{{ReleaseID: 99, ItemID: 1, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("1")}}
+	badItems := []domain.ReleaseItem{{ReleaseID: 99, ItemID: 1, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(jsonString("1"))}}
 	if err := repos.Releases.Create(ctx, newRelease(3, 2), badItems); !errors.Is(err, domain.ErrStateConflict) {
 		t.Fatalf("mismatched release item must be ErrStateConflict, got %v", err)
 	}

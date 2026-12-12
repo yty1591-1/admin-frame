@@ -39,10 +39,11 @@ func TestCreateItemWithValue(t *testing.T) {
 		t.Fatalf("stored item mismatch: %v %+v", err, stored)
 	}
 	versions, total, err := repos.Items.ListVersions(ctx, item.ID, 10, 0)
-	if err != nil || total != 1 || versions[0].ValueText != "30s" {
+	wantJSON := jsonString("30s")
+	if err != nil || total != 1 || string(versions[0].ValueJSON) != string(wantJSON) {
 		t.Fatalf("versions mismatch: %v total=%d %+v", err, total, versions)
 	}
-	if versions[0].ValueHash != domain.HashValue("30s") {
+	if versions[0].ValueHash != domain.HashValueJSON(wantJSON) {
 		t.Fatalf("value hash mismatch: %s", versions[0].ValueHash)
 	}
 
@@ -190,7 +191,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 	if err != nil || total != 2 {
 		t.Fatalf("versions mismatch: %v total=%d", err, total)
 	}
-	if versions[1].ValueText != "20s" || versions[1].ChangeSummary != "调大超时" {
+	if string(versions[1].ValueJSON) != string(jsonString("20s")) || versions[1].ChangeSummary != "调大超时" {
 		t.Fatalf("version 2 mismatch: %+v", versions[1])
 	}
 

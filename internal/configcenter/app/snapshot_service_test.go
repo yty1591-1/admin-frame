@@ -30,9 +30,10 @@ func seedSensitiveItem(t *testing.T, repos *memory.Repositories, id int64, key, 
 	if err := repos.Items.Create(context.Background(), item); err != nil {
 		t.Fatalf("seed sensitive item %s: %v", key, err)
 	}
+	raw := jsonString(value)
 	version := domain.ItemVersion{
-		ID: id + 1000, ItemID: item.ID, Version: 1, ValueText: value,
-		ValueHash: domain.HashValue(value), ChangeSummary: "seed", CreatedBy: "admin-1", CreatedAt: testNow,
+		ID: id + 1000, ItemID: item.ID, Version: 1, ValueJSON: raw,
+		ValueHash: domain.HashValueJSON(raw), ChangeSummary: "seed", CreatedBy: "admin-1", CreatedAt: testNow,
 	}
 	if err := repos.Items.AppendVersion(context.Background(), version); err != nil {
 		t.Fatalf("seed sensitive item version %s: %v", key, err)

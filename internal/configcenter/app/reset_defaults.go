@@ -146,7 +146,7 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 			continue
 		}
 		nextVersion := item.CurrentVersion + 1
-		version, berr := buildVersion(s.ids, item, nextVersion, value, "reset-to-default", in.Actor.SubjectID, now)
+		version, berr := buildVersion(s.ids, item, nextVersion, raw, "reset-to-default", in.Actor.SubjectID, now)
 		if berr != nil {
 			return berr
 		}

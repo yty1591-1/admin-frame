@@ -68,7 +68,7 @@ func TestBootstrapSeedsBaseline(t *testing.T) {
 		t.Fatalf("seeded item mismatch: %+v", item)
 	}
 	version, err := repos.Items.GetVersion(ctx, item.ID, 1)
-	if err != nil || version.ValueText != "10s" || version.ChangeSummary != "bootstrap" {
+	if err != nil || string(version.ValueJSON) != string(jsonString("10s")) || version.ChangeSummary != "bootstrap" {
 		t.Fatalf("seeded version mismatch: %v %+v", err, version)
 	}
 
@@ -243,7 +243,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 		t.Fatalf("get item: %v", err)
 	}
 	v1, err := repos.Items.GetVersion(ctx, item.ID, item.CurrentVersion)
-	if err != nil || v1.ValueText != "s3" {
+	if err != nil || string(v1.ValueJSON) != string(jsonString("s3")) {
 		t.Fatalf("seeded value: %v %+v", err, v1)
 	}
 
@@ -271,7 +271,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 		t.Fatalf("get item after repair: %v", err)
 	}
 	v2, err := repos.Items.GetVersion(ctx, item.ID, item.CurrentVersion)
-	if err != nil || v2.ValueText != "local" || v2.ChangeSummary != "install-repair" {
+	if err != nil || string(v2.ValueJSON) != string(jsonString("local")) || v2.ChangeSummary != "install-repair" {
 		t.Fatalf("repaired version: %v %+v", err, v2)
 	}
 	old, err := repos.Releases.Get(ctx, first.ReleaseID)

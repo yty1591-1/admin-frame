@@ -225,7 +225,7 @@ func TestRollbackCreatesNewRelease(t *testing.T) {
 	}
 
 	items, err := service.ListItems(ctx, rolled.ID)
-	if err != nil || len(items) != 1 || items[0].ValueHash != domain.HashValue("10s") {
+	if err != nil || len(items) != 1 || items[0].ValueHash != domain.HashValueJSON(jsonString("10s")) {
 		t.Fatalf("rollback snapshot mismatch: %v %+v", err, items)
 	}
 
@@ -315,8 +315,8 @@ func TestListReleasesKeywordAndOwner(t *testing.T) {
 
 func TestSnapshotHashIsOrderIndependent(t *testing.T) {
 	items := []domain.ReleaseItem{
-		{ReleaseID: 1, ItemID: 2, ItemVersion: 1, ConfigKey: "http.retries", ValueHash: domain.HashValue("3")},
-		{ReleaseID: 1, ItemID: 1, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("10s")},
+		{ReleaseID: 1, ItemID: 2, ItemVersion: 1, ConfigKey: "http.retries", ValueHash: domain.HashValueJSON(jsonString("3"))},
+		{ReleaseID: 1, ItemID: 1, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(jsonString("10s"))},
 	}
 	reversed := []domain.ReleaseItem{items[1], items[0]}
 	if app.SnapshotHash(items) != app.SnapshotHash(reversed) {
@@ -325,7 +325,7 @@ func TestSnapshotHashIsOrderIndependent(t *testing.T) {
 
 	changed := []domain.ReleaseItem{
 		items[0],
-		{ReleaseID: 1, ItemID: 1, ItemVersion: 2, ConfigKey: "http.timeout", ValueHash: domain.HashValue("20s")},
+		{ReleaseID: 1, ItemID: 1, ItemVersion: 2, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(jsonString("20s"))},
 	}
 	if app.SnapshotHash(items) == app.SnapshotHash(changed) {
 		t.Fatal("snapshot hash must change when item version changes")

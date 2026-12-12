@@ -1,8 +1,7 @@
 package domain
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -17,13 +16,6 @@ func jsonValid(raw []byte) error {
 	return nil
 }
 
-// HashValue 对原始字符串字节做 SHA-256（小写十六进制）。
-// 待 Task 3 删除：新代码应使用 HashValueJSON。
-func HashValue(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
-}
-
 // HashValueJSON 对 canonical JSON 计算 value_hash；非法 JSON 返回空字符串（不 panic）。
 func HashValueJSON(raw json.RawMessage) string {
 	h, err := configjson.Hash(raw)
@@ -31,4 +23,27 @@ func HashValueJSON(raw json.RawMessage) string {
 		return ""
 	}
 	return h
+}
+
+// HashValueJSONErr 对 canonical JSON 计算 value_hash，非法 JSON 返回错误。
+func HashValueJSONErr(raw json.RawMessage) (string, error) {
+	return configjson.Hash(raw)
+}
+
+// LegacyDisplayText 将 ValueJSON 还原为迁移前 string API / 快照文本形式。
+// string/duration 去 JSON 引号；其余类型返回 compact JSON 文本。
+func LegacyDisplayText(vt ValueType, raw json.RawMessage) (string, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return "", nil
+	}
+	switch vt {
+	case ValueTypeString, ValueTypeDuration:
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return "", fmt.Errorf("configcenter: value_json is not a JSON string: %w", err)
+		}
+		return s, nil
+	default:
+		return string(raw), nil
+	}
 }

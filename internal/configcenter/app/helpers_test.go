@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"sync"
 	"testing"
@@ -13,6 +14,15 @@ import (
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 )
+
+// jsonString 将 Go 字符串编码为 JSON string 字面量（测试夹具）。
+func jsonString(s string) json.RawMessage {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
 
 var testNow = time.Date(2026, 11, 12, 15, 0, 0, 0, time.UTC)
 
@@ -127,9 +137,10 @@ func seedItem(t *testing.T, repos *memory.Repositories, id int64, key, value str
 	if err := repos.Items.Create(context.Background(), item); err != nil {
 		t.Fatalf("seed item %s: %v", key, err)
 	}
+	raw := jsonString(value)
 	version := domain.ItemVersion{
-		ID: id + 1000, ItemID: item.ID, Version: 1, ValueText: value,
-		ValueHash: domain.HashValue(value), ChangeSummary: "seed", CreatedBy: "admin-1", CreatedAt: testNow,
+		ID: id + 1000, ItemID: item.ID, Version: 1, ValueJSON: raw,
+		ValueHash: domain.HashValueJSON(raw), ChangeSummary: "seed", CreatedBy: "admin-1", CreatedAt: testNow,
 	}
 	if err := repos.Items.AppendVersion(context.Background(), version); err != nil {
 		t.Fatalf("seed item version %s: %v", key, err)

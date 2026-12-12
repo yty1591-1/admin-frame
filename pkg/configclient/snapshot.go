@@ -10,11 +10,14 @@ package configclient
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/admin-frame/admin-frame/pkg/configjson"
 )
 
 // PayloadVersion 是快照规范化载荷的版本；变更载荷字段必须递增版本。
@@ -117,15 +120,29 @@ func (s Snapshot) ValidateIntegrity() error {
 	}
 	for key, value := range s.Values {
 		expected, ok := hashes[key]
-		if !ok || expected != hashValue(value) {
+		if !ok || !valueMatchesHash(value, expected) {
 			return ErrSnapshotValueMismatch
 		}
 	}
 	return nil
 }
 
-// hashValue 计算取值指纹；与 internal/configcenter/domain.HashValue 一致。
-func hashValue(value string) string {
+// valueMatchesHash 校验快照展示文本与 value_hash 是否一致。
+//
+// Task 3 过渡：Values 仍为 legacy 展示串（string/duration 无 JSON 引号），
+// 而条目 ValueHash 已改为 canonical JSON 哈希；同时兼容旧版纯字符串哈希。
+func valueMatchesHash(value, expected string) bool {
+	if expected == "" {
+		return false
+	}
+	if h, err := configjson.Hash(json.RawMessage(value)); err == nil && h == expected {
+		return true
+	}
+	if quoted, err := json.Marshal(value); err == nil {
+		if h, err := configjson.Hash(quoted); err == nil && h == expected {
+			return true
+		}
+	}
 	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]) == expected
 }

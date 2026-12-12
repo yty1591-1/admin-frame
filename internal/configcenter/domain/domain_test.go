@@ -104,12 +104,13 @@ func TestItemStatusTransitions(t *testing.T) {
 }
 
 func TestItemVersionValidate(t *testing.T) {
+	raw := json.RawMessage(`"10s"`)
 	version := ItemVersion{
 		ID:        1,
 		ItemID:    1,
 		Version:   1,
-		ValueText: "10s",
-		ValueHash: HashValue("10s"),
+		ValueJSON: raw,
+		ValueHash: HashValueJSON(raw),
 		CreatedBy: "admin",
 		CreatedAt: testNow,
 	}
@@ -118,7 +119,7 @@ func TestItemVersionValidate(t *testing.T) {
 	}
 
 	mismatch := version
-	mismatch.ValueHash = HashValue("20s")
+	mismatch.ValueHash = HashValueJSON(json.RawMessage(`"20s"`))
 	if err := mismatch.Validate(); err == nil {
 		t.Fatal("value_hash mismatch must be rejected")
 	}
@@ -127,6 +128,13 @@ func TestItemVersionValidate(t *testing.T) {
 	badHash.ValueHash = "ABC"
 	if err := badHash.Validate(); err == nil {
 		t.Fatal("non sha256 hash must be rejected")
+	}
+
+	invalidJSON := version
+	invalidJSON.ValueJSON = json.RawMessage(`{not-json}`)
+	invalidJSON.ValueHash = HashValueJSON(json.RawMessage(`"10s"`))
+	if err := invalidJSON.Validate(); err == nil {
+		t.Fatal("invalid value_json must be rejected")
 	}
 }
 
@@ -204,7 +212,7 @@ func TestReleaseItemValidate(t *testing.T) {
 		ItemID:      2,
 		ItemVersion: 3,
 		ConfigKey:   "http.timeout",
-		ValueHash:   HashValue("10s"),
+		ValueHash:   HashValueJSON(json.RawMessage(`"10s"`)),
 	}
 	if err := item.Validate(); err != nil {
 		t.Fatalf("valid release item rejected: %v", err)
@@ -253,20 +261,6 @@ func TestPointerValidate(t *testing.T) {
 				t.Fatalf("expected validation error for %s", tc.name)
 			}
 		})
-	}
-}
-
-func TestHashValue(t *testing.T) {
-	const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	got := HashValue("")
-	if got != emptySHA256 {
-		t.Fatalf("empty value hash mismatch: got %q", got)
-	}
-	if !ValidSHA256(got) {
-		t.Fatalf("hash must be 64 lowercase hex, got %q", got)
-	}
-	if HashValue("a") == HashValue("b") {
-		t.Fatal("different values must not collide")
 	}
 }
 
