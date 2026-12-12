@@ -626,7 +626,7 @@ draft ──► active ──► deprecated
 | P2 | 规划文档滞后 | **已完成（本轮）**：`config-center-plan.md` 升 v0.5，去审批权限/状态机/附录说明与 §7 对齐 |
 | P3 | domain 审批死字段 | **已完成（本轮）**：删除 `SubmittedBy`/`ApprovedBy`/`ApprovedAt`/`ReviewDecision`；仓储停读写；迁移 `000065` 删列与 review 表 |
 | P3 | 整密钥吊销仍用 `comment` | **已完成（本轮）**：`POST /secrets/{id}/revoke` 改为必填 `reason`；config API `5.0.0`；不再接受 `comment` |
-| P3 | `actor_name` 过滤大小写 | 查询为 `actor_name = ?`，依赖库校对；若要对齐「忽略大小写」须改 SQL |
+| P3 | `actor_name` 过滤大小写 | **已完成（本轮）**：查询改为 `LOWER(actor_name) = LOWER(?)`，与「精确匹配且忽略大小写」口径一致 |
 | P3 | 配置台 UX 边角 | **已完成（本轮）**：回滚目标下拉（path id=历史快照）、吊销授权 420 原因弹窗、审计时间范围（默认 7 天）+ `actor_name` 筛选/展示 |
 | 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
 

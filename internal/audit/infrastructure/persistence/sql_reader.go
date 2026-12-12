@@ -162,7 +162,8 @@ func (r *SQLReader) buildWhere(filter domain.Filter) (where string, args []any) 
 		args = append(args, keyword, keyword)
 	}
 	if name := strings.TrimSpace(filter.ActorName); name != "" {
-		conditions = append(conditions, "actor_name = ?")
+		// 精确匹配且忽略大小写，与契约 / domain.Filter 注释一致。
+		conditions = append(conditions, "LOWER(actor_name) = LOWER(?)")
 		args = append(args, name)
 	}
 	return strings.Join(conditions, " AND "), args

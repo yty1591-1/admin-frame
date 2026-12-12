@@ -23,7 +23,7 @@ func TestBuildWhereAddsPrefixKeywordAndName(t *testing.T) {
 	if !strings.Contains(where, `JSON_EXTRACT(attrs, '$.resource_path')`) {
 		t.Fatalf("missing resource path match: %s", where)
 	}
-	if !strings.Contains(where, "actor_name = ?") {
+	if !strings.Contains(where, "LOWER(actor_name) = LOWER(?)") {
 		t.Fatalf("missing actor name match: %s", where)
 	}
 	if len(args) != 6 || args[2] != "config.%" || args[3] != "R-10" || args[4] != "R-10" || args[5] != "运维" {

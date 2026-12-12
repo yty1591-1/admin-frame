@@ -6,7 +6,7 @@ admin-v1-audit-events:
       需要 `audit:read`。时间窗 `from` / `to` 必填（RFC3339），跨度不得超过
       `audit.query.max_range_days`（默认 31 天）；无时间窗查询返回 40000，
       避免全表扫描拖垮业务库。按 `occurred_at` 倒序返回。
-      `action_prefix` 为前缀匹配，`actor_name` 为展示名精确匹配，
+      `action_prefix` 为前缀匹配，`actor_name` 为展示名精确匹配（忽略大小写），
       `resource_keyword` 同时匹配资源 ID 与 `attrs.resource_path`。
     operationId: adminListAuditEvents
     security:
