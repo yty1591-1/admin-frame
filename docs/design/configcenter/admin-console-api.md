@@ -593,22 +593,22 @@ draft ──► active ──► deprecated
 
 ## 7. 后端改造清单
 
-按依赖顺序，建议拆为独立 MR：
+按依赖顺序，建议拆为独立 MR（**对账日期 2026-12-12**：1～18 后端主路径均已落地，见下表与「真实缺口」）：
 
 | 序 | 改造 | 涉及 | 破坏性 |
 |---|---|---|---|
-| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`） | **是**，需 `!` 与 `BREAKING CHANGE` |
-| 2 | 密钥去审批：轮换 / 授权直接生效；下线 `secrets/{id}/submit` / `approve` 与 `config:secret:approve` | 同上（存量 `pending_review` 同样转 `cancelled`） | **是** |
-| 3 | 写操作统一 `reason`：回滚、轮换、授权、吊销授权、归档均必填；兼容 `comment` 一个版本 | handler 请求体、app 入参、审计 `reason` | 否（兼容期内） |
-| 4 | 配置项 / 密钥列表：`keyword`、`include_value`、`all=true` 整命名空间返回 | `ListItems`、`ListSecrets`、仓储查询 | 否 |
-| 5 | 版本列表返回非敏感 `value` | `ListVersions` | 否 |
-| 6 | 声明键补 `group`、`related_keys`；命名空间补 `title` | `spec` 注册表、`ListDeclaredKeys`、`ListNamespaces` | 否 |
-| 7 | 开关关联键服务端校验 | `app` 改值入口 | 否（行为收紧，需在 body 说明） |
-| 8 | 密钥 VO 补 `algorithm`、`last_rotated_at`；轮换支持 `source`，文件来源走 `multipart/form-data`；发布单列表补 `item_count`；授权列表只返回未吊销 | `secretResponse`、`RotateSecret`、`secret_rule` 生成器、`ListReleases`、`ListBySecret` | 否 |
-| 9 | 审计查询 `action_prefix`、`resource_keyword`、`actor_name`；审计事件新增 `actor_name` 列（展示名快照）；配置中心审计 `attrs.resource_path`；补齐缺失的 `config.*` 动作常量 | `internal/audit`（迁移加列与索引）、`internal/shared/audit/actions.go`、`configcenter/app` | 否 |
-| 10 | （可选）`GET /config/v1/overview` | 新 handler | 否 |
-| 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **是**（管理接口换承载进程与域名） |
-| 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | 否（新增能力，ADR-0016 需修订） |
+| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`） | **已完成**：publish 仅 draft；路由无 submit/approve；迁移 `000060` 取消旧态 |
+| 2 | 密钥去审批：轮换 / 授权直接生效；下线 `secrets/{id}/submit` / `approve` 与 `config:secret:approve` | 同上（存量 `pending_review` 同样转 `cancelled`） | **已完成**：轮换/授权即生效；权限码已删（迁移 `000062`） |
+| 3 | 写操作统一 `reason`：回滚、轮换、授权、吊销授权、归档均必填；兼容 `comment` 一个版本 | handler 请求体、app 入参、审计 `reason` | **已完成**：五类写路径 `reason` 必填；`comment` 兼容窗已在 config API `3.0.0` 关闭 |
+| 4 | 配置项 / 密钥列表：`keyword`、`include_value`、`all=true` 整命名空间返回 | `ListItems`、`ListSecrets`、仓储查询 | **已完成**：`all=true` 上限 5000 |
+| 5 | 版本列表返回非敏感 `value` | `ListVersions` | **已完成**：敏感项省略 `value` |
+| 6 | 声明键补 `group`、`related_keys`；命名空间补 `title` | `spec` 注册表、`ListDeclaredKeys`、`ListNamespaces` | **已完成** |
+| 7 | 开关关联键服务端校验 | `app` 改值入口 | **已完成**：`ensureRelatedValues` / 开关联键 |
+| 8 | 密钥 VO 补 `algorithm`、`last_rotated_at`；轮换支持 `source`，文件来源走 `multipart/form-data`；发布单列表补 `item_count`；授权列表只返回未吊销 | `secretResponse`、`RotateSecret`、`secret_rule` 生成器、`ListReleases`、`ListBySecret` | **已完成** |
+| 9 | 审计查询 `action_prefix`、`resource_keyword`、`actor_name`；审计事件新增 `actor_name` 列（展示名快照）；配置中心审计 `attrs.resource_path`；补齐缺失的 `config.*` 动作常量 | `internal/audit`（迁移加列与索引）、`internal/shared/audit/actions.go`、`configcenter/app` | **已完成**：迁移 `000063`；查询三字段与 `resource_path` 已接 |
+| 10 | （可选）`GET /config/v1/overview` | 新 handler | **已完成**（config API `3.6.0`） |
+| 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **已完成**：`:8086` 控制台面；admin-api 仅保留热更装配 |
+| 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | **已完成**：`LoadConsoleBootstrap` / Peek；ADR-0016 已修订 |
 | 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | **已完成（2026-12-11）**：aud=`config-console`；LoginGate 校验 `config:console:access` |
 | 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **已完成（M4，2026-12-11）**（破坏性：移除固定默认账号） |
 | 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | **已完成（2026-12-11）**：根账号处置 / 目标会话、`system_admin` 独占与角色写路径返回 40300 |
@@ -616,9 +616,21 @@ draft ──► active ──► deprecated
 | 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **已完成（2026-12-11）**：config API `4.0.0` / internal `2.0.0`；雪花 ID 改 string，乐观锁计数仍为 integer |
 | 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |
 
-每项改造须同步 `api/openapi/config.yaml` 及其 paths / schemas，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
+#### 真实缺口（对账后勿重复开工主路径）
 
-前端对应改造（接真实接口时）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；回滚弹窗加目标下拉；轮换按 `source` 组装请求，文件走 `multipart/form-data`；吊销授权补 420 原因弹窗；审计改调 `/admin/v1/audit/events`，筛选区补时间范围（默认 7 天），操作者按用户名过滤并显示 `actor_name`；下线安装向导并保留账号登录和首登改密引导。
+后端 §7 主能力已齐；剩余是文档漂移、边角清理与前端接真：
+
+| 优先级 | 缺口 | 说明 |
+|---|---|---|
+| P1 | 前端接真实接口 | **已完成（本轮）**：web-config 双客户端 `/admin/v1`+`/config/v1`→`:8086`；鉴权接真；配置/发布/密钥/审计 HTTP；`all=true`/`include_value`/`item_count`/`40900`；`VITE_USE_MOCK` 可回退 |
+| P2 | 规划文档滞后 | **已完成（本轮）**：`config-center-plan.md` 升 v0.5，去审批权限/状态机/附录说明与 §7 对齐 |
+| P3 | domain 审批死字段 | `domain/release.go` 仍留 `SubmittedBy` / `ApprovedBy` / `ReviewDecision` 等，运行路径不用；可择机删除 |
+| P3 | 整密钥吊销仍用 `comment` | 不在第 3 项五类清单内；与 `reason` 口径不一致，可统一或文档标明例外 |
+| P3 | `actor_name` 过滤大小写 | 查询为 `actor_name = ?`，依赖库校对；若要对齐「忽略大小写」须改 SQL |
+| P3 | 配置台 UX 边角 | 回滚目标下拉、吊销授权原因弹窗、审计时间范围筛选与 `actor_name` 展示仍可加强 |
+| 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
+
+前端对应改造（接真实接口时，**主路径已落地**）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；轮换按 `source` 组装请求，文件走 `multipart/form-data`；审计改调 `/admin/v1/audit/events`（默认近 7 天）；安装向导已下线。边角见上表 P3 UX。
 
 ## 8. 决策记录
 

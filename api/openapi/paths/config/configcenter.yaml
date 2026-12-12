@@ -550,8 +550,8 @@ admin-v1-configs-releases:
 admin-v1-configs-releases-by-id:
   get:
     tags: [config]
-    summary: 查询发布单详情（含快照与审批记录）
-    description: 需要 `config:read`。返回 release + items + reviews。
+    summary: 查询发布单详情（含快照条目）
+    description: 需要 `config:read`。返回 release + items（无审批 reviews）。
     operationId: adminGetConfigRelease
     security:
       - bearerAuth: []
