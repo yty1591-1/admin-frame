@@ -1,16 +1,12 @@
-import type { ConfigAuditRecord, ConfigOverviewStats, PageQuery } from './types';
+import type { ConfigAuditRecord, ConfigOverviewStats } from './types';
 
 import { audits, getOverviewStats, mockDelay } from './mock-store';
+
+import type { ConfigAuditListParams } from './audit';
 
 export async function getConfigOverviewApi(): Promise<ConfigOverviewStats> {
   await mockDelay();
   return getOverviewStats();
-}
-
-export interface ConfigAuditListParams extends PageQuery {
-  action?: string;
-  actor?: string;
-  resource?: string;
 }
 
 export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): Promise<{
@@ -26,19 +22,35 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
   const actions = [...new Set(audits.map((row) => row.action))].sort();
   let rows = [...audits];
 
+  const fromMs = params.from ? Date.parse(params.from) : Number.NaN;
+  const toMs = params.to ? Date.parse(params.to) : Number.NaN;
+  if (!Number.isNaN(fromMs) || !Number.isNaN(toMs)) {
+    rows = rows.filter((row) => {
+      const ts = Date.parse(row.occurred_at);
+      if (Number.isNaN(ts)) return false;
+      if (!Number.isNaN(fromMs) && ts < fromMs) return false;
+      if (!Number.isNaN(toMs) && ts > toMs) return false;
+      return true;
+    });
+  }
+
   if (params.action?.trim()) {
     const action = params.action.trim();
     rows = rows.filter((row) => row.action === action);
   }
   if (params.actor?.trim()) {
     const actor = params.actor.trim().toLowerCase();
-    rows = rows.filter((row) => row.actor.toLowerCase().includes(actor));
+    rows = rows.filter((row) => {
+      const name = (row.actor_name ?? row.actor).toLowerCase();
+      return name.includes(actor);
+    });
   }
   if (params.resource?.trim()) {
     const resource = params.resource.trim().toLowerCase();
     rows = rows.filter(
       (row) =>
-        row.target.toLowerCase().includes(resource) || row.summary.toLowerCase().includes(resource),
+        row.target.toLowerCase().includes(resource) ||
+        row.summary.toLowerCase().includes(resource),
     );
   }
 

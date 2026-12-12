@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { TableColumnsType, TablePaginationConfig } from 'ant-design-vue';
+import type { Dayjs } from 'dayjs';
 
 import type { ConfigAuditRecord } from '#/api';
 
@@ -11,18 +12,22 @@ import { Page } from '@vben/common-ui';
 import {
   Alert,
   Button,
+  DatePicker,
   Empty,
   Input,
+  message,
   Select,
   Table,
   Tag,
 } from 'ant-design-vue';
+import dayjs from 'dayjs';
 
 import { listConfigAuditsApi } from '#/api';
 
 defineOptions({ name: 'ConfigCenterAudit' });
 
 const TABLE_SCROLL_X = 960;
+const { RangePicker } = DatePicker;
 
 const route = useRoute();
 const router = useRouter();
@@ -34,12 +39,30 @@ function queryText(key: string): string {
   return '';
 }
 
+function defaultRange(): [Dayjs, Dayjs] {
+  return [dayjs().subtract(7, 'day'), dayjs()];
+}
+
+function rangeFromQuery(): [Dayjs, Dayjs] {
+  const fromRaw = queryText('from');
+  const toRaw = queryText('to');
+  if (fromRaw && toRaw) {
+    const from = dayjs(fromRaw);
+    const to = dayjs(toRaw);
+    if (from.isValid() && to.isValid()) {
+      return [from, to];
+    }
+  }
+  return defaultRange();
+}
+
 const filtersReady = ref(false);
 const loading = ref(false);
 const loadError = ref('');
 const action = ref<string | undefined>(queryText('action') || undefined);
 const actor = ref(queryText('actor'));
 const resource = ref(queryText('resource'));
+const range = ref<[Dayjs, Dayjs]>(rangeFromQuery());
 const rows = ref<ConfigAuditRecord[]>([]);
 const actionOptions = ref<{ label: string; value: string }[]>([]);
 
@@ -56,13 +79,14 @@ const columns: TableColumnsType<ConfigAuditRecord> = [
   { dataIndex: 'occurred_at', title: '时间', width: 160 },
   { dataIndex: 'action', title: '动作', width: 180 },
   { dataIndex: 'target', ellipsis: true, title: '资源' },
-  { dataIndex: 'actor', title: '操作者', width: 120 },
+  { dataIndex: 'actor', title: '操作者', width: 140 },
   { dataIndex: 'result', title: '结果', width: 80 },
   { dataIndex: 'trace_id', title: 'trace_id', width: 140 },
 ];
 
 function formatTime(value: string) {
-  return value.replace('T', ' ').replace(/\.\d+Z$/, '').slice(0, 16);
+  const parsed = dayjs(value);
+  return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : value;
 }
 
 function shortTraceId(value: string) {
@@ -75,7 +99,10 @@ function shortErrorTrace() {
 }
 
 function syncFiltersToQuery() {
+  const [start, end] = range.value;
   const nextQuery: Record<string, string> = {};
+  if (start?.isValid()) nextQuery.from = start.toISOString();
+  if (end?.isValid()) nextQuery.to = end.toISOString();
   if (action.value) nextQuery.action = action.value;
   const actorTrim = actor.value.trim();
   if (actorTrim) nextQuery.actor = actorTrim;
@@ -83,6 +110,8 @@ function syncFiltersToQuery() {
   if (resourceTrim) nextQuery.resource = resourceTrim;
 
   const same =
+    queryText('from') === (nextQuery.from ?? '') &&
+    queryText('to') === (nextQuery.to ?? '') &&
     queryText('action') === (nextQuery.action ?? '') &&
     queryText('actor') === (nextQuery.actor ?? '') &&
     queryText('resource') === (nextQuery.resource ?? '');
@@ -92,15 +121,22 @@ function syncFiltersToQuery() {
 }
 
 async function load() {
+  const [start, end] = range.value;
+  if (!start?.isValid() || !end?.isValid()) {
+    message.warning('请选择时间范围');
+    return;
+  }
   loading.value = true;
   loadError.value = '';
   try {
     const data = await listConfigAuditsApi({
       action: action.value,
       actor: actor.value.trim() || undefined,
+      from: start.toISOString(),
       page: pagination.current,
       pageSize: pagination.pageSize,
       resource: resource.value.trim() || undefined,
+      to: end.toISOString(),
     });
     rows.value = data.items;
     pagination.total = data.total;
@@ -135,10 +171,11 @@ function resetFilters() {
   action.value = undefined;
   actor.value = '';
   resource.value = '';
+  range.value = defaultRange();
   search();
 }
 
-watch([action], () => {
+watch([action, range], () => {
   if (!filtersReady.value) return;
   pagination.current = 1;
   syncFiltersToQuery();
@@ -157,17 +194,23 @@ onMounted(async () => {
     <div class="flex flex-col gap-3">
       <div class="bg-card rounded-lg border p-4">
         <div class="mb-3 flex flex-wrap items-center gap-3">
+          <RangePicker
+            v-model:value="range"
+            :allow-clear="false"
+            format="YYYY-MM-DD HH:mm"
+            show-time
+          />
           <Select
             v-model:value="action"
             allow-clear
             :options="actionOptions"
             placeholder="动作"
-            style="width: 180px"
+            style="width: 200px"
           />
           <Input
             v-model:value="actor"
             allow-clear
-            placeholder="操作者"
+            placeholder="操作者（展示名）"
             style="width: 180px"
             @press-enter="search"
           />
@@ -216,7 +259,7 @@ onMounted(async () => {
               </template>
             </Empty>
           </template>
-          <template #bodyCell="{ column, text }">
+          <template #bodyCell="{ column, text, record }">
             <template v-if="column.dataIndex === 'occurred_at'">
               {{ formatTime(String(text)) }}
             </template>
@@ -226,6 +269,17 @@ onMounted(async () => {
             <template v-else-if="column.dataIndex === 'target'">
               <span class="font-mono text-xs" :title="String(text)">
                 {{ text }}
+              </span>
+            </template>
+            <template v-else-if="column.dataIndex === 'actor'">
+              <span
+                :title="
+                  record.actor_name
+                    ? `id: ${record.actor_id ?? '—'}`
+                    : undefined
+                "
+              >
+                {{ text || '—' }}
               </span>
             </template>
             <template v-else-if="column.dataIndex === 'result'">

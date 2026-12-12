@@ -627,7 +627,7 @@ draft ──► active ──► deprecated
 | P3 | domain 审批死字段 | **已完成（本轮）**：删除 `SubmittedBy`/`ApprovedBy`/`ApprovedAt`/`ReviewDecision`；仓储停读写；迁移 `000065` 删列与 review 表 |
 | P3 | 整密钥吊销仍用 `comment` | **已完成（本轮）**：`POST /secrets/{id}/revoke` 改为必填 `reason`；config API `5.0.0`；不再接受 `comment` |
 | P3 | `actor_name` 过滤大小写 | 查询为 `actor_name = ?`，依赖库校对；若要对齐「忽略大小写」须改 SQL |
-| P3 | 配置台 UX 边角 | 回滚目标下拉、吊销授权原因弹窗、审计时间范围筛选与 `actor_name` 展示仍可加强 |
+| P3 | 配置台 UX 边角 | **已完成（本轮）**：回滚目标下拉（path id=历史快照）、吊销授权 420 原因弹窗、审计时间范围（默认 7 天）+ `actor_name` 筛选/展示 |
 | 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
 
 前端对应改造（接真实接口时，**主路径已落地**）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；轮换按 `source` 组装请求，文件走 `multipart/form-data`；审计改调 `/admin/v1/audit/events`（默认近 7 天）；安装向导已下线。边角见上表 P3 UX。

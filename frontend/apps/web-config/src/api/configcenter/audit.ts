@@ -18,6 +18,7 @@ export async function getConfigOverviewApi(): Promise<ConfigOverviewStats> {
 
 export interface ConfigAuditListParams extends PageQuery {
   action?: string;
+  /** 操作者展示名（精确匹配）；对应查询参数 actor_name。 */
   actor?: string;
   /** 起始时间 RFC3339；缺省近 7 天。 */
   from?: string;
@@ -29,6 +30,7 @@ export interface ConfigAuditListParams extends PageQuery {
 interface AuditEvent {
   action: string;
   actor_id: string;
+  actor_name?: string;
   event_id: string;
   occurred_at: string;
   outcome: string;
@@ -52,7 +54,8 @@ const DEFAULT_ACTIONS = [
   'config.release.rollback',
   'config.secret.rotate',
   'config.secret.grant',
-  'config.secret.revoke_grant',
+  'config.secret.grant.revoke',
+  'config.secret.revoke',
 ];
 
 function daysAgoIso(days: number): string {
@@ -62,13 +65,16 @@ function daysAgoIso(days: number): string {
 }
 
 function mapEvent(row: AuditEvent): ConfigAuditRecord {
+  const actorName = row.actor_name?.trim() ?? '';
   const target =
     row.resource_type && row.resource_id
       ? `${row.resource_type}:${row.resource_id}`
       : row.resource_id || row.resource_type || '—';
   return {
     action: row.action,
-    actor: row.actor_id,
+    actor: actorName || row.actor_id,
+    actor_id: row.actor_id,
+    actor_name: actorName || undefined,
     id: row.event_id,
     occurred_at: row.occurred_at,
     result: row.outcome === 'success' || row.outcome === 'ok' ? 'success' : 'failed',
@@ -94,7 +100,7 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
   const from = params.from?.trim() || daysAgoIso(7);
   const to = params.to?.trim() || new Date().toISOString();
 
-  // 控制台面强制 action_prefix=config.；此处再按精确 action / actor 过滤。
+  // 控制台面强制 action_prefix=config.；操作者按展示名 actor_name 过滤。
   const query: Record<string, unknown> = {
     ...toPageQuery({ page, pageSize }),
     from,
@@ -104,10 +110,10 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
     query.action = params.action.trim();
   }
   if (params.actor?.trim()) {
-    query.actor_id = params.actor.trim();
+    query.actor_name = params.actor.trim();
   }
   if (params.resource?.trim()) {
-    query.resource_id = params.resource.trim();
+    query.resource_keyword = params.resource.trim();
   }
 
   const data = await adminRequestClient.get<AuditEventListData>('/audit/events', {

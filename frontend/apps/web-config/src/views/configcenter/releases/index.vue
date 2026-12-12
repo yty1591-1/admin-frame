@@ -119,9 +119,15 @@ const publishTarget = ref<ConfigRelease | null>(null);
 const publishSubmitting = ref(false);
 
 const rollbackOpen = ref(false);
-const rollbackTarget = ref<ConfigRelease | null>(null);
+/** 当前生效单（回滚入口）；API path id 指向历史目标快照。 */
+const rollbackActive = ref<ConfigRelease | null>(null);
+const rollbackSelectedId = ref<string>();
+const rollbackOptions = ref<{ label: string; value: string }[]>([]);
+const rollbackLoading = ref(false);
 const rollbackReason = ref('');
 const rollbackSubmitting = ref(false);
+/** `${env}/${namespace}` → 是否存在可回滚历史快照。 */
+const rollbackAvailability = ref<Record<string, boolean>>({});
 
 /** 与设计稿列宽对齐；窄屏靠 Table scroll.x 横向滚动，避免挤叠溢出 */
 const TABLE_SCROLL_X = 1072;
@@ -192,6 +198,43 @@ function formatTime(value: string) {
   return value.replace('T', ' ').replace(/\.\d+Z$/, '').slice(0, 16);
 }
 
+function rollbackScopeKey(envValue: string, namespaceValue: string) {
+  return `${envValue}/${namespaceValue}`;
+}
+
+function canShowRollback(record: ConfigRelease) {
+  return (
+    record.status === 'active' &&
+    !!rollbackAvailability.value[rollbackScopeKey(record.env, record.namespace)]
+  );
+}
+
+function isRollbackCandidate(row: ConfigRelease, activeId: string) {
+  if (row.id === activeId) return false;
+  if (!row.published_at) return false;
+  return row.status === 'superseded' || row.status === 'rolled_back';
+}
+
+async function refreshRollbackAvailability() {
+  try {
+    const data = await listConfigReleasesApi({
+      env: env.value,
+      namespace: namespace.value,
+      page: 1,
+      pageSize: 100,
+    });
+    const next: Record<string, boolean> = {};
+    for (const row of data.items) {
+      if (!row.published_at) continue;
+      if (row.status !== 'superseded' && row.status !== 'rolled_back') continue;
+      next[rollbackScopeKey(row.env, row.namespace)] = true;
+    }
+    rollbackAvailability.value = next;
+  } catch {
+    rollbackAvailability.value = {};
+  }
+}
+
 function syncFiltersToQuery() {
   const nextQuery: Record<string, string> = {
     env: env.value,
@@ -225,9 +268,11 @@ async function load() {
     });
     rows.value = data.items;
     pagination.total = data.total;
+    void refreshRollbackAvailability();
   } catch {
     rows.value = [];
     pagination.total = 0;
+    rollbackAvailability.value = {};
     loadError.value = `读取失败，请稍后重试。trace_id: ${shortTraceId()}`;
   } finally {
     loading.value = false;
@@ -356,21 +401,59 @@ async function confirmPublish() {
   }
 }
 
-function openRollback(record: ConfigRelease) {
-  rollbackTarget.value = record;
+async function openRollback(record: ConfigRelease) {
+  rollbackActive.value = record;
   rollbackReason.value = '';
+  rollbackSelectedId.value = undefined;
+  rollbackOptions.value = [];
+  rollbackLoading.value = true;
   rollbackOpen.value = true;
+  try {
+    const data = await listConfigReleasesApi({
+      env: record.env,
+      namespace: record.namespace,
+      page: 1,
+      pageSize: 100,
+    });
+    const candidates = data.items
+      .filter((row) => isRollbackCandidate(row, record.id))
+      .sort((a, b) => {
+        const ta = a.published_at ?? a.updated_at;
+        const tb = b.published_at ?? b.updated_at;
+        return tb.localeCompare(ta);
+      });
+    rollbackOptions.value = candidates.map((row) => ({
+      label: `R-${row.release_no} · ${row.name} · ${formatTime(row.published_at ?? row.updated_at)}`,
+      value: row.id,
+    }));
+    const preferred =
+      candidates.find((row) => row.status === 'superseded') ?? candidates[0];
+    rollbackSelectedId.value = preferred?.id;
+    if (!candidates.length) {
+      message.warning('没有可回滚的历史快照');
+      rollbackOpen.value = false;
+    }
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '加载回滚目标失败');
+    rollbackOpen.value = false;
+  } finally {
+    rollbackLoading.value = false;
+  }
 }
 
 async function confirmRollback() {
-  if (!rollbackTarget.value) return;
+  if (!rollbackSelectedId.value) {
+    message.warning('请选择回滚目标');
+    return;
+  }
   if (!rollbackReason.value.trim()) {
     message.warning('请填写原因后再提交');
     return;
   }
   rollbackSubmitting.value = true;
   try {
-    await rollbackConfigReleaseApi(rollbackTarget.value.id, {
+    // path id 是要恢复的历史快照，不是当前生效单
+    await rollbackConfigReleaseApi(rollbackSelectedId.value, {
       reason: rollbackReason.value,
     });
     message.success('已回滚');
@@ -514,7 +597,7 @@ onMounted(async () => {
                   发布
                 </Button>
                 <Button
-                  v-else-if="record.status === 'active'"
+                  v-else-if="canShowRollback(record as ConfigRelease)"
                   type="link"
                   @click="openRollback(record as ConfigRelease)"
                 >
@@ -671,7 +754,7 @@ onMounted(async () => {
               发布
             </Button>
             <Button
-              v-else-if="detail?.status === 'active'"
+              v-else-if="detail && canShowRollback(detail)"
               type="primary"
               @click="detail && openRollback(detail)"
             >
@@ -701,17 +784,31 @@ onMounted(async () => {
 
     <Modal
       v-model:open="rollbackOpen"
-      :confirm-loading="rollbackSubmitting"
-      :ok-button-props="{ disabled: !rollbackReason.trim() }"
+      :confirm-loading="rollbackSubmitting || rollbackLoading"
+      :ok-button-props="{
+        disabled:
+          rollbackLoading ||
+          !rollbackSelectedId ||
+          !rollbackReason.trim(),
+      }"
       ok-text="确认回滚"
-      :title="`回滚发布单：R-${rollbackTarget?.release_no ?? ''}`"
+      :title="`回滚发布单：R-${rollbackActive?.release_no ?? ''}`"
       :width="420"
       @ok="confirmRollback"
     >
       <p class="text-muted-foreground mb-3 text-sm">
-        回滚会生成新发布单指向历史快照，当前生效单标记为已回滚。
+        选择要恢复的历史快照；确认后会生成新发布单并切换生效指针，当前生效单标记为已回滚。
       </p>
       <Form layout="vertical">
+        <FormItem label="回滚目标" required>
+          <Select
+            v-model:value="rollbackSelectedId"
+            :loading="rollbackLoading"
+            :options="rollbackOptions"
+            placeholder="选择历史快照"
+            style="width: 100%"
+          />
+        </FormItem>
         <FormItem label="原因" required>
           <Input.TextArea
             v-model:value="rollbackReason"

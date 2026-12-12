@@ -59,6 +59,12 @@ const grantIdentity = ref('');
 const grantReason = ref('');
 const grantSubmitting = ref(false);
 
+const revokeOpen = ref(false);
+const revokeGrantId = ref('');
+const revokeIdentity = ref('');
+const revokeReason = ref('');
+const revokeSubmitting = ref(false);
+
 const rotateFileName = ref('');
 const rotateFile = ref<File | null>(null);
 
@@ -202,13 +208,32 @@ async function confirmGrant() {
   }
 }
 
-async function revokeGrant(grantId: string) {
-  if (!props.secret) return;
-  await revokeConfigSecretGrantApi(props.secret.id, grantId, {
-    reason: '吊销服务授权',
-  });
-  message.success('已吊销');
-  await loadDetail();
+function openRevoke(grant: ConfigSecretGrant) {
+  revokeGrantId.value = grant.id;
+  revokeIdentity.value = grant.service_identity;
+  revokeReason.value = '';
+  revokeOpen.value = true;
+}
+
+async function confirmRevoke() {
+  if (!props.secret || !revokeGrantId.value) return;
+  if (!revokeReason.value.trim()) {
+    message.warning('请填写原因后再提交');
+    return;
+  }
+  revokeSubmitting.value = true;
+  try {
+    await revokeConfigSecretGrantApi(props.secret.id, revokeGrantId.value, {
+      reason: revokeReason.value,
+    });
+    message.success('已吊销');
+    revokeOpen.value = false;
+    await loadDetail();
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '吊销失败');
+  } finally {
+    revokeSubmitting.value = false;
+  }
 }
 </script>
 
@@ -298,7 +323,7 @@ async function revokeGrant(grantId: string) {
               <code class="font-mono text-sm">{{
                 grant.service_identity
               }}</code>
-              <Button type="link" @click="revokeGrant(grant.id)">吊销</Button>
+              <Button type="link" @click="openRevoke(grant)">吊销</Button>
             </div>
             <div class="text-muted-foreground text-xs">
               权限 {{ grant.permission }} · 创建
@@ -413,6 +438,32 @@ async function revokeGrant(grantId: string) {
       <FormItem label="原因" required>
         <Input.TextArea
           v-model:value="grantReason"
+          :rows="3"
+          placeholder="请填写原因"
+        />
+      </FormItem>
+    </Form>
+  </Modal>
+
+  <Modal
+    v-model:open="revokeOpen"
+    :confirm-loading="revokeSubmitting"
+    :ok-button-props="{ disabled: !revokeReason.trim() }"
+    ok-text="确认吊销"
+    title="吊销授权"
+    :width="420"
+    @ok="confirmRevoke"
+  >
+    <p class="text-muted-foreground mb-3 text-sm">
+      吊销后该服务身份将无法再解析此密钥；已发出的短租约到期后失效。
+    </p>
+    <div class="bg-muted mb-3 rounded-md px-3 py-2 font-mono text-xs">
+      {{ revokeIdentity || '—' }}
+    </div>
+    <Form layout="vertical">
+      <FormItem label="原因" required>
+        <Input.TextArea
+          v-model:value="revokeReason"
           :rows="3"
           placeholder="请填写原因"
         />

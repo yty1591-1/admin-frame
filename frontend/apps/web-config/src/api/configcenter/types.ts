@@ -225,7 +225,10 @@ export interface ConfigSecretAccess {
 
 export interface ConfigAuditRecord {
   action: string;
+  /** 展示用操作者：优先 actor_name，缺失时回退 actor_id。 */
   actor: string;
+  actor_id?: string;
+  actor_name?: string;
   id: string;
   occurred_at: string;
   result: 'failed' | 'success';
