@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  save: [value: string];
+  save: [value: boolean];
 }>();
 
 const open = defineModel<boolean>('open', { default: false });
@@ -106,7 +106,7 @@ const relatedText = computed(() => {
         <Button
           :loading="saving"
           type="primary"
-          @click="emit('save', checked ? 'true' : 'false')"
+          @click="emit('save', checked)"
         >
           保存
         </Button>

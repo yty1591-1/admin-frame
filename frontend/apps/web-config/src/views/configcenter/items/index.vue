@@ -78,12 +78,14 @@ const TYPE_LABELS: Record<string, string> = {
 
 const STRUCTURED_TYPES = new Set(['array', 'map', 'object']);
 
-function draftFromValue(value: unknown): string {
+function draftFromValue(value: unknown, valueType?: string): unknown {
+  if (valueType === 'bool') {
+    if (value === undefined || value === null) return false;
+    return value === true || value === 'true';
+  }
   if (value === undefined || value === null) return '';
   if (typeof value === 'string') return value;
-  if (typeof value === 'boolean' || typeof value === 'number') {
-    return String(value);
-  }
+  if (typeof value === 'number') return String(value);
   return JSON.stringify(value);
 }
 
@@ -126,7 +128,7 @@ const namespaces = ref<ConfigNamespace[]>([]);
 const items = ref<ConfigItem[]>([]);
 const secrets = ref<ConfigSecret[]>([]);
 const declared = ref<ConfigDeclaredKey[]>([]);
-const drafts = reactive<Record<string, string>>({});
+const drafts = reactive<Record<string, unknown>>({});
 const savingId = ref<null | string>(null);
 const collapsed = reactive<Record<string, boolean>>({});
 
@@ -338,10 +340,9 @@ async function load() {
         status: status.value,
       }),
       listConfigSecretsApi({
+        all: true,
         env: env.value,
         namespace: namespace.value,
-        page: 1,
-        pageSize: 100,
       }),
       listConfigDeclaredKeysApi(namespace.value),
     ]);
@@ -349,7 +350,7 @@ async function load() {
     secrets.value = secretData.items;
     declared.value = keyData.items;
     for (const item of itemData.items) {
-      drafts[item.id] = draftFromValue(item.value);
+      drafts[item.id] = draftFromValue(item.value, item.value_type);
     }
     const maxPage = Math.max(1, Math.ceil(allRows.value.length / pageSize.value));
     if (page.value > maxPage) page.value = maxPage;
@@ -370,7 +371,10 @@ function isEmptyValue(value: unknown) {
   return false;
 }
 
-async function saveItem(item: ConfigItem, value: unknown = drafts[item.id] ?? '') {
+async function saveItem(
+  item: ConfigItem,
+  value: unknown = drafts[item.id] ?? (item.value_type === 'bool' ? false : ''),
+) {
   if (item.value_type === 'bool' && isBoolOn(value)) {
     const missing = missingRelatedKeys(item);
     if (missing.length) {
@@ -393,7 +397,7 @@ async function saveItem(item: ConfigItem, value: unknown = drafts[item.id] ?? ''
     });
     message.success('已保存');
     Object.assign(item, updated);
-    drafts[item.id] = draftFromValue(updated.value);
+    drafts[item.id] = draftFromValue(updated.value, item.value_type);
     return true;
   } catch (error) {
     if (
@@ -417,7 +421,7 @@ function openFlag(item: ConfigItem) {
   flagOpen.value = true;
 }
 
-async function saveFlag(value: string) {
+async function saveFlag(value: boolean) {
   if (!activeFlag.value) return;
   const ok = await saveItem(activeFlag.value, value);
   if (ok) drafts[activeFlag.value.id] = value;
@@ -425,7 +429,10 @@ async function saveFlag(value: string) {
 
 function openJson(item: ConfigItem) {
   jsonTarget.value = item;
-  jsonDraft.value = drafts[item.id] ?? '';
+  jsonDraft.value =
+    typeof drafts[item.id] === 'string'
+      ? drafts[item.id]
+      : JSON.stringify(drafts[item.id] ?? null);
   jsonError.value = '';
   jsonOpen.value = true;
 }
@@ -794,7 +801,7 @@ onMounted(async () => {
                           :checked="isBoolOn(drafts[row.item.id])"
                           @update:checked="
                             (checked) => {
-                              drafts[row.item.id] = checked ? 'true' : 'false';
+                              drafts[row.item.id] = checked;
                             }
                           "
                         />

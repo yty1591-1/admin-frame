@@ -125,7 +125,7 @@ function setValue(index: number, value: unknown) {
       />
       <Switch
         v-if="mapValueType === 'bool'"
-        :checked="row.value === true"
+        :checked="row.value === true || row.value === 'true'"
         @update:checked="(checked) => setValue(index, checked)"
       />
       <InputNumber

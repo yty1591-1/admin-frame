@@ -99,7 +99,7 @@ function setRow(index: number, value: unknown) {
     >
       <Switch
         v-if="elementType === 'bool'"
-        :checked="row === true"
+        :checked="row === true || row === 'true'"
         @update:checked="(checked) => setRow(index, checked)"
       />
       <InputNumber

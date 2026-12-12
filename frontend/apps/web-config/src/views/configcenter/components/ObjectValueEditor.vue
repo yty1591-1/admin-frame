@@ -89,7 +89,9 @@ function enumOptions(field: ConfigObjectField) {
     >
       <Switch
         v-if="field.value_type === 'bool'"
-        :checked="objectValue[field.name] === true"
+        :checked="
+          objectValue[field.name] === true || objectValue[field.name] === 'true'
+        "
         @update:checked="(checked) => setField(field.name, checked)"
       />
       <InputNumber
