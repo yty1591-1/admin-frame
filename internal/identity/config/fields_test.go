@@ -40,14 +40,14 @@ func TestFieldSpecsCoverIdentityKeys(t *testing.T) {
 	}
 
 	mfa := byKey["identity.mfa.admin_required"]
-	if mfa.EnvDefaults["prod-like"] != "true" || mfa.EnvDefaults["non-prod"] != "false" {
+	if string(mfa.EnvDefaults["prod-like"]) != "true" || string(mfa.EnvDefaults["non-prod"]) != "false" {
 		t.Fatalf("mfa.admin_required env defaults=%v", mfa.EnvDefaults)
 	}
 	if !byKey["identity.hash_key"].Sensitive || byKey["identity.hash_key"].SecretRule == nil {
 		t.Fatal("hash_key must be sensitive with SecretRule")
 	}
 	smsTemplate := byKey["identity.sms.template_id"]
-	if smsTemplate.Default != "" || smsTemplate.NoDefaultReason == "" {
+	if len(smsTemplate.Default) != 0 || smsTemplate.NoDefaultReason == "" {
 		t.Fatalf("sms.template_id must declare no shared default, got %+v", smsTemplate)
 	}
 	provider := byKey["identity.scim.provider"]

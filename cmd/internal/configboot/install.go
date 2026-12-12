@@ -2,6 +2,7 @@ package configboot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,18 +45,18 @@ func PingConfigAPIReady(ctx context.Context, baseURL string, httpClient *http.Cl
 }
 
 // BuildSpecDefaultValues 从 key spec 默认值构造 Values（测试与诊断用）。
-func BuildSpecDefaultValues() (map[string]string, error) {
+func BuildSpecDefaultValues() (map[string]json.RawMessage, error) {
 	registry, err := spec.Platform()
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]string)
+	out := make(map[string]json.RawMessage)
 	for _, ns := range registry.Namespaces() {
 		for _, keySpec := range registry.List(ns) {
-			if keySpec.Sensitive || keySpec.Default == "" {
+			if keySpec.Sensitive || len(keySpec.Default) == 0 {
 				continue
 			}
-			out[keySpec.Key] = keySpec.Default
+			out[keySpec.Key] = append(json.RawMessage(nil), keySpec.Default...)
 		}
 	}
 	return out, nil

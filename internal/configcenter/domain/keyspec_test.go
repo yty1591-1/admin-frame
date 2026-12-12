@@ -13,7 +13,7 @@ func validDurationSpec() KeySpec {
 		Namespace:   "platform",
 		Key:         "http.timeout",
 		ValueType:   ValueTypeDuration,
-		Default:     "10s",
+		Default: json.RawMessage(`"10s"`),
 		Description: "HTTP 请求超时",
 		Owner:       "team-platform",
 		Reloadable:  true,
@@ -85,7 +85,7 @@ func TestKeySpecRelatedKeys(t *testing.T) {
 	ok := validDurationSpec()
 	ok.Key = "notification.email.enabled"
 	ok.ValueType = ValueTypeBool
-	ok.Default = "false"
+	ok.Default = json.RawMessage(`false`)
 	ok.RelatedKeys = []string{"smtp.host", "smtp.port"}
 	if err := ok.Normalize(); err != nil {
 		t.Fatalf("normalize: %v", err)
@@ -121,7 +121,7 @@ func TestKeySpecValidate(t *testing.T) {
 		{"missing owner", func(s *KeySpec) { s.Owner = " " }},
 		{"sensitive with default", func(s *KeySpec) { s.Sensitive = true }},
 		{"required with default", func(s *KeySpec) { s.Required = true }},
-		{"invalid default", func(s *KeySpec) { s.Default = "ten seconds" }},
+		{"invalid default", func(s *KeySpec) { s.Default = json.RawMessage(`"ten seconds"`) }},
 		{"enum on non string", func(s *KeySpec) { s.Enum = []string{"a"} }},
 		{"related keys on duration", func(s *KeySpec) { s.RelatedKeys = []string{"http.retries"} }},
 		{"min on non int", func(s *KeySpec) {
@@ -144,7 +144,7 @@ func TestKeySpecValidate(t *testing.T) {
 func TestKeySpecValidateEnumAndRange(t *testing.T) {
 	enumSpec := KeySpec{
 		Namespace: "platform", Key: "log.level", ValueType: ValueTypeString,
-		Default: "info", Description: "日志级别", Owner: "team-platform",
+		Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 		Enum: []string{"debug", "info", "warn"},
 	}
 	if err := enumSpec.Validate(); err != nil {
@@ -152,7 +152,7 @@ func TestKeySpecValidateEnumAndRange(t *testing.T) {
 	}
 
 	badDefault := enumSpec
-	badDefault.Default = "trace"
+	badDefault.Default = json.RawMessage(`"trace"`)
 	if err := badDefault.Validate(); err == nil {
 		t.Fatal("default outside enum must be rejected")
 	}
@@ -166,7 +166,7 @@ func TestKeySpecValidateEnumAndRange(t *testing.T) {
 	minValue, maxValue := int64(1), int64(10)
 	intSpec := KeySpec{
 		Namespace: "platform", Key: "http.retries", ValueType: ValueTypeInt,
-		Default: "3", Description: "重试次数", Owner: "team-platform",
+		Default: json.RawMessage(`3`), Description: "重试次数", Owner: "team-platform",
 		MinInt: &minValue, MaxInt: &maxValue,
 	}
 	if err := intSpec.Validate(); err != nil {
@@ -181,14 +181,14 @@ func TestKeySpecValidateEnumAndRange(t *testing.T) {
 	}
 
 	outOfRange := intSpec
-	outOfRange.Default = "99"
+	outOfRange.Default = json.RawMessage(`99`)
 	if err := outOfRange.Validate(); err == nil {
 		t.Fatal("default outside range must be rejected")
 	}
 
 	patternSpec := KeySpec{
 		Namespace: "platform", Key: "http.host", ValueType: ValueTypeString,
-		Default: "api.example.com", Description: "上游主机", Owner: "team-platform",
+		Default: json.RawMessage(`"api.example.com"`), Description: "上游主机", Owner: "team-platform",
 		Pattern: `^[a-z0-9.]+$`,
 	}
 	if err := patternSpec.Validate(); err != nil {
@@ -200,7 +200,7 @@ func TestKeySpecValidateEnumAndRange(t *testing.T) {
 		t.Fatal("invalid pattern must be rejected")
 	}
 	nonMatching := patternSpec
-	nonMatching.Default = "API.EXAMPLE.COM"
+	nonMatching.Default = json.RawMessage(`"API.EXAMPLE.COM"`)
 	if err := nonMatching.Validate(); err == nil {
 		t.Fatal("default not matching pattern must be rejected")
 	}
@@ -409,14 +409,14 @@ func TestKeySpecValidateRejectsIncompleteComposite(t *testing.T) {
 	okArray := base()
 	okArray.ValueType = ValueTypeArray
 	okArray.ElementType = ValueTypeString
-	okArray.Default = `["a"]`
+	okArray.Default = json.RawMessage(`["a"]`)
 	if err := okArray.Validate(); err != nil {
 		t.Fatalf("valid array spec rejected: %v", err)
 	}
 	okMap := base()
 	okMap.ValueType = ValueTypeMap
 	okMap.MapValueType = ValueTypeInt
-	okMap.Default = `{"k":1}`
+	okMap.Default = json.RawMessage(`{"k":1}`)
 	if err := okMap.Validate(); err != nil {
 		t.Fatalf("valid map spec rejected: %v", err)
 	}
@@ -426,7 +426,7 @@ func TestKeySpecValidateRejectsIncompleteComposite(t *testing.T) {
 		{Name: "host", ValueType: ValueTypeString, Required: true},
 		{Name: "port", ValueType: ValueTypeInt, Required: true},
 	}
-	okObj.Default = `{"host":"h","port":1}`
+	okObj.Default = json.RawMessage(`{"host":"h","port":1}`)
 	if err := okObj.Validate(); err != nil {
 		t.Fatalf("valid object spec rejected: %v", err)
 	}
@@ -463,7 +463,7 @@ func TestNumberSpecRejectsNonFiniteBounds(t *testing.T) {
 	spec := validDurationSpec()
 	spec.Key = "sampling.ratio"
 	spec.ValueType = ValueTypeNumber
-	spec.Default = "0.5"
+	spec.Default = json.RawMessage(`0.5`)
 	spec.MinNumber = &nan
 	if err := spec.Validate(); err == nil {
 		t.Fatal("non-finite number bound must be rejected")

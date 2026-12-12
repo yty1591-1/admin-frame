@@ -45,10 +45,10 @@ type KeySpec struct {
 	Key string
 	// ValueType 决定业务侧解码方式与默认值校验方式。
 	ValueType ValueType
-	// Default 是通用默认值；敏感键必须为空（密钥值不得出现在声明）。
-	Default string
-	// EnvDefaults 按环境名或环境组覆盖 Default；空值也可以是显式默认。
-	EnvDefaults map[string]string
+	// Default 是通用默认值（原生 JSON）；敏感键必须为空（密钥值不得出现在声明）。
+	Default json.RawMessage
+	// EnvDefaults 按环境名或环境组覆盖 Default；空 JSON 也可以是显式默认。
+	EnvDefaults map[string]json.RawMessage
 	// NoDefaultReason 标记有意不提供默认值并说明原因。
 	NoDefaultReason string
 	// Description 是用途说明，写入 config_item.description。
@@ -129,24 +129,20 @@ func (s KeySpec) Validate() error {
 	if strings.TrimSpace(s.Owner) == "" || len(s.Owner) > MaxOwnerLength {
 		return fmt.Errorf("configcenter: key spec %s owner is required and must not exceed %d bytes", s.Key, MaxOwnerLength)
 	}
-	if s.Sensitive && (s.Default != "" || len(s.EnvDefaults) > 0) {
+	if s.Sensitive && (len(s.Default) > 0 || len(s.EnvDefaults) > 0) {
 		return fmt.Errorf("configcenter: key spec %s is sensitive and must not carry defaults", s.Key)
 	}
-	if s.NoDefaultReason != "" && (s.Default != "" || len(s.EnvDefaults) > 0) {
+	if s.NoDefaultReason != "" && (len(s.Default) > 0 || len(s.EnvDefaults) > 0) {
 		return fmt.Errorf("configcenter: key spec %s cannot combine defaults and no_default_reason", s.Key)
 	}
-	if s.Required && (s.Default != "" || len(s.EnvDefaults) > 0 || s.NoDefaultReason != "") {
+	if s.Required && (len(s.Default) > 0 || len(s.EnvDefaults) > 0 || s.NoDefaultReason != "") {
 		return fmt.Errorf("configcenter: key spec %s cannot be required and carry defaults", s.Key)
 	}
 	for env, value := range s.EnvDefaults {
 		if !validDefaultEnvironment(env) {
 			return fmt.Errorf("configcenter: key spec %s has unsupported default environment %q", s.Key, env)
 		}
-		raw, err := s.LegacyTextJSON(value)
-		if err != nil {
-			return fmt.Errorf("configcenter: key spec %s default for %s is invalid: %w", s.Key, env, err)
-		}
-		if err := s.ValidateValue(raw); err != nil {
+		if err := s.ValidateValue(value); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default for %s is invalid: %w", s.Key, env, err)
 		}
 	}
@@ -227,12 +223,8 @@ func (s KeySpec) Validate() error {
 	if err := s.validateCompositeDeclaration(); err != nil {
 		return err
 	}
-	if s.Default != "" {
-		raw, err := s.LegacyTextJSON(s.Default)
-		if err != nil {
-			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
-		}
-		if err := s.ValidateValue(raw); err != nil {
+	if len(s.Default) > 0 {
+		if err := s.ValidateValue(s.Default); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
 		}
 	}
@@ -292,8 +284,9 @@ func validateNonNegCountBounds(key, minName, maxName string, min, max *int) erro
 	return nil
 }
 
-// LegacyTextJSON 将仍为 string 的默认值（Task 6 前）转为 JSON 字面量。
+// LegacyTextJSON 将管理面 / 覆盖层仍为 string 的取值转为 JSON 字面量。
 // string / duration 加 JSON 引号；空串变为 JSON ""；其余类型假定已是合法 JSON 文本。
+// 字段默认值已改为 RawMessage 后，本函数仅用于 string API 入参与残留 overlay。
 func (s KeySpec) LegacyTextJSON(text string) (json.RawMessage, error) {
 	if text == "" {
 		switch s.ValueType {

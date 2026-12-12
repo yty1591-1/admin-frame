@@ -30,7 +30,7 @@ func TestOverview(t *testing.T) {
 	registry := spec.NewRegistry()
 	registry.MustRegister(domain.KeySpec{
 		Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-		Default: "10s", Description: "HTTP 超时", Owner: "team-platform",
+		Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform",
 	})
 	ids := &seqIDs{next: 100}
 	items, err := app.NewItemService(repos.Items, registry, quietEmitter{}, ids, app.Options{Service: "admin-api"})

@@ -535,15 +535,13 @@ func (c *Client) Duration(key string, defaultValue time.Duration) time.Duration 
 	return parsed
 }
 
-// Values 返回合并取值的展示文本副本；不含敏感项。
-//
-// 在 BindValues 切到 RawMessage 前，展示文本保持与旧 string 快照兼容。
-func (c *Client) Values() map[string]string {
+// Values 返回合并取值的原生 JSON 副本；不含敏感项。
+func (c *Client) Values() map[string]json.RawMessage {
 	current := c.current.Load()
 	if current == nil {
-		return map[string]string{}
+		return map[string]json.RawMessage{}
 	}
-	return ValuesAsStrings(current.values)
+	return copyRawValues(current.values)
 }
 
 // Snapshot 返回主 namespace 的快照副本，Values 为全部 namespace 合并结果。

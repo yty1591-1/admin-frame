@@ -1,7 +1,6 @@
 package config
 
 import (
-	"strconv"
 
 	"github.com/admin-frame/admin-frame/pkg/configspec"
 )
@@ -37,21 +36,21 @@ func FieldSpecs() []configspec.Field {
 func stringField(key, defaultValue, description string) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeString,
-		Default: defaultValue, Description: description, Owner: configOwner,
+		Default: configspec.StringDefaultOrNil(defaultValue), Description: description, Owner: configOwner,
 	}
 }
 
 func durationField(key, defaultValue, description string) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeDuration,
-		Default: defaultValue, Description: description, Owner: configOwner,
+		Default: configspec.StringDefaultOrNil(defaultValue), Description: description, Owner: configOwner,
 	}
 }
 
 func boolField(key string, defaultValue bool, description string) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeBool,
-		Default: strconv.FormatBool(defaultValue), Description: description, Owner: configOwner,
+		Default: configspec.BoolDefault(defaultValue), Description: description, Owner: configOwner,
 	}
 }
 

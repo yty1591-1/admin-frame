@@ -12,14 +12,14 @@ import (
 
 // TestDiagnoseInvalidValuesFindsNamedKey 验证错误文案点名键时精确定位，且只重置该键。
 func TestDiagnoseInvalidValuesFindsNamedKey(t *testing.T) {
-	validate := func(values map[string]string) error {
-		if values["db.driver"] == "bogus" {
+	validate := func(values map[string]json.RawMessage) error {
+		if string(values["db.driver"]) == `"bogus"` {
 			return errors.New(`config: invalid config: config validation failed: db.driver: unsupported value "bogus"`)
 		}
 		return nil
 	}
-	refs, ok := DiagnoseInvalidValues(map[string]string{
-		"db.driver": "bogus", "log.level": "info",
+	refs, ok := DiagnoseInvalidValues(map[string]json.RawMessage{
+		"db.driver": JSONString("bogus"), "log.level": JSONString("info"),
 	}, validate)
 	if !ok {
 		t.Fatal("want diagnosed")
@@ -31,13 +31,13 @@ func TestDiagnoseInvalidValuesFindsNamedKey(t *testing.T) {
 
 // TestDiagnoseInvalidValuesFallsBackToSingleScan 验证错误文案不含键名时逐键试探仍能定位。
 func TestDiagnoseInvalidValuesFallsBackToSingleScan(t *testing.T) {
-	validate := func(values map[string]string) error {
-		if values["storage.driver"] == "bogus" {
+	validate := func(values map[string]json.RawMessage) error {
+		if string(values["storage.driver"]) == `"bogus"` {
 			return errors.New("config: invalid config: unsupported storage settings")
 		}
 		return nil
 	}
-	refs, ok := DiagnoseInvalidValues(map[string]string{"storage.driver": "bogus"}, validate)
+	refs, ok := DiagnoseInvalidValues(map[string]json.RawMessage{"storage.driver": JSONString("bogus")}, validate)
 	if !ok {
 		t.Fatal("want diagnosed")
 	}
@@ -48,15 +48,15 @@ func TestDiagnoseInvalidValuesFallsBackToSingleScan(t *testing.T) {
 
 // TestDiagnoseInvalidValuesStaysConservative 验证多键同时非法且文案无键名时不猜、不降级。
 func TestDiagnoseInvalidValuesStaysConservative(t *testing.T) {
-	validate := func(values map[string]string) error {
-		bad := values["db.driver"] == "bogus" || values["storage.driver"] == "bogus"
+	validate := func(values map[string]json.RawMessage) error {
+		bad := string(values["db.driver"]) == `"bogus"` || string(values["storage.driver"]) == `"bogus"`
 		if bad {
 			return errors.New("config: invalid config: config validation failed")
 		}
 		return nil
 	}
-	refs, ok := DiagnoseInvalidValues(map[string]string{
-		"db.driver": "bogus", "storage.driver": "bogus",
+	refs, ok := DiagnoseInvalidValues(map[string]json.RawMessage{
+		"db.driver": JSONString("bogus"), "storage.driver": JSONString("bogus"),
 	}, validate)
 	if ok {
 		t.Fatalf("refs = %v, want no diagnosis", refs)

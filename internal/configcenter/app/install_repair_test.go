@@ -1,6 +1,7 @@
 ﻿package app_test
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"strings"
@@ -26,7 +27,7 @@ func newRepairServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 		},
 	)
 	emitter := &fakeEmitter{}

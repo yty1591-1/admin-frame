@@ -49,7 +49,7 @@ func TestFieldSpecsCoverNotificationKeys(t *testing.T) {
 	}
 
 	emailDriver := byKey["notification.channels.email.driver"]
-	if emailDriver.EnvDefaults["prod-like"] != "disabled" || emailDriver.EnvDefaults["non-prod"] != "memory" {
+	if string(emailDriver.EnvDefaults["prod-like"]) != `"disabled"` || string(emailDriver.EnvDefaults["non-prod"]) != `"memory"` {
 		t.Fatalf("email.driver env defaults=%v", emailDriver.EnvDefaults)
 	}
 	if !byKey["notification.blacklist_salt"].Sensitive || byKey["notification.blacklist_salt"].SecretRule == nil {
@@ -64,7 +64,7 @@ func TestFieldSpecsCoverNotificationKeys(t *testing.T) {
 		t.Fatalf("fcm must skip missing placeholders, got %+v", fcm)
 	}
 	from := byKey["notification.channels.email.from"]
-	if from.Default != "" || from.NoDefaultReason == "" {
+	if len(from.Default) != 0 || from.NoDefaultReason == "" {
 		t.Fatalf("email.from must declare no shared default, got %+v", from)
 	}
 }

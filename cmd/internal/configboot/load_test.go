@@ -67,7 +67,7 @@ func TestLoadRequiresEveryNamespaceFromRemoteOrCache(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if result.Values["identity.enabled"] != "true" || result.Values["log.level"] != "info" {
+			if string(result.Values["identity.enabled"]) != "true" || string(result.Values["log.level"]) != `"info"` {
 				t.Fatalf("incomplete values: %v", result.Values)
 			}
 		})

@@ -1,6 +1,7 @@
 package configboot
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -12,12 +13,12 @@ func TestApplyConfigAPIBootstrapValuesProd(t *testing.T) {
 	t.Setenv("ADMIN_FRAME_DB_DRIVER", "mysql")
 	t.Setenv("ADMIN_FRAME_DB_DSN", "root:root@tcp(127.0.0.1:3306)/admin_frame_test?parseTime=true&loc=UTC&charset=utf8mb4")
 
-	cfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-		values := map[string]string{
-			"service": "config-api",
-			"channel": "internal",
-			"addr":    ":8085",
-			"env":     "prod",
+	cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+		values := map[string]json.RawMessage{
+			"service": JSONString("config-api"),
+			"channel": JSONString("internal"),
+			"addr": JSONString(":8085"),
+			"env": JSONString("prod"),
 		}
 		ApplyConfigAPIBootstrapValues(values, "prod")
 		return values, nil
@@ -38,12 +39,12 @@ func TestApplyConfigAPIBootstrapValuesProdMissingNodeID(t *testing.T) {
 	t.Setenv("ADMIN_FRAME_DB_DRIVER", "mysql")
 	t.Setenv("ADMIN_FRAME_DB_DSN", "root:root@tcp(127.0.0.1:3306)/admin_frame_test?parseTime=true&loc=UTC&charset=utf8mb4")
 
-	_, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-		values := map[string]string{
-			"service": "config-api",
-			"channel": "internal",
-			"addr":    ":8085",
-			"env":     "prod",
+	_, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+		values := map[string]json.RawMessage{
+			"service": JSONString("config-api"),
+			"channel": JSONString("internal"),
+			"addr": JSONString(":8085"),
+			"env": JSONString("prod"),
 		}
 		ApplyConfigAPIBootstrapValues(values, "prod")
 		return values, nil
@@ -62,21 +63,21 @@ func TestApplyDeployNodeIDAndStorage(t *testing.T) {
 	t.Setenv("ADMIN_FRAME_STORAGE_S3_SECRET_KEY", "minioadmin")
 	t.Setenv("ADMIN_FRAME_STORAGE_S3_FORCE_PATH_STYLE", "true")
 
-	values := map[string]string{"storage.driver": "s3"}
+	values := map[string]json.RawMessage{"storage.driver": JSONString("s3")}
 	ApplyDeployOverlays(values)
-	if values["id.node_id"] != "7" {
+	if string(values["id.node_id"]) != `7` {
 		t.Fatalf("node_id = %q", values["id.node_id"])
 	}
-	if values["storage.s3.endpoint"] != "http://127.0.0.1:9000" {
+	if string(values["storage.s3.endpoint"]) != `"http://127.0.0.1:9000"` {
 		t.Fatalf("endpoint = %q", values["storage.s3.endpoint"])
 	}
-	if values["storage.s3.force_path_style"] != "true" {
+	if string(values["storage.s3.force_path_style"]) != `true` {
 		t.Fatalf("force_path_style = %q", values["storage.s3.force_path_style"])
 	}
 
-	memory := map[string]string{"storage.driver": "memory"}
+	memory := map[string]json.RawMessage{"storage.driver": JSONString("memory")}
 	ApplyDeployStorage(memory)
-	if memory["storage.s3.endpoint"] != "" {
+	if len(memory["storage.s3.endpoint"]) != 0 {
 		t.Fatalf("memory driver must skip s3 inject: %+v", memory)
 	}
 }

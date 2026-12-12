@@ -190,11 +190,12 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 	items := make([]declaredKeyView, 0, len(specs))
 	for _, keySpec := range specs {
 		_, hot := hotSet[keySpec.Key]
+		defaultText, _ := keySpec.LegacyJSONText(keySpec.Default)
 		items = append(items, declaredKeyView{
 			Key:          keySpec.Key,
 			Group:        keySpec.Group,
 			ValueType:    string(keySpec.ValueType),
-			Default:      keySpec.Default,
+			Default:      defaultText,
 			Description:  keySpec.Description,
 			Owner:        keySpec.Owner,
 			ReloadMode:   string(keySpec.EffectiveReloadMode()),

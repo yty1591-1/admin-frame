@@ -41,7 +41,7 @@ func TestFieldSpecsCoverFilestoreKeys(t *testing.T) {
 	}
 
 	bucket := byKey["filestore.bucket"]
-	if bucket.Default != "" || bucket.NoDefaultReason == "" {
+	if len(bucket.Default) != 0 || bucket.NoDefaultReason == "" {
 		t.Fatalf("filestore.bucket must declare no shared default, got %+v", bucket)
 	}
 	if byKey["filestore.enabled"].Reloadable {
@@ -56,7 +56,7 @@ func TestFieldSpecsCoverFilestoreKeys(t *testing.T) {
 	if byKey["filestore.allowed_categories"].ValueType != configspec.ValueTypeJSON {
 		t.Fatalf("allowed_categories type=%s", byKey["filestore.allowed_categories"].ValueType)
 	}
-	if got := byKey["filestore.quota_enforced"].Default; got != "true" {
-		t.Fatalf("quota_enforced default=%q", got)
+	if got := string(byKey["filestore.quota_enforced"].Default); got != "true" {
+		t.Fatalf("quota_enforced default=%s", got)
 	}
 }

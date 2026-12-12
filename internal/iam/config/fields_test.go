@@ -43,14 +43,14 @@ func TestFieldSpecsCoverIAMKeys(t *testing.T) {
 	}
 
 	mode := byKey["iam.mode"]
-	if mode.Default != "" || mode.NoDefaultReason == "" {
+	if len(mode.Default) != 0 || mode.NoDefaultReason == "" {
 		t.Fatalf("iam.mode must declare no shared default, got %+v", mode)
 	}
-	if got := byKey["iam.cache.driver"].Default; got != "memory" {
-		t.Fatalf("cache.driver default=%q", got)
+	if got := string(byKey["iam.cache.driver"].Default); got != `"memory"` {
+		t.Fatalf("cache.driver default=%s", got)
 	}
-	if got := byKey["iam.certification.enabled"].Default; got != "true" {
-		t.Fatalf("certification.enabled default=%q", got)
+	if got := string(byKey["iam.certification.enabled"].Default); got != "true" {
+		t.Fatalf("certification.enabled default=%s", got)
 	}
 	if byKey["iam.load_timeout"].ValueType != configspec.ValueTypeDuration {
 		t.Fatalf("load_timeout type=%s", byKey["iam.load_timeout"].ValueType)

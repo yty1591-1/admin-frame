@@ -1,7 +1,7 @@
 package config
 
 import (
-	"strconv"
+	"encoding/json"
 
 	"github.com/admin-frame/admin-frame/pkg/configspec"
 )
@@ -47,7 +47,7 @@ type fieldOption func(*configspec.Field)
 
 func noDefault(reason string) fieldOption {
 	return func(field *configspec.Field) {
-		field.Default = ""
+		field.Default = nil
 		field.NoDefaultReason = reason
 	}
 }
@@ -62,21 +62,21 @@ func applyOptions(field configspec.Field, opts []fieldOption) configspec.Field {
 func stringField(key, defaultValue, description string, reloadable bool, opts ...fieldOption) configspec.Field {
 	return applyOptions(configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeString,
-		Default: defaultValue, Description: description, Owner: configOwner, Reloadable: reloadable,
+		Default: configspec.StringDefaultOrNil(defaultValue), Description: description, Owner: configOwner, Reloadable: reloadable,
 	}, opts)
 }
 
 func durationField(key, defaultValue, description string, reloadable bool) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeDuration,
-		Default: defaultValue, Description: description, Owner: configOwner, Reloadable: reloadable,
+		Default: configspec.StringDefaultOrNil(defaultValue), Description: description, Owner: configOwner, Reloadable: reloadable,
 	}
 }
 
 func intField(key string, defaultValue int64, description string, reloadable bool, minValue, maxValue *int64) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeInt,
-		Default: strconv.FormatInt(defaultValue, 10), Description: description, Owner: configOwner,
+		Default: configspec.IntDefault(defaultValue), Description: description, Owner: configOwner,
 		Reloadable: reloadable, MinInt: minValue, MaxInt: maxValue,
 	}
 }
@@ -84,15 +84,19 @@ func intField(key string, defaultValue int64, description string, reloadable boo
 func boolField(key string, defaultValue bool, description string, reloadable bool) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeBool,
-		Default: strconv.FormatBool(defaultValue), Description: description, Owner: configOwner,
+		Default: configspec.BoolDefault(defaultValue), Description: description, Owner: configOwner,
 		Reloadable: reloadable,
 	}
 }
 
 func jsonField(key, defaultValue, description string, reloadable bool) configspec.Field {
+	var def json.RawMessage
+	if defaultValue != "" {
+		def = json.RawMessage(defaultValue)
+	}
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeJSON,
-		Default: defaultValue, Description: description, Owner: configOwner, Reloadable: reloadable,
+		Default: def, Description: description, Owner: configOwner, Reloadable: reloadable,
 	}
 }
 

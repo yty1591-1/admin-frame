@@ -19,78 +19,78 @@ func FieldSpecs() []configspec.Field {
 	return []configspec.Field{
 		{
 			Namespace: configNamespace, Key: "audit.store", ValueType: configspec.ValueTypeString,
-			Default: AuditStoreAuto, Description: "审计存储出口", Owner: configOwner,
-			EnvDefaults: map[string]string{"prod-like": AuditStoreDB, "non-prod": AuditStoreAuto},
+			Default: configspec.StringDefault(AuditStoreAuto), Description: "审计存储出口", Owner: configOwner,
+			EnvDefaults: configspec.StringEnvDefaults(map[string]string{"prod-like": AuditStoreDB, "non-prod": AuditStoreAuto}),
 			Enum:        []string{AuditStoreAuto, AuditStoreDB, AuditStoreLog},
 		},
 		{
 			Namespace: configNamespace, Key: "audit.retention_days", ValueType: configspec.ValueTypeInt,
-			Default: "180", Description: "审计事件保留天数", Owner: configOwner,
+			Default: configspec.IntDefault(180), Description: "审计事件保留天数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.legal_hold", ValueType: configspec.ValueTypeBool,
-			Default: "false", Description: "法务保留期：只统计不删除", Owner: configOwner,
+			Default: configspec.BoolDefault(false), Description: "法务保留期：只统计不删除", Owner: configOwner,
 		},
 		{
 			Namespace: configNamespace, Key: "audit.query.max_range_days", ValueType: configspec.ValueTypeInt,
-			Default: "31", Description: "审计查询最大时间跨度（天）", Owner: configOwner,
+			Default: configspec.IntDefault(31), Description: "审计查询最大时间跨度（天）", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.query.default_page_size", ValueType: configspec.ValueTypeInt,
-			Default: "20", Description: "审计查询默认每页条数", Owner: configOwner,
+			Default: configspec.IntDefault(20), Description: "审计查询默认每页条数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.query.max_page_size", ValueType: configspec.ValueTypeInt,
-			Default: "100", Description: "审计查询每页条数上限", Owner: configOwner,
+			Default: configspec.IntDefault(100), Description: "审计查询每页条数上限", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.max_range_days", ValueType: configspec.ValueTypeInt,
-			Default: "31", Description: "审计导出最大时间跨度（天）", Owner: configOwner,
+			Default: configspec.IntDefault(31), Description: "审计导出最大时间跨度（天）", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.max_rows", ValueType: configspec.ValueTypeInt,
-			Default: "50000", Description: "审计导出最大行数", Owner: configOwner,
+			Default: configspec.IntDefault(50000), Description: "审计导出最大行数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.async", ValueType: configspec.ValueTypeBool,
-			Default: "false", Description: "是否提供异步导出", Owner: configOwner,
+			Default: configspec.BoolDefault(false), Description: "是否提供异步导出", Owner: configOwner,
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.ttl_days", ValueType: configspec.ValueTypeInt,
-			Default: "7", Description: "导出文件与任务记录保留天数", Owner: configOwner,
+			Default: configspec.IntDefault(7), Description: "导出文件与任务记录保留天数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.retry_max", ValueType: configspec.ValueTypeInt,
-			Default: "3", Description: "单个导出任务最大执行次数", Owner: configOwner,
+			Default: configspec.IntDefault(3), Description: "单个导出任务最大执行次数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.poll_interval", ValueType: configspec.ValueTypeDuration,
-			Default: "10s", Description: "导出任务轮询间隔", Owner: configOwner,
+			Default: configspec.DurationDefault("10s"), Description: "导出任务轮询间隔", Owner: configOwner,
 		},
 		{
 			Namespace: configNamespace, Key: "audit.export.stale_timeout", ValueType: configspec.ValueTypeDuration,
-			Default: "10m", Description: "running 任务失效超时", Owner: configOwner,
+			Default: configspec.DurationDefault("10m"), Description: "running 任务失效超时", Owner: configOwner,
 		},
 		{
 			Namespace: configNamespace, Key: "audit.retention.batch_size", ValueType: configspec.ValueTypeInt,
-			Default: "5000", Description: "到期清理单批删除行数", Owner: configOwner,
+			Default: configspec.IntDefault(5000), Description: "到期清理单批删除行数", Owner: configOwner,
 			MinInt: int64ptr(1),
 		},
 		{
 			Namespace: configNamespace, Key: "audit.retention.cleanup_interval", ValueType: configspec.ValueTypeDuration,
-			Default: "24h", Description: "到期清理任务执行间隔", Owner: configOwner,
+			Default: configspec.DurationDefault("24h"), Description: "到期清理任务执行间隔", Owner: configOwner,
 		},
 		{
 			Namespace: configNamespace, Key: "audit.retention.dry_run", ValueType: configspec.ValueTypeBool,
-			Default: "false", Description: "到期清理演练模式：只统计不删除", Owner: configOwner,
+			Default: configspec.BoolDefault(false), Description: "到期清理演练模式：只统计不删除", Owner: configOwner,
 		},
 	}
 }

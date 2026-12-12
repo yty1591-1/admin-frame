@@ -1,10 +1,10 @@
 package configboot
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
@@ -14,14 +14,14 @@ import (
 //
 // 返回填充后的副本与被填充键（namespace/key，已排序）。敏感键不参与：其取值
 // 来自 config_secret（生成 + 授权），不进入配置快照，占位也没有意义。
-func FillPlaceholders(values map[string]string) (filled map[string]string, refs []string, err error) {
+func FillPlaceholders(values map[string]json.RawMessage) (filled map[string]json.RawMessage, refs []string, err error) {
 	registry, err := spec.Platform()
 	if err != nil {
 		return nil, nil, fmt.Errorf("config boot: registry: %w", err)
 	}
-	filled = make(map[string]string, len(values)+8)
+	filled = make(map[string]json.RawMessage, len(values)+8)
 	for key, value := range values {
-		filled[key] = value
+		filled[key] = append(json.RawMessage(nil), value...)
 	}
 	refs = make([]string, 0, 8)
 	for _, namespace := range registry.Namespaces() {
@@ -29,7 +29,7 @@ func FillPlaceholders(values map[string]string) (filled map[string]string, refs 
 			if keySpec.Sensitive {
 				continue
 			}
-			if strings.TrimSpace(filled[keySpec.Key]) != "" {
+			if !rawEmpty(filled[keySpec.Key]) {
 				continue
 			}
 			filled[keySpec.Key] = placeholderValue(keySpec)
@@ -46,7 +46,7 @@ func FillPlaceholders(values map[string]string) (filled map[string]string, refs 
 // 是这些键为空，可以交给安装向导 repair 补齐；仍然失败说明还存在非法值，属配置
 // 写错，不降级（ADR-0018 决策 3）。占位值本身不合法时会落到后者——方向偏保守：
 // 宁可不降级，也不把带病进程挂在降级态。
-func DiagnoseMissingValues(values map[string]string, validate func(map[string]string) error) ([]string, bool) {
+func DiagnoseMissingValues(values map[string]json.RawMessage, validate func(map[string]json.RawMessage) error) ([]string, bool) {
 	if validate == nil || len(values) == 0 {
 		return nil, false
 	}
@@ -61,23 +61,23 @@ func DiagnoseMissingValues(values map[string]string, validate func(map[string]st
 }
 
 // placeholderValue 按键值类型构造占位值，枚举优先取首项。
-func placeholderValue(keySpec domain.KeySpec) string {
+func placeholderValue(keySpec domain.KeySpec) json.RawMessage {
 	if len(keySpec.Enum) > 0 {
-		return keySpec.Enum[0]
+		return jsonString(keySpec.Enum[0])
 	}
 	switch keySpec.ValueType {
 	case domain.ValueTypeInt:
 		if keySpec.MinInt != nil && *keySpec.MinInt > 1 {
-			return strconv.FormatInt(*keySpec.MinInt, 10)
+			return json.RawMessage(strconv.FormatInt(*keySpec.MinInt, 10))
 		}
-		return "1"
+		return json.RawMessage(`1`)
 	case domain.ValueTypeBool:
-		return "true"
+		return json.RawMessage(`true`)
 	case domain.ValueTypeDuration:
-		return "1s"
+		return jsonString("1s")
 	case domain.ValueTypeJSON:
-		return "{}"
+		return json.RawMessage(`{}`)
 	default:
-		return "placeholder"
+		return jsonString("placeholder")
 	}
 }

@@ -1,6 +1,7 @@
 package configboot
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -8,17 +9,17 @@ import (
 )
 
 // requiredValues 从 key spec 生成一份「所有必填键都有值」的 Values。
-func requiredValues(t *testing.T) map[string]string {
+func requiredValues(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
 	registry, err := spec.Platform()
 	if err != nil {
 		t.Fatalf("load key spec: %v", err)
 	}
-	values := make(map[string]string)
+	values := make(map[string]json.RawMessage)
 	for _, ns := range registry.Namespaces() {
 		for _, keySpec := range registry.List(ns) {
 			if keySpec.Required && !keySpec.Sensitive {
-				values[keySpec.Key] = "test-" + keySpec.Key
+				values[keySpec.Key] = JSONString("test-" + keySpec.Key)
 			}
 		}
 	}
@@ -26,7 +27,7 @@ func requiredValues(t *testing.T) map[string]string {
 }
 
 func TestMissingRequiredEmptyValues(t *testing.T) {
-	gaps, err := MissingRequired(map[string]string{})
+	gaps, err := MissingRequired(map[string]json.RawMessage{})
 	if err != nil {
 		t.Fatalf("MissingRequired: %v", err)
 	}
@@ -55,7 +56,7 @@ func TestMissingRequiredSatisfiedValues(t *testing.T) {
 
 func TestMissingRequiredIgnoresSensitiveAndBlank(t *testing.T) {
 	values := requiredValues(t)
-	values["auth.jwt.issuer"] = "   "
+	values["auth.jwt.issuer"] = JSONString("   ")
 	gaps, err := MissingRequired(values)
 	if err != nil {
 		t.Fatalf("MissingRequired: %v", err)
@@ -69,7 +70,7 @@ func TestRequireComplete(t *testing.T) {
 	if err := RequireComplete("biz-api", requiredValues(t)); err != nil {
 		t.Fatalf("complete values must pass, got %v", err)
 	}
-	err := RequireComplete("biz-api", map[string]string{})
+	err := RequireComplete("biz-api", map[string]json.RawMessage{})
 	if err == nil {
 		t.Fatal("incomplete values must fail")
 	}
@@ -116,9 +117,9 @@ func TestMissingRequiredStorageConditional(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			values := requiredValues(t)
-			values["storage.driver"] = tc.driver
-			values["storage.s3.bucket"] = tc.bucket
-			values["storage.s3.region"] = tc.region
+			values["storage.driver"] = JSONString(tc.driver)
+			values["storage.s3.bucket"] = JSONString(tc.bucket)
+			values["storage.s3.region"] = JSONString(tc.region)
 			gaps, err := MissingRequired(values)
 			if err != nil {
 				t.Fatalf("MissingRequired: %v", err)

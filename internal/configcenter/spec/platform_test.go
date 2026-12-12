@@ -43,7 +43,7 @@ func TestPlatformCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("iam.mode must be declared")
 	}
-	if mode.Default != "" || mode.Required {
+	if len(mode.Default) != 0 || mode.Required {
 		t.Fatalf("iam.mode must stay undeclared by default: %+v", mode)
 	}
 
@@ -74,12 +74,8 @@ func assertKeySpec(t *testing.T, keySpec domain.KeySpec) {
 	if keySpec.Sensitive && keySpec.SecretRule == nil {
 		t.Fatalf("sensitive key %s must declare secret_rule (M2)", keySpec.Key)
 	}
-	if keySpec.Default != "" {
-		raw, err := keySpec.LegacyTextJSON(keySpec.Default)
-		if err != nil {
-			t.Fatalf("default of %s is invalid: %v", keySpec.Key, err)
-		}
-		if err := keySpec.ValidateValue(raw); err != nil {
+	if len(keySpec.Default) != 0 {
+		if err := keySpec.ValidateValue(keySpec.Default); err != nil {
 			t.Fatalf("default of %s is invalid: %v", keySpec.Key, err)
 		}
 	}
@@ -126,7 +122,7 @@ func TestPlatformDefaultsExcludeRequiredKeys(t *testing.T) {
 	if _, ok := defaults["auth.jwt.issuer"]; ok {
 		t.Fatal("required key auth.jwt.issuer must not be seeded")
 	}
-	if defaults["server.addr"] != ":8080" || defaults["log.level"] != "info" {
+	if string(defaults["server.addr"]) != `":8080"` || string(defaults["log.level"]) != `"info"` {
 		t.Fatalf("unexpected defaults: %+v", defaults)
 	}
 

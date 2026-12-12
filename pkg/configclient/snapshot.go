@@ -141,7 +141,7 @@ func (s Snapshot) ValidateIntegrity() error {
 	return nil
 }
 
-// ValueAsString 将原生 JSON 取值转为 BindValues / 热更兼容的展示文本。
+// ValueAsString 将原生 JSON 取值转为热更 / 诊断用的展示文本。
 //
 // JSON 字符串去引号；其余类型返回 compact JSON 文本。
 func ValueAsString(raw json.RawMessage) string {

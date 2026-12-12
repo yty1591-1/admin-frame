@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"testing"
@@ -278,7 +279,7 @@ func TestSwitchRequiresRelatedKeys(t *testing.T) {
 	registry.MustRegister(
 		domain.KeySpec{
 			Namespace: "platform", Key: "notification.email.enabled", ValueType: domain.ValueTypeBool,
-			Default: "false", Description: "启用邮件", Owner: "team-platform",
+			Default: json.RawMessage(`false`), Description: "启用邮件", Owner: "team-platform",
 			RelatedKeys: []string{"smtp.host", "smtp.port"},
 		},
 		domain.KeySpec{

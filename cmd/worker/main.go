@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"context"
 	"flag"
 	"fmt"
@@ -82,27 +83,27 @@ func run(replayDLQ string, sweepCertifications bool, robotSweep robotSessionSwee
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
 	redisPassword, _ := secretruntime.ResolveRedisPasswordFromEnv(ctx, boot.Env)
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		// worker 是 Outbox Relay 独占宿主，进程级强制 async.enabled=true；
 		// 与 service/channel/addr/env 同属进程身份证，须在 Validate 前注入（CC-R-01）。
 		values := configboot.WithProcessIdentity(boot.Values, configboot.ProcessIdentity{
 			Service: "worker", Channel: "worker", Env: boot.Env, Addr: ":8090",
 		})
-		values["async.enabled"] = "true"
+		values["async.enabled"] = configboot.JSONBool(true)
 		configboot.ApplyChannelProcessDefaults(values, boot.Env, "worker")
 		configboot.ApplyDeployOverlays(values)
-		values[secretruntime.JWTSecretValueKey] = jwtSecret
+		values[secretruntime.JWTSecretValueKey] = configboot.JSONString(jwtSecret)
 		if storageAK != "" {
-			values[secretruntime.StorageS3AccessKeyValueKey] = storageAK
+			values[secretruntime.StorageS3AccessKeyValueKey] = configboot.JSONString(storageAK)
 		}
 		if storageSK != "" {
-			values[secretruntime.StorageS3SecretKeyValueKey] = storageSK
+			values[secretruntime.StorageS3SecretKeyValueKey] = configboot.JSONString(storageSK)
 		}
 		if redisPassword != "" {
-			values[secretruntime.RedisPasswordValueKey] = redisPassword
+			values[secretruntime.RedisPasswordValueKey] = configboot.JSONString(redisPassword)
 		}
 		if asyncBrokerURL != "" {
-			values[secretruntime.AsyncBrokerURLValueKey] = asyncBrokerURL
+			values[secretruntime.AsyncBrokerURLValueKey] = configboot.JSONString(asyncBrokerURL)
 		}
 		// 缺必填键时 fail-fast：worker 无法自行修复，等 admin 向导补齐（ADR-0018）。
 		if err := configboot.RequireComplete("worker", values); err != nil {

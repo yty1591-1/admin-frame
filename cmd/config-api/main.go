@@ -2,6 +2,7 @@
 package main
 
 import (
+	"encoding/json"
 	"context"
 	"fmt"
 	"log"
@@ -45,12 +46,12 @@ func run() error {
 	if addr == "" {
 		addr = ":8085"
 	}
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-		values := map[string]string{
-			"service": "config-api",
-			"channel": "internal",
-			"addr":    addr,
-			"env":     env,
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+		values := map[string]json.RawMessage{
+			"service": configboot.JSONString("config-api"),
+			"channel": configboot.JSONString("internal"),
+			"addr":    configboot.JSONString(addr),
+			"env":     configboot.JSONString(env),
 		}
 		configboot.ApplyConfigAPIBootstrapValues(values, env)
 		return values, nil

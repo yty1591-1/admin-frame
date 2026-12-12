@@ -1,6 +1,7 @@
 package configboot
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -12,7 +13,7 @@ import (
 type defaultCandidate struct {
 	Ref   string
 	Key   string
-	Value string
+	Value json.RawMessage
 }
 
 // defaultCandidates 返回可重置为默认值的键（Ref 为 namespace/key）。
@@ -24,11 +25,12 @@ func defaultCandidates() ([]defaultCandidate, error) {
 	out := make([]defaultCandidate, 0, 64)
 	for _, ns := range registry.Namespaces() {
 		for _, keySpec := range registry.List(ns) {
-			if keySpec.Sensitive || strings.TrimSpace(keySpec.Default) == "" {
+			if keySpec.Sensitive || len(keySpec.Default) == 0 {
 				continue
 			}
 			out = append(out, defaultCandidate{
-				Ref: ns + "/" + keySpec.Key, Key: keySpec.Key, Value: keySpec.Default,
+				Ref: ns + "/" + keySpec.Key, Key: keySpec.Key,
+				Value: append(json.RawMessage(nil), keySpec.Default...),
 			})
 		}
 	}
@@ -41,7 +43,7 @@ func defaultCandidates() ([]defaultCandidate, error) {
 // 只在已知校验失败后调用；返回的 refs 交给 config-api 重置。取舍是保守的：
 // 先按错误文案里出现的键精确定位，再退回逐个单键试探；两次都判不出就返回
 // false，调用方继续按「值非法」fail-fast，不做批量重置（避免顺手改掉无关键）。
-func DiagnoseInvalidValues(values map[string]string, validate func(map[string]string) error) ([]string, bool) {
+func DiagnoseInvalidValues(values map[string]json.RawMessage, validate func(map[string]json.RawMessage) error) ([]string, bool) {
 	if validate == nil {
 		return nil, false
 	}
@@ -62,7 +64,7 @@ func DiagnoseInvalidValues(values map[string]string, validate func(map[string]st
 			if _, exists := trial[candidate.Key]; !exists {
 				continue
 			}
-			trial[candidate.Key] = candidate.Value
+			trial[candidate.Key] = append(json.RawMessage(nil), candidate.Value...)
 			refs = append(refs, candidate.Ref)
 		}
 		if len(refs) > 0 && validate(trial) == nil {
@@ -77,7 +79,7 @@ func DiagnoseInvalidValues(values map[string]string, validate func(map[string]st
 			continue
 		}
 		trial := copyValues(values)
-		trial[candidate.Key] = candidate.Value
+		trial[candidate.Key] = append(json.RawMessage(nil), candidate.Value...)
 		if validate(trial) == nil {
 			return []string{candidate.Ref}, true
 		}
@@ -96,10 +98,10 @@ func namedCandidates(message string, candidates []defaultCandidate) []defaultCan
 	return out
 }
 
-func copyValues(values map[string]string) map[string]string {
-	out := make(map[string]string, len(values)+1)
+func copyValues(values map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(values)+1)
 	for key, value := range values {
-		out[key] = value
+		out[key] = append(json.RawMessage(nil), value...)
 	}
 	return out
 }

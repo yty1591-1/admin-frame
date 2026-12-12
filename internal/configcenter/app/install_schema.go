@@ -222,7 +222,11 @@ func schemaDefaultFor(env string, keySpec domain.KeySpec) SchemaDefault {
 	if source == spec.DefaultSourceNone {
 		return SchemaDefault{Source: DefaultSourceNone}
 	}
-	return SchemaDefault{Value: value, Source: source}
+	text, err := keySpec.LegacyJSONText(value)
+	if err != nil {
+		text = string(value)
+	}
+	return SchemaDefault{Value: text, Source: source}
 }
 
 // fieldOrder 把「命名空间顺序 + 分组顺序 + 组内序号」压成一个可比较整数。

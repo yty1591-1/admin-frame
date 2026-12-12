@@ -74,11 +74,11 @@ func newFixture(t *testing.T) *fixture {
 	registry.MustRegister(
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-			Default: "10s", Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
+			Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 		},
 	)
 	ids := &seqIDs{next: 100}

@@ -1,8 +1,12 @@
 package config
 
 import (
+	"bytes"
+	"encoding"
+	"encoding/json"
 	"reflect"
 	"strings"
+	"time"
 )
 
 // BindValues 把配置中心快照的扁平取值写入 target。
@@ -14,12 +18,13 @@ import (
 //   - `yaml:"-"` 跳过该字段
 //
 // 取值规则：
-//   - 快照中不存在的键不会覆盖文件/环境变量值；空串是合法取值，会被写入
+//   - 快照中不存在的键不会覆盖文件/环境变量值；空 JSON 字符串 "" 是合法取值，会被写入
 //   - 快照中出现但 target 未声明的键静默忽略（一份快照可能覆盖多个 namespace）
+//   - slice/map 直接 json.Unmarshal；标量按字段 kind 解码
 //   - 类型解析失败返回 ErrInvalidConfig + ErrSnapshotOverride，错误文本不含取值
 //
 // 调用方负责保证 target 已完成默认值与校验；本函数只做覆盖写入。
-func BindValues(target any, values map[string]string) error {
+func BindValues(target any, values map[string]json.RawMessage) error {
 	if target == nil {
 		return invalidConfig("snapshot target must not be nil")
 	}
@@ -40,11 +45,11 @@ func BindValues(target any, values map[string]string) error {
 }
 
 // applyValueAliases 把配置中心键按别名补充为 yaml 路径；不修改入参。
-func applyValueAliases(values, aliases map[string]string) map[string]string {
+func applyValueAliases(values map[string]json.RawMessage, aliases map[string]string) map[string]json.RawMessage {
 	if len(aliases) == 0 || len(values) == 0 {
 		return values
 	}
-	copied := make(map[string]string, len(values)+len(aliases))
+	copied := make(map[string]json.RawMessage, len(values)+len(aliases))
 	for key, value := range values {
 		copied[key] = value
 	}
@@ -58,7 +63,7 @@ func applyValueAliases(values, aliases map[string]string) map[string]string {
 
 // valueBinder 承载一次快照覆盖所需的不可变状态。
 type valueBinder struct {
-	values map[string]string
+	values map[string]json.RawMessage
 }
 
 // walk 递归绑定结构体字段；返回值表示是否有字段被快照覆盖。
@@ -88,7 +93,7 @@ func (b *valueBinder) walk(value reflect.Value, keyPath, fieldPath []string) (ap
 			continue
 		}
 
-		if !leafSupported(structField.Type) {
+		if !snapshotLeafSupported(structField.Type) {
 			continue
 		}
 		key := strings.Join(appendSegment(keyPath, valueSegment(structField)), ".")
@@ -96,7 +101,7 @@ func (b *valueBinder) walk(value reflect.Value, keyPath, fieldPath []string) (ap
 		if !ok {
 			continue
 		}
-		if reason := assignLeaf(fieldValue, raw); reason != "" {
+		if reason := assignJSONLeaf(fieldValue, raw); reason != "" {
 			if reason == reasonUnsupportedLeaf {
 				continue
 			}
@@ -125,6 +130,99 @@ func (b *valueBinder) walkBranch(field reflect.Value, keyPath, fieldPath []strin
 	}
 	field.Set(nested.Addr())
 	return true, nil
+}
+
+// snapshotLeafSupported 报告快照绑定支持的叶子类型（含 map 与任意 JSON 可解码 slice）。
+func snapshotLeafSupported(t reflect.Type) bool {
+	if leafSupported(t) {
+		return true
+	}
+	if t.Kind() == reflect.Pointer {
+		return snapshotLeafSupported(t.Elem())
+	}
+	switch t.Kind() {
+	case reflect.Slice:
+		return true
+	case reflect.Map:
+		return t.Key().Kind() == reflect.String
+	default:
+		return false
+	}
+}
+
+// assignJSONLeaf 把原生 JSON 写入叶子字段，返回失败原因；空串表示成功。
+//
+// 原因文本不包含原始取值。
+func assignJSONLeaf(field reflect.Value, raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if field.Type() == durationType {
+		var text string
+		if err := json.Unmarshal(trimmed, &text); err != nil {
+			return "expected a JSON string duration"
+		}
+		parsed, err := time.ParseDuration(strings.TrimSpace(text))
+		if err != nil {
+			return "expected a Go duration such as 5s or 1m30s"
+		}
+		field.SetInt(int64(parsed))
+		return ""
+	}
+	if field.Kind() == reflect.Pointer {
+		elem := reflect.New(field.Type().Elem())
+		if reason := assignJSONLeaf(elem.Elem(), trimmed); reason != "" {
+			return reason
+		}
+		field.Set(elem)
+		return ""
+	}
+	if field.CanAddr() {
+		if unmarshaler, ok := field.Addr().Interface().(encoding.TextUnmarshaler); ok {
+			var text string
+			if err := json.Unmarshal(trimmed, &text); err != nil {
+				return "expected text accepted by " + field.Type().String()
+			}
+			if err := unmarshaler.UnmarshalText([]byte(strings.TrimSpace(text))); err != nil {
+				return "expected text accepted by " + field.Type().String()
+			}
+			return ""
+		}
+	}
+
+	switch field.Kind() {
+	case reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64,
+		reflect.Slice, reflect.Map:
+		dest := reflect.New(field.Type())
+		if err := json.Unmarshal(trimmed, dest.Interface()); err != nil {
+			return jsonLeafReason(field.Kind())
+		}
+		field.Set(dest.Elem())
+		return ""
+	default:
+		return reasonUnsupportedLeaf
+	}
+}
+
+func jsonLeafReason(kind reflect.Kind) string {
+	switch kind {
+	case reflect.String:
+		return "expected a JSON string"
+	case reflect.Bool:
+		return "expected a JSON boolean"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "expected a JSON integer"
+	case reflect.Float32, reflect.Float64:
+		return "expected a JSON number"
+	case reflect.Slice:
+		return "expected a JSON array"
+	case reflect.Map:
+		return "expected a JSON object"
+	default:
+		return "expected JSON matching field type"
+	}
 }
 
 // valueSkip 读取 yaml 跳过标记。

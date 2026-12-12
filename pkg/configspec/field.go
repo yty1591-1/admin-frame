@@ -1,6 +1,8 @@
 // Package configspec 定义模块侧配置字段声明（与 configcenter 域解耦）。
 package configspec
 
+import "encoding/json"
+
 // ValueType 标识配置消费者理解的序列化类型。
 type ValueType string
 
@@ -49,8 +51,8 @@ type Field struct {
 	Key             string
 	BindingPath     string // 与 Key 不同时的可选 YAML 路径
 	ValueType       ValueType
-	Default         string
-	EnvDefaults     map[string]string
+	Default         json.RawMessage
+	EnvDefaults     map[string]json.RawMessage
 	NoDefaultReason string
 	Description     string
 	Owner           string

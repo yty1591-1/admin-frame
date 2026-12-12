@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"testing"
@@ -168,7 +169,7 @@ func TestBootstrapReconcilesMissingKeys(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-			Default: "10s", Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
+			Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
 		},
 	); err != nil {
 		t.Fatalf("register initial: %v", err)
@@ -188,7 +189,7 @@ func TestBootstrapReconcilesMissingKeys(t *testing.T) {
 
 	if err := registry.Register(domain.KeySpec{
 		Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-		Default: "info", Description: "日志级别", Owner: "team-platform", Reloadable: true,
+		Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform", Reloadable: true,
 		Enum: []string{"debug", "info", "warn"},
 	}); err != nil {
 		t.Fatalf("register new key: %v", err)
@@ -220,7 +221,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 	registry := spec.NewRegistry()
 	if err := registry.Register(domain.KeySpec{
 		Namespace: "platform", Key: "storage.driver", ValueType: domain.ValueTypeString,
-		Default: "s3", Description: "对象存储驱动", Owner: "team-platform", Reloadable: true,
+		Default: json.RawMessage(`"s3"`), Description: "对象存储驱动", Owner: "team-platform", Reloadable: true,
 		Enum: []string{"memory", "local", "s3"},
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -302,7 +303,7 @@ func TestBootstrapSkipsEmptyDefaultKeys(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: "platform", Key: "storage.driver", ValueType: domain.ValueTypeString,
-			Default: "s3", Description: "存储驱动", Owner: "team-platform",
+			Default: json.RawMessage(`"s3"`), Description: "存储驱动", Owner: "team-platform",
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "storage.s3.bucket", ValueType: domain.ValueTypeString,
@@ -349,7 +350,7 @@ func TestMissingRequiredReportsStorageConditional(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: spec.NamespacePlatform, Key: "storage.driver",
-			ValueType: domain.ValueTypeString, Default: "s3",
+			ValueType: domain.ValueTypeString, Default: json.RawMessage(`"s3"`),
 			Description: "存储驱动", Owner: "team-platform",
 		},
 		domain.KeySpec{

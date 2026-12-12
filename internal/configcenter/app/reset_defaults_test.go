@@ -1,6 +1,7 @@
 ﻿package app_test
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"testing"
@@ -21,12 +22,12 @@ func newResetFixture(t *testing.T) (*app.BootstrapService, *memory.Repositories,
 	registry.MustRegister(
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
-			EnvDefaults: map[string]string{"non-prod": "debug", "prod-like": "info"},
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
+			EnvDefaults: map[string]json.RawMessage{"non-prod": json.RawMessage(`"debug"`), "prod-like": json.RawMessage(`"info"`)},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeString,
-			Default: "30s", Description: "请求超时", Owner: "team-platform",
+			Default: json.RawMessage(`"30s"`), Description: "请求超时", Owner: "team-platform",
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "smtp.password", ValueType: domain.ValueTypeString,

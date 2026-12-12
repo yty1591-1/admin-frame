@@ -147,7 +147,7 @@ func newIntegrationServer(t *testing.T) (*httptest.Server, *memory.Repositories)
 	registry.MustRegister(
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 			Reloadable: true, Enum: []string{"debug", "info", "warn"},
 		},
 		domain.KeySpec{

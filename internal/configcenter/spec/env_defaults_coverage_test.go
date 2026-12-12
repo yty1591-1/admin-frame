@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"bytes"
 	"sort"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func TestEnvDefaultCoverage(t *testing.T) {
 				if keySpec.Sensitive {
 					t.Errorf("emptyRecommendReasons[%q] marks a sensitive key (%s)", keySpec.Key, reason)
 				}
-				if keySpec.Default != "" {
+				if len(keySpec.Default) != 0 {
 					t.Errorf("emptyRecommendReasons[%q] has KeySpec.Default=%q; remove from allowlist or clear Default",
 						keySpec.Key, keySpec.Default)
 				}
@@ -88,33 +89,27 @@ func TestEnvDefaultCoverage(t *testing.T) {
 				value, source := ResolveDefault(env, keySpec)
 
 				if keySpec.Sensitive {
-					if value != "" || source != DefaultSourceNone {
-						t.Errorf("%s %s/%s: sensitive must resolve none, got %q/%q",
+					if len(value) != 0 || source != DefaultSourceNone {
+						t.Errorf("%s %s/%s: sensitive must resolve none, got %s/%q",
 							env, keySpec.Namespace, keySpec.Key, value, source)
 					}
 					continue
 				}
 
-				if keySpec.Required && value == "" {
+				if keySpec.Required && len(value) == 0 {
 					missing = append(missing, env+":"+keySpec.Key+":required")
 					continue
 				}
 
-				if value != "" {
-					raw, err := keySpec.LegacyTextJSON(value)
-					if err != nil {
-						t.Errorf("%s %s: resolved %q (%s) invalid: %v",
-							env, keySpec.Key, value, source, err)
-						continue
-					}
-					if err := keySpec.ValidateValue(raw); err != nil {
-						t.Errorf("%s %s: resolved %q (%s) invalid: %v",
+				if len(value) != 0 {
+					if err := keySpec.ValidateValue(value); err != nil {
+						t.Errorf("%s %s: resolved %s (%s) invalid: %v",
 							env, keySpec.Key, value, source, err)
 					}
 					continue
 				}
 
-				// value == "" → 必须在故意留空白名单，或字段声明了 NoDefaultReason。
+				// 无取值 → 必须在故意留空白名单，或字段声明了 NoDefaultReason。
 				if keySpec.NoDefaultReason != "" {
 					continue
 				}
@@ -168,13 +163,15 @@ func TestEnvDefaultProdDiffersFromLocalFriendly(t *testing.T) {
 		}
 		prodValue, _ := ResolveDefault(domain.EnvProd, keySpec)
 		devValue, _ := ResolveDefault(domain.EnvDev, keySpec)
-		if prodValue != want.prod {
-			t.Errorf("%s prod=%q, want %q", key, prodValue, want.prod)
+		wantProd, _ := keySpec.LegacyTextJSON(want.prod)
+		wantDev, _ := keySpec.LegacyTextJSON(want.nonProd)
+		if !bytes.Equal(bytes.TrimSpace(prodValue), bytes.TrimSpace(wantProd)) {
+			t.Errorf("%s prod=%s, want %s", key, prodValue, wantProd)
 		}
-		if devValue != want.nonProd {
-			t.Errorf("%s non-prod=%q, want %q", key, devValue, want.nonProd)
+		if !bytes.Equal(bytes.TrimSpace(devValue), bytes.TrimSpace(wantDev)) {
+			t.Errorf("%s non-prod=%s, want %s", key, devValue, wantDev)
 		}
-		if prodValue == devValue {
+		if bytes.Equal(bytes.TrimSpace(prodValue), bytes.TrimSpace(devValue)) {
 			t.Errorf("%s prod and non-prod must differ", key)
 		}
 	}

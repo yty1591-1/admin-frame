@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"context"
 	"go/ast"
 	"go/parser"
@@ -18,6 +19,7 @@ import (
 	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	rgobs "github.com/admin-frame/admin-frame/internal/robotgateway/observability"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 	pkgmetrics "github.com/admin-frame/admin-frame/pkg/metrics"
 )
 
@@ -26,13 +28,13 @@ import (
 // 只补「配置中心播种、进程无法自行推导」的键；service / channel / addr /
 // env 由 configboot.WithProcessIdentity 注入，故意不在此出现，
 // 以便断言进程身份证真的生效。
-func baseValues() map[string]string {
-	return map[string]string{
-		"auth.jwt.audience":           `["admin","biz","c","worker","internal"]`,
-		"auth.jwt.issuer":             "admin-frame",
-		"redis.addr":                  "127.0.0.1:6379",
-		"log.format":                  "json",
-		"robotgateway.tunnel.enabled": "true",
+func baseValues() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"auth.jwt.audience": json.RawMessage(`["admin","biz","c","worker","internal"]`),
+		"auth.jwt.issuer": configboot.JSONString("admin-frame"),
+		"redis.addr": configboot.JSONString("127.0.0.1:6379"),
+		"log.format": configboot.JSONString("json"),
+		"robotgateway.tunnel.enabled": configboot.JSONBool(true),
 	}
 }
 
@@ -40,20 +42,20 @@ func baseValues() map[string]string {
 //
 // 隧道进程在 prod 仍需 DB、对象存储与审计落库：帧审计与设备会话记录
 // 都写库，不能因为「只跑隧道」就跳过这些平台段校验。
-func prodValues() map[string]string {
+func prodValues() map[string]json.RawMessage {
 	vals := baseValues()
-	vals["env"] = "prod"
-	vals["auth.jwt.secret"] = "0123456789abcdef0123456789abcdef01"
-	vals["storage.driver"] = "s3"
-	vals["storage.s3.bucket"] = "admin-frame"
-	vals["storage.s3.region"] = "us-east-1"
-	vals["storage.s3.endpoint"] = "http://127.0.0.1:9000"
-	vals["storage.s3.access_key"] = "ak"
-	vals["storage.s3.secret_key"] = "sk"
-	vals["id.node_id"] = "1"
-	vals["audit.store"] = "db"
-	vals["db.driver"] = "mysql"
-	vals["db.dsn"] = "root:root@tcp(127.0.0.1:3306)/admin_frame_test?parseTime=true&loc=UTC&charset=utf8mb4"
+	vals["env"] = configboot.JSONString("prod")
+	vals["auth.jwt.secret"] = configboot.JSONString("0123456789abcdef0123456789abcdef01")
+	vals["storage.driver"] = configboot.JSONString("s3")
+	vals["storage.s3.bucket"] = configboot.JSONString("admin-frame")
+	vals["storage.s3.region"] = configboot.JSONString("us-east-1")
+	vals["storage.s3.endpoint"] = configboot.JSONString("http://127.0.0.1:9000")
+	vals["storage.s3.access_key"] = configboot.JSONString("ak")
+	vals["storage.s3.secret_key"] = configboot.JSONString("sk")
+	vals["id.node_id"] = json.RawMessage(`1`)
+	vals["audit.store"] = configboot.JSONString("db")
+	vals["db.driver"] = configboot.JSONString("mysql")
+	vals["db.dsn"] = configboot.JSONString("root:root@tcp(127.0.0.1:3306)/admin_frame_test?parseTime=true&loc=UTC&charset=utf8mb4")
 	return vals
 }
 
@@ -67,20 +69,20 @@ func TestBuildValuesInjectsProcessIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildValues: %v", err)
 	}
-	if got := values["service"]; got != serviceName {
+	if got := configclient.ValueAsString(values["service"]); got != serviceName {
 		t.Fatalf("service = %q, want %q", got, serviceName)
 	}
-	if got := values["channel"]; got != processChannel {
+	if got := configclient.ValueAsString(values["channel"]); got != processChannel {
 		t.Fatalf("channel = %q, want %q", got, processChannel)
 	}
-	if got := values["auth.expected_channel"]; got != processChannel {
+	if got := configclient.ValueAsString(values["auth.expected_channel"]); got != processChannel {
 		t.Fatalf("auth.expected_channel = %q, want %q", got, processChannel)
 	}
 	// 探针端口与业务端口的唯一区别就在这里：进程声明优先于共享快照。
-	if got := values["addr"]; got != probeAddr {
+	if got := configclient.ValueAsString(values["addr"]); got != probeAddr {
 		t.Fatalf("addr = %q, want %q", got, probeAddr)
 	}
-	if got := values["env"]; got != "dev" {
+	if got := configclient.ValueAsString(values["env"]); got != "dev" {
 		t.Fatalf("env = %q, want dev", got)
 	}
 }
@@ -92,13 +94,13 @@ func TestBuildValuesInjectsProcessIdentity(t *testing.T) {
 func TestBuildValuesForcesIAMOff(t *testing.T) {
 	t.Parallel()
 	vals := baseValues()
-	vals["iam.mode"] = "enforce"
+	vals["iam.mode"] = configboot.JSONString("enforce")
 	boot := &configboot.Result{Values: vals, Env: "dev"}
 	values, err := buildValues(boot)
 	if err != nil {
 		t.Fatalf("buildValues: %v", err)
 	}
-	if got := values["iam.mode"]; got != "off" {
+	if got := configclient.ValueAsString(values["iam.mode"]); got != "off" {
 		t.Fatalf("iam.mode = %q, want off", got)
 	}
 }
@@ -112,13 +114,13 @@ func TestBuildValuesForcesIAMOff(t *testing.T) {
 func TestBuildValuesForcesExpectedChannel(t *testing.T) {
 	t.Parallel()
 	vals := baseValues()
-	vals["auth.expected_channel"] = "admin"
+	vals["auth.expected_channel"] = configboot.JSONString("admin")
 	boot := &configboot.Result{Values: vals, Env: "dev"}
 	values, err := buildValues(boot)
 	if err != nil {
 		t.Fatalf("buildValues: %v", err)
 	}
-	if got := values["auth.expected_channel"]; got != processChannel {
+	if got := configclient.ValueAsString(values["auth.expected_channel"]); got != processChannel {
 		t.Fatalf("auth.expected_channel = %q, want %q", got, processChannel)
 	}
 }
@@ -133,7 +135,7 @@ func TestBuildValuesChannelPassesValidate(t *testing.T) {
 	cases := []struct {
 		name string
 		env  string
-		vals map[string]string
+		vals map[string]json.RawMessage
 	}{
 		{name: "dev", env: "dev", vals: baseValues()},
 		{name: "prod", env: "prod", vals: prodValues()},
@@ -143,7 +145,7 @@ func TestBuildValuesChannelPassesValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			boot := &configboot.Result{Values: tc.vals, Env: tc.env}
-			cfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+			cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 				return buildValues(boot)
 			})
 			if err != nil {
@@ -185,9 +187,14 @@ func TestRequireTunnelEnabled(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			vals := baseValues()
-			vals["robotgateway.tunnel.enabled"] = tc.enabled
+			switch tc.enabled {
+			case "true":
+				vals["robotgateway.tunnel.enabled"] = configboot.JSONBool(true)
+			default:
+				vals["robotgateway.tunnel.enabled"] = configboot.JSONBool(false)
+			}
 			boot := &configboot.Result{Values: vals, Env: "dev"}
-			cfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+			cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 				return buildValues(boot)
 			})
 			if err != nil {
@@ -220,7 +227,7 @@ func TestRunWithAppCancelsCleanly(t *testing.T) {
 	_ = ln.Close()
 
 	boot := &configboot.Result{Values: baseValues(), Env: "dev"}
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		return buildValues(boot)
 	})
 	if err != nil {

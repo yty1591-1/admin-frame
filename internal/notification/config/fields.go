@@ -1,7 +1,7 @@
 package config
 
 import (
-	"strconv"
+	"encoding/json"
 
 	"github.com/admin-frame/admin-frame/pkg/configspec"
 )
@@ -86,12 +86,18 @@ func enumValues(values ...string) fieldOption {
 }
 
 func envDefaults(defaults map[string]string) fieldOption {
-	return func(field *configspec.Field) { field.EnvDefaults = defaults }
+	return func(field *configspec.Field) {
+		out := make(map[string]json.RawMessage, len(defaults))
+		for key, value := range defaults {
+			out[key] = configspec.TextDefault(field.ValueType, value)
+		}
+		field.EnvDefaults = out
+	}
 }
 
 func noDefault(reason string) fieldOption {
 	return func(field *configspec.Field) {
-		field.Default = ""
+		field.Default = nil
 		field.NoDefaultReason = reason
 	}
 }
@@ -106,14 +112,14 @@ func applyOptions(field configspec.Field, opts []fieldOption) configspec.Field {
 func stringField(key, defaultValue, description string, opts ...fieldOption) configspec.Field {
 	return applyOptions(configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeString,
-		Default: defaultValue, Description: description, Owner: configOwner,
+		Default: configspec.StringDefaultOrNil(defaultValue), Description: description, Owner: configOwner,
 	}, opts)
 }
 
 func intField(key string, defaultValue int64, description string, minValue, maxValue *int64) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeInt,
-		Default: strconv.FormatInt(defaultValue, 10), Description: description, Owner: configOwner,
+		Default: configspec.IntDefault(defaultValue), Description: description, Owner: configOwner,
 		MinInt: minValue, MaxInt: maxValue,
 	}
 }
@@ -121,7 +127,7 @@ func intField(key string, defaultValue int64, description string, minValue, maxV
 func boolField(key string, defaultValue bool, description string) configspec.Field {
 	return configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeBool,
-		Default: strconv.FormatBool(defaultValue), Description: description, Owner: configOwner,
+		Default: configspec.BoolDefault(defaultValue), Description: description, Owner: configOwner,
 	}
 }
 

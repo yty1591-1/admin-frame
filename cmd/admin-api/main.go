@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"
 	"github.com/admin-frame/admin-frame/internal/security"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 
 	// 注册全部云存储驱动：admin-api 支持 memory / local / s3 / minio / oss / cos / obs。
 	// 若部署确定不用多云，可改为只 import pkg/storage/s3，减少二进制与 CVE 面。
@@ -74,16 +76,16 @@ func run() error {
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
 	// gaps 在装配退出时回传：缺必填键时 fail-fast，指向配置台与部署变量。
 	var bootGaps []string
-	var bootValues map[string]string
+	var bootValues map[string]json.RawMessage
 	gapsKnown := false
 	// validateValues 用于失败后复判：填占位值能过校验，说明失败是「缺值」而非「值写错」。
-	validateValues := func(values map[string]string) error {
-		_, verr := appconfig.LoadFromValues(func() (map[string]string, error) {
+	validateValues := func(values map[string]json.RawMessage) error {
+		_, verr := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 			return values, nil
 		})
 		return verr
 	}
-	buildValues := func() (map[string]string, error) {
+	buildValues := func() (map[string]json.RawMessage, error) {
 		// A 端登录依赖 identity + jwt；基线未播种 required issuer/audience，
 		// 故进程级补齐非密钥项；密钥已由 secretclient 解析。
 		// Env 必须在此注入，供 Normalize/Validate 使用（CC-R-01）。
@@ -92,38 +94,38 @@ func run() error {
 		})
 		// identity.enabled 与 channel/addr 同属进程能力：A 端进程必须启用登录路由；
 		// 共享快照默认 false（且 worker 禁止启用），不能走 SetIfEmpty，否则冒烟 404。
-		values["identity.enabled"] = "true"
+		values["identity.enabled"] = configboot.JSONBool(true)
 		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
-		values["auth.mode"] = "jwt"
-		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
-		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
-		configboot.SetIfEmpty(values, "auth.jwt.audience", "admin")
+		values["auth.mode"] = configboot.JSONString("jwt")
+		configboot.SetStringIfEmpty(values, "auth.jwt.alg", "HS256")
+		configboot.SetStringIfEmpty(values, "auth.jwt.issuer", "admin-frame")
+		configboot.SetIfEmpty(values, "auth.jwt.audience", json.RawMessage(`["admin"]`))
 		// prod/staging：IAM enforce / 审批 / redis 缓存等端别强制项。
 		configboot.ApplyChannelProcessDefaults(values, boot.Env, "admin")
 		configboot.ApplyDeployOverlays(values)
-		values[secretruntime.JWTSecretValueKey] = jwtSecret
+		values[secretruntime.JWTSecretValueKey] = configboot.JSONString(jwtSecret)
 		if hashKey != "" {
-			values[secretruntime.IdentityHashKeyValueKey] = hashKey
+			values[secretruntime.IdentityHashKeyValueKey] = configboot.JSONString(hashKey)
 		}
 		if mfaSecret != "" {
-			values[secretruntime.IdentityMFASecretValueKey] = mfaSecret
+			values[secretruntime.IdentityMFASecretValueKey] = configboot.JSONString(mfaSecret)
 		}
 		// SAML 仅 channel=c；enabled=false 时注入私钥会触发 Validate 失败。
-		if samlPrivateKey != "" && strings.EqualFold(values["identity.saml.enabled"], "true") {
-			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = samlPrivateKey
+		if samlPrivateKey != "" && strings.EqualFold(configclient.ValueAsString(values["identity.saml.enabled"]), "true") {
+			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = configboot.JSONString(samlPrivateKey)
 		}
 		// 对象存储凭据来自 config_secret，覆盖部署侧 env（CC-R-05）。
 		if storageAK != "" {
-			values[secretruntime.StorageS3AccessKeyValueKey] = storageAK
+			values[secretruntime.StorageS3AccessKeyValueKey] = configboot.JSONString(storageAK)
 		}
 		if storageSK != "" {
-			values[secretruntime.StorageS3SecretKeyValueKey] = storageSK
+			values[secretruntime.StorageS3SecretKeyValueKey] = configboot.JSONString(storageSK)
 		}
 		if redisPassword != "" {
-			values[secretruntime.RedisPasswordValueKey] = redisPassword
+			values[secretruntime.RedisPasswordValueKey] = configboot.JSONString(redisPassword)
 		}
 		if asyncBrokerURL != "" {
-			values[secretruntime.AsyncBrokerURLValueKey] = asyncBrokerURL
+			values[secretruntime.AsyncBrokerURLValueKey] = configboot.JSONString(asyncBrokerURL)
 		}
 		gaps, gapsErr := configboot.MissingRequired(values)
 		if gapsErr != nil {

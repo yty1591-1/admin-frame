@@ -53,7 +53,7 @@ func TestFieldSpecsCoverRobotGatewayKeys(t *testing.T) {
 	if ca == nil || len(ca.AllowedSources) != 1 || ca.AllowedSources[0] != configspec.SecretSourceRef {
 		t.Fatalf("client_ca_ref must be ExternalRefRule, got %+v", ca)
 	}
-	if got := byKey["robotgateway.token.issuer"].Default; got != "admin-frame" {
-		t.Fatalf("token.issuer default=%q", got)
+	if got := string(byKey["robotgateway.token.issuer"].Default); got != `"admin-frame"` {
+		t.Fatalf("token.issuer default=%s", got)
 	}
 }

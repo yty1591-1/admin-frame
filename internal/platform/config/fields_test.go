@@ -43,17 +43,17 @@ func TestFieldSpecsCoverExpectedPlatformKeys(t *testing.T) {
 	if !byKey["log.level"].Reloadable {
 		t.Fatal("log.level must be reloadable")
 	}
-	if byKey["db.driver"].EnvDefaults["prod-like"] != "mysql" {
-		t.Fatalf("db.driver prod-like default=%q", byKey["db.driver"].EnvDefaults["prod-like"])
+	if string(byKey["db.driver"].EnvDefaults["prod-like"]) != `"mysql"` {
+		t.Fatalf("db.driver prod-like default=%s", byKey["db.driver"].EnvDefaults["prod-like"])
 	}
-	if byKey["auth.mode"].EnvDefaults["non-prod"] != "demo" {
-		t.Fatalf("auth.mode non-prod default=%q", byKey["auth.mode"].EnvDefaults["non-prod"])
+	if string(byKey["auth.mode"].EnvDefaults["non-prod"]) != `"demo"` {
+		t.Fatalf("auth.mode non-prod default=%s", byKey["auth.mode"].EnvDefaults["non-prod"])
 	}
 	if !byKey["auth.jwt.issuer"].Required || !byKey["auth.jwt.audience"].Required {
 		t.Fatal("auth.jwt.issuer/audience must remain required")
 	}
-	if byKey["redis.addr"].EnvDefaults["non-prod"] != "redis:6379" {
-		t.Fatalf("redis.addr non-prod default=%q", byKey["redis.addr"].EnvDefaults["non-prod"])
+	if string(byKey["redis.addr"].EnvDefaults["non-prod"]) != `"redis:6379"` {
+		t.Fatalf("redis.addr non-prod default=%s", byKey["redis.addr"].EnvDefaults["non-prod"])
 	}
 	if byKey["redis.addr"].NoDefaultReason != "" {
 		t.Fatal("redis.addr uses envDefaults for non-prod; must not set no_default_reason")

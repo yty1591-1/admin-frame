@@ -6,6 +6,7 @@
 package spec
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -104,15 +105,15 @@ func (r *Registry) Namespaces() []string {
 // Defaults 返回 namespace 下所有非空代码默认值（首次启动播种输入）。
 //
 // 敏感键与 Required 键没有默认值，不会出现在结果中。
-func (r *Registry) Defaults(namespace string) map[string]string {
+func (r *Registry) Defaults(namespace string) map[string]json.RawMessage {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	defaults := make(map[string]string)
+	defaults := make(map[string]json.RawMessage)
 	for _, keySpec := range r.specs {
-		if keySpec.Namespace != namespace || keySpec.Default == "" {
+		if keySpec.Namespace != namespace || len(keySpec.Default) == 0 {
 			continue
 		}
-		defaults[keySpec.Key] = keySpec.Default
+		defaults[keySpec.Key] = append(json.RawMessage(nil), keySpec.Default...)
 	}
 	return defaults
 }

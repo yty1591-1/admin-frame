@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -119,14 +120,9 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "sensitive_key"})
 			continue
 		}
-		value, source := resetDefaultFor(in.Env, keySpec)
-		if value == "" {
+		raw, source := resetDefaultFor(in.Env, keySpec)
+		if len(raw) == 0 || source == spec.DefaultSourceNone {
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "no_default"})
-			continue
-		}
-		raw, jerr := keySpec.LegacyTextJSON(value)
-		if jerr != nil {
-			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "default_invalid"})
 			continue
 		}
 		if verr := keySpec.ValidateValue(raw); verr != nil {
@@ -224,7 +220,7 @@ func (s *BootstrapService) emitResetAudit(ctx context.Context, in ResetInput, bo
 }
 
 // resetDefaultFor 解析重置取值（与播种 / 向导同源：spec.ResolveDefault）。
-func resetDefaultFor(env string, keySpec domain.KeySpec) (value, source string) {
+func resetDefaultFor(env string, keySpec domain.KeySpec) (value json.RawMessage, source string) {
 	return spec.ResolveDefault(env, keySpec)
 }
 

@@ -1,11 +1,13 @@
 package configboot
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 )
 
 // MissingRequired 返回启动 Values 中仍缺值的必填键（namespace/key 形式）。
@@ -20,24 +22,25 @@ import (
 //
 // 必须在所有进程级补齐（SetIfEmpty / ApplyChannelProcessDefaults /
 // ApplyDeployOverlays）之后调用：代码能补的键不算缺，否则会误降级。
-func MissingRequired(values map[string]string) ([]string, error) {
+func MissingRequired(values map[string]json.RawMessage) ([]string, error) {
 	registry, err := spec.Platform()
 	if err != nil {
 		return nil, fmt.Errorf("configboot: load key spec: %w", err)
 	}
+	display := configclient.ValuesAsStrings(values)
 	gaps := make([]string, 0, 4)
 	for _, ns := range registry.Namespaces() {
 		for _, keySpec := range registry.List(ns) {
 			if !keySpec.Required || keySpec.Sensitive {
 				continue
 			}
-			if strings.TrimSpace(values[keySpec.Key]) == "" {
+			if rawEmpty(values[keySpec.Key]) {
 				gaps = append(gaps, ns+"/"+keySpec.Key)
 			}
 		}
 	}
-	gaps = append(gaps, spec.MissingStorageRefs(values)...)
-	gaps = append(gaps, spec.MissingInfraRefs(values)...)
+	gaps = append(gaps, spec.MissingStorageRefs(display)...)
+	gaps = append(gaps, spec.MissingInfraRefs(display)...)
 	sort.Strings(gaps)
 	return gaps, nil
 }
@@ -46,7 +49,7 @@ func MissingRequired(values map[string]string) ([]string, error) {
 //
 // admin-api 不走本函数——它降级为 setup-only；其余进程无法自行修复，只能
 // crash-loop 等待管理员通过 admin 安装向导补齐（ADR-0018 决策 2）。
-func RequireComplete(service string, values map[string]string) error {
+func RequireComplete(service string, values map[string]json.RawMessage) error {
 	gaps, err := MissingRequired(values)
 	if err != nil {
 		return err

@@ -1,6 +1,10 @@
 package spec
 
-import "github.com/admin-frame/admin-frame/internal/configcenter/domain"
+import (
+	"encoding/json"
+
+	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
+)
 
 // 默认值来源（与 OpenAPI SchemaDefault.source / 前端徽标对齐）。
 const (
@@ -11,9 +15,9 @@ const (
 )
 
 // ResolveDefault 按精确环境、环境组、兼容 overlay、通用默认值顺序解析。
-func ResolveDefault(env string, keySpec domain.KeySpec) (value, source string) {
+func ResolveDefault(env string, keySpec domain.KeySpec) (value json.RawMessage, source string) {
 	if !isKnownEnvironment(env) || keySpec.Sensitive {
-		return "", DefaultSourceNone
+		return nil, DefaultSourceNone
 	}
 	if value, ok := keySpec.EnvDefaults[env]; ok {
 		return value, environmentSource(env)
@@ -23,15 +27,19 @@ func ResolveDefault(env string, keySpec domain.KeySpec) (value, source string) {
 		return value, environmentSource(env)
 	}
 	if keySpec.NoDefaultReason != "" {
-		return "", DefaultSourceNone
+		return nil, DefaultSourceNone
 	}
-	if value, source := envOverlay(env, keySpec.Key); source != "" {
-		return value, source
+	if overlay, overlaySource := envOverlay(env, keySpec.Key); overlaySource != "" {
+		raw, err := keySpec.LegacyTextJSON(overlay)
+		if err != nil {
+			return nil, DefaultSourceNone
+		}
+		return raw, overlaySource
 	}
-	if keySpec.Default != "" {
+	if len(keySpec.Default) > 0 {
 		return keySpec.Default, DefaultSourceCode
 	}
-	return "", DefaultSourceNone
+	return nil, DefaultSourceNone
 }
 
 func environmentSource(env string) string {
@@ -52,8 +60,8 @@ func environmentGroup(env string) string {
 }
 
 // EnvDefaults returns the resolved defaults for all registered keys in an environment.
-func EnvDefaults(env string) map[string]string {
-	defaults := make(map[string]string)
+func EnvDefaults(env string) map[string]json.RawMessage {
+	defaults := make(map[string]json.RawMessage)
 	if !isKnownEnvironment(env) {
 		return defaults
 	}

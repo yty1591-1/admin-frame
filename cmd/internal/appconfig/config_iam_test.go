@@ -1,6 +1,7 @@
 package appconfig_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -240,8 +241,8 @@ func TestLoadConfigIAMDefaultsAndEnvOverride(t *testing.T) {
 		t.Fatalf("async defaults = %+v", cfg.Async)
 	}
 
-	cfg, err = appconfig.LoadWithValues(path, func() (map[string]string, error) {
-		return map[string]string{"iam.mode": "shadow"}, nil
+	cfg, err = appconfig.LoadWithValues(path, func() (map[string]json.RawMessage, error) {
+		return map[string]json.RawMessage{"iam.mode": json.RawMessage(`"shadow"`)}, nil
 	})
 	if err != nil {
 		t.Fatalf("load with snapshot values: %v", err)

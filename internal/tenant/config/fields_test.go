@@ -39,13 +39,13 @@ func TestFieldSpecsCoverTenantRetentionKeys(t *testing.T) {
 	}
 
 	hold := byKey["tenant.retention.hold_days"]
-	if hold.ValueType != configspec.ValueTypeInt || hold.Default != "0" {
+	if hold.ValueType != configspec.ValueTypeInt || string(hold.Default) != "0" {
 		t.Fatalf("hold_days=%+v", hold)
 	}
 	if hold.MinInt == nil || *hold.MinInt != 0 {
 		t.Fatalf("hold_days MinInt=%v", hold.MinInt)
 	}
-	if byKey["tenant.retention.dry_run"].Default != "false" {
-		t.Fatalf("dry_run default=%q", byKey["tenant.retention.dry_run"].Default)
+	if string(byKey["tenant.retention.dry_run"].Default) != "false" {
+		t.Fatalf("dry_run default=%s", byKey["tenant.retention.dry_run"].Default)
 	}
 }

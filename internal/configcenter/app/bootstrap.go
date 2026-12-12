@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -113,7 +114,7 @@ func (s *BootstrapService) EnsureBaseline(ctx context.Context, in BootstrapInput
 	entries := make([]domain.ReleaseItem, 0, len(specs))
 	for _, keySpec := range specs {
 		seedValue := resolveSeedValue(in.Env, keySpec, in.Overrides)
-		if keySpec.Sensitive || seedValue == "" {
+		if keySpec.Sensitive || len(seedValue) == 0 {
 			// 敏感值走 config_secret（M2）；无解析取值无法自动播种。
 			result.SkippedKeys = append(result.SkippedKeys, keySpec.Key)
 			continue
@@ -191,7 +192,7 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 	replaced := make(map[string]domain.ReleaseItem)
 	for _, keySpec := range specs {
 		seedValue := resolveSeedValue(in.Env, keySpec, in.Overrides)
-		if keySpec.Sensitive || seedValue == "" {
+		if keySpec.Sensitive || len(seedValue) == 0 {
 			if _, ok := inRelease[keySpec.Key]; !ok {
 				result.SkippedKeys = append(result.SkippedKeys, keySpec.Key)
 			}
@@ -208,12 +209,7 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		switch {
 		case getErr == nil && exists && in.Repair && hasOverride:
 			nextVersion := item.CurrentVersion + 1
-			seedJSON, jsonErr := keySpec.LegacyTextJSON(seedValue)
-			if jsonErr != nil {
-				return BootstrapResult{}, apperr.BadRequest(
-					fmt.Sprintf("seed value for %s: %v", keySpec.Key, jsonErr))
-			}
-			version, buildErr := buildVersion(s.ids, item, nextVersion, seedJSON,
+			version, buildErr := buildVersion(s.ids, item, nextVersion, seedValue,
 				"install-repair", in.Actor.SubjectID, now)
 			if buildErr != nil {
 				return BootstrapResult{}, buildErr
@@ -323,13 +319,8 @@ func (s *BootstrapService) emitBootstrapAudit(ctx context.Context, in BootstrapI
 
 // buildSeededItem 按声明与解析后的取值生成一条 active 配置键与版本 1。
 func (s *BootstrapService) buildSeededItem(keySpec domain.KeySpec, in BootstrapInput,
-	seedValue string, now time.Time) (domain.Item, domain.ItemVersion, error) {
-	seedJSON, err := keySpec.LegacyTextJSON(seedValue)
-	if err != nil {
-		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(
-			fmt.Sprintf("seed value for %s: %v", keySpec.Key, err))
-	}
-	if err := keySpec.ValidateValue(seedJSON); err != nil {
+	seedValue json.RawMessage, now time.Time) (domain.Item, domain.ItemVersion, error) {
+	if err := keySpec.ValidateValue(seedValue); err != nil {
 		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(
 			fmt.Sprintf("seed value for %s: %v", keySpec.Key, err))
 	}
@@ -358,7 +349,7 @@ func (s *BootstrapService) buildSeededItem(keySpec domain.KeySpec, in BootstrapI
 	if err := item.Validate(); err != nil {
 		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(err.Error())
 	}
-	version, err := buildVersion(s.ids, item, 1, seedJSON, "bootstrap", in.Actor.SubjectID, now)
+	version, err := buildVersion(s.ids, item, 1, seedValue, "bootstrap", in.Actor.SubjectID, now)
 	if err != nil {
 		return domain.Item{}, domain.ItemVersion{}, err
 	}
