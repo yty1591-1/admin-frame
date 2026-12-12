@@ -310,6 +310,128 @@ func TestKeySpecValidateValueArrayUnique(t *testing.T) {
 	}
 }
 
+func TestKeySpecValidateRejectsIncompleteComposite(t *testing.T) {
+	t.Parallel()
+	base := func() KeySpec {
+		return KeySpec{
+			Namespace: "platform", Key: "demo.composite",
+			Description: "复合声明", Owner: "team-platform",
+		}
+	}
+	neg := -1
+	minHigh, maxLow := 5, 1
+
+	cases := []struct {
+		name   string
+		mutate func(*KeySpec)
+	}{
+		{"array missing element_type", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+		}},
+		{"array element_type json", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+			s.ElementType = ValueTypeJSON
+		}},
+		{"array element_type nested array", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+			s.ElementType = ValueTypeArray
+		}},
+		{"map missing map_value_type", func(s *KeySpec) {
+			s.ValueType = ValueTypeMap
+		}},
+		{"map map_value_type object", func(s *KeySpec) {
+			s.ValueType = ValueTypeMap
+			s.MapValueType = ValueTypeObject
+		}},
+		{"object empty fields", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+		}},
+		{"object empty field name", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+			s.ObjectFields = []ObjectField{{Name: " ", ValueType: ValueTypeString}}
+		}},
+		{"object duplicate field name", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+			s.ObjectFields = []ObjectField{
+				{Name: "host", ValueType: ValueTypeString},
+				{Name: "host", ValueType: ValueTypeInt},
+			}
+		}},
+		{"object nested array field", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+			s.ObjectFields = []ObjectField{{Name: "items", ValueType: ValueTypeArray}}
+		}},
+		{"object nested map field", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+			s.ObjectFields = []ObjectField{{Name: "meta", ValueType: ValueTypeMap}}
+		}},
+		{"object nested object field", func(s *KeySpec) {
+			s.ValueType = ValueTypeObject
+			s.ObjectFields = []ObjectField{{Name: "nested", ValueType: ValueTypeObject}}
+		}},
+		{"min_items negative", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+			s.ElementType = ValueTypeString
+			s.MinItems = &neg
+		}},
+		{"max_items negative", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+			s.ElementType = ValueTypeString
+			s.MaxItems = &neg
+		}},
+		{"min_items exceeds max_items", func(s *KeySpec) {
+			s.ValueType = ValueTypeArray
+			s.ElementType = ValueTypeString
+			s.MinItems, s.MaxItems = &minHigh, &maxLow
+		}},
+		{"min_keys negative", func(s *KeySpec) {
+			s.ValueType = ValueTypeMap
+			s.MapValueType = ValueTypeString
+			s.MinKeys = &neg
+		}},
+		{"min_keys exceeds max_keys", func(s *KeySpec) {
+			s.ValueType = ValueTypeMap
+			s.MapValueType = ValueTypeString
+			s.MinKeys, s.MaxKeys = &minHigh, &maxLow
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spec := base()
+			tc.mutate(&spec)
+			if err := spec.Validate(); err == nil {
+				t.Fatalf("expected validation error for %s", tc.name)
+			}
+		})
+	}
+
+	okArray := base()
+	okArray.ValueType = ValueTypeArray
+	okArray.ElementType = ValueTypeString
+	okArray.Default = `["a"]`
+	if err := okArray.Validate(); err != nil {
+		t.Fatalf("valid array spec rejected: %v", err)
+	}
+	okMap := base()
+	okMap.ValueType = ValueTypeMap
+	okMap.MapValueType = ValueTypeInt
+	okMap.Default = `{"k":1}`
+	if err := okMap.Validate(); err != nil {
+		t.Fatalf("valid map spec rejected: %v", err)
+	}
+	okObj := base()
+	okObj.ValueType = ValueTypeObject
+	okObj.ObjectFields = []ObjectField{
+		{Name: "host", ValueType: ValueTypeString, Required: true},
+		{Name: "port", ValueType: ValueTypeInt, Required: true},
+	}
+	okObj.Default = `{"host":"h","port":1}`
+	if err := okObj.Validate(); err != nil {
+		t.Fatalf("valid object spec rejected: %v", err)
+	}
+}
+
 func TestKeySpecValidateValueMapAndObject(t *testing.T) {
 	mapSpec := KeySpec{
 		Namespace: "identity", Key: "identity.scim.group_role_map",

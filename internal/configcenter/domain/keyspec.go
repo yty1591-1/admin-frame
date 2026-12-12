@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"strings"
@@ -223,6 +224,9 @@ func (s KeySpec) Validate() error {
 	if err := s.validateRelatedKeys(); err != nil {
 		return err
 	}
+	if err := s.validateCompositeDeclaration(); err != nil {
+		return err
+	}
 	if s.Default != "" {
 		raw, err := s.LegacyTextJSON(s.Default)
 		if err != nil {
@@ -231,6 +235,59 @@ func (s KeySpec) Validate() error {
 		if err := s.ValidateValue(raw); err != nil {
 			return fmt.Errorf("configcenter: key spec %s default is invalid: %w", s.Key, err)
 		}
+	}
+	return nil
+}
+
+// validateCompositeDeclaration 在装配期拒绝不完备的 array/map/object 声明。
+func (s KeySpec) validateCompositeDeclaration() error {
+	if err := validateNonNegCountBounds(s.Key, "min_items", "max_items", s.MinItems, s.MaxItems); err != nil {
+		return err
+	}
+	if err := validateNonNegCountBounds(s.Key, "min_keys", "max_keys", s.MinKeys, s.MaxKeys); err != nil {
+		return err
+	}
+	switch s.ValueType {
+	case ValueTypeArray:
+		if !s.ElementType.IsScalarValueType() {
+			return fmt.Errorf("configcenter: key spec %s array requires element_type in {string,int,number,bool,duration}", s.Key)
+		}
+	case ValueTypeMap:
+		if !s.MapValueType.IsScalarValueType() {
+			return fmt.Errorf("configcenter: key spec %s map requires map_value_type in {string,int,number,bool,duration}", s.Key)
+		}
+	case ValueTypeObject:
+		if len(s.ObjectFields) == 0 {
+			return fmt.Errorf("configcenter: key spec %s object requires object_fields", s.Key)
+		}
+		seen := make(map[string]struct{}, len(s.ObjectFields))
+		for _, field := range s.ObjectFields {
+			if strings.TrimSpace(field.Name) == "" {
+				return fmt.Errorf("configcenter: key spec %s object field name must not be empty", s.Key)
+			}
+			if _, dup := seen[field.Name]; dup {
+				return fmt.Errorf("configcenter: key spec %s object field name %q is duplicate", s.Key, field.Name)
+			}
+			seen[field.Name] = struct{}{}
+			if !field.ValueType.IsScalarValueType() {
+				return fmt.Errorf("configcenter: key spec %s object field %q type %q must be scalar (nested array/map/object rejected)",
+					s.Key, field.Name, field.ValueType)
+			}
+		}
+	}
+	return nil
+}
+
+// validateNonNegCountBounds 校验可选计数闭区间：非负，且同时设置时 min <= max。
+func validateNonNegCountBounds(key, minName, maxName string, min, max *int) error {
+	if min != nil && *min < 0 {
+		return fmt.Errorf("configcenter: key spec %s %s must be non-negative", key, minName)
+	}
+	if max != nil && *max < 0 {
+		return fmt.Errorf("configcenter: key spec %s %s must be non-negative", key, maxName)
+	}
+	if min != nil && max != nil && *min > *max {
+		return fmt.Errorf("configcenter: key spec %s %s must not exceed %s", key, minName, maxName)
 	}
 	return nil
 }
@@ -359,18 +416,19 @@ func (s KeySpec) ValidateValue(raw json.RawMessage) error {
 }
 
 func (s KeySpec) validateStringJSON(raw json.RawMessage, enum []string, pattern string) error {
-	var value string
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
 		return fmt.Errorf("value is not a JSON string")
 	}
-	str, ok := tok.(string)
+	value, ok := tok.(string)
 	if !ok {
 		return fmt.Errorf("value is not a JSON string")
 	}
-	value = str
+	if err := ensureSingleJSONToken(dec); err != nil {
+		return fmt.Errorf("value is not a JSON string")
+	}
 	if len(enum) > 0 && !contains(enum, value) {
 		return fmt.Errorf("value %q is not in enum %v", value, enum)
 	}
@@ -397,6 +455,9 @@ func (s KeySpec) validateIntJSON(raw json.RawMessage, minInt, maxInt *int64) err
 	if !ok {
 		return fmt.Errorf("value is not an integer")
 	}
+	if err := ensureSingleJSONToken(dec); err != nil {
+		return fmt.Errorf("value is not an integer")
+	}
 	// 拒绝带小数点或指数的 JSON number，仅接受整数字面量。
 	if strings.ContainsAny(num.String(), ".eE") {
 		return fmt.Errorf("value is not an integer")
@@ -410,6 +471,14 @@ func (s KeySpec) validateIntJSON(raw json.RawMessage, minInt, maxInt *int64) err
 	}
 	if maxInt != nil && value > *maxInt {
 		return fmt.Errorf("value %d exceeds max %d", value, *maxInt)
+	}
+	return nil
+}
+
+// ensureSingleJSONToken 拒绝首个 token 之后仍有内容（尾随垃圾）。
+func ensureSingleJSONToken(dec *json.Decoder) error {
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("trailing JSON content")
 	}
 	return nil
 }
