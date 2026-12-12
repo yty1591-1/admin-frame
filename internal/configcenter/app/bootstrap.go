@@ -129,11 +129,15 @@ func (s *BootstrapService) EnsureBaseline(ctx context.Context, in BootstrapInput
 		if appendErr := s.items.AppendVersion(ctx, version); appendErr != nil {
 			return BootstrapResult{}, translate(appendErr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return BootstrapResult{}, hashErr
+		}
 		entries = append(entries, domain.ReleaseItem{
 			ItemID:      item.ID,
 			ItemVersion: version.Version,
 			ConfigKey:   item.Key,
-			ValueHash:   version.ValueHash,
+			ValueHash:   hash,
 		})
 	}
 	if len(entries) == 0 {
@@ -225,9 +229,13 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 			if uerr := s.items.UpdateCAS(ctx, updated, item.Version); uerr != nil {
 				return BootstrapResult{}, translate(uerr)
 			}
+			hash, hashErr := valueHashFromJSON(version.ValueJSON)
+			if hashErr != nil {
+				return BootstrapResult{}, hashErr
+			}
 			replaced[keySpec.Key] = domain.ReleaseItem{
 				ItemID: item.ID, ItemVersion: nextVersion,
-				ConfigKey: item.Key, ValueHash: version.ValueHash,
+				ConfigKey: item.Key, ValueHash: hash,
 			}
 			continue
 		case getErr == nil:
@@ -251,9 +259,13 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		if verErr != nil {
 			return BootstrapResult{}, translate(verErr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return BootstrapResult{}, hashErr
+		}
 		added = append(added, domain.ReleaseItem{
 			ItemID: item.ID, ItemVersion: version.Version,
-			ConfigKey: item.Key, ValueHash: version.ValueHash,
+			ConfigKey: item.Key, ValueHash: hash,
 		})
 	}
 	if len(added) == 0 && len(replaced) == 0 {
@@ -269,6 +281,11 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		merged = append(merged, entry)
 	}
 	merged = append(merged, added...)
+	aligned, alignErr := realignReleaseItemHashes(ctx, s.items, merged)
+	if alignErr != nil {
+		return BootstrapResult{}, alignErr
+	}
+	merged = aligned
 	itemCount := len(added) + len(replaced)
 
 	release, err := s.buildSeedRelease(ctx, in, merged, now, seedReleaseName(in, false),

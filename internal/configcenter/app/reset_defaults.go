@@ -157,9 +157,13 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 		if uerr := s.items.UpdateCAS(ctx, updated, item.Version); uerr != nil {
 			return translate(uerr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return hashErr
+		}
 		entries[key] = domain.ReleaseItem{
 			ItemID: item.ID, ItemVersion: nextVersion,
-			ConfigKey: key, ValueHash: version.ValueHash,
+			ConfigKey: key, ValueHash: hash,
 		}
 		reset++
 		result.Reset = append(result.Reset, ResetEntry{Namespace: namespace, Key: key, DefaultSource: source})
@@ -172,6 +176,11 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 	for _, key := range sortedRefKeys(entries) {
 		merged = append(merged, entries[key])
 	}
+	aligned, alignErr := realignReleaseItemHashes(ctx, s.items, merged)
+	if alignErr != nil {
+		return alignErr
+	}
+	merged = aligned
 	release, err := s.buildSeedRelease(ctx, bootstrap, merged, now, resetReleaseName, resetReleaseDescription)
 	if err != nil {
 		return err

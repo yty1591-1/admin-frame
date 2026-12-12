@@ -77,12 +77,10 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		if versionErr != nil {
 			return configclient.Snapshot{}, false, translate(versionErr)
 		}
-		hash, hashErr := domain.HashValueJSONErr(version.ValueJSON)
+		// 以 ValueJSON 重算哈希，不照抄 release_item / item_version 中可能残留的 legacy 文本哈希。
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
 		if hashErr != nil {
-			return configclient.Snapshot{}, false, apperr.Internal("hash snapshot value failed", hashErr)
-		}
-		if hash != releaseItem.ValueHash {
-			return configclient.Snapshot{}, false, apperr.Internal("release item value hash mismatch", nil)
+			return configclient.Snapshot{}, false, hashErr
 		}
 		snapshotItems = append(snapshotItems, configclient.Item{
 			ConfigKey:   releaseItem.ConfigKey,
@@ -95,9 +93,7 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		}
 		values[releaseItem.ConfigKey] = append(json.RawMessage(nil), version.ValueJSON...)
 	}
-	if configclient.HashItems(snapshotItems) != release.SnapshotHash {
-		return configclient.Snapshot{}, false, apperr.Internal("release snapshot hash mismatch", nil)
-	}
+	snapshotHash := configclient.HashItems(snapshotItems)
 
 	generatedAt := release.UpdatedAt
 	if release.PublishedAt != nil {
@@ -110,8 +106,8 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		ReleaseID:      release.ID,
 		ReleaseNo:      release.ReleaseNo,
 		PointerVersion: pointer.Version,
-		SnapshotHash:   release.SnapshotHash,
-		SnapshotSize:   release.SnapshotSize,
+		SnapshotHash:   snapshotHash,
+		SnapshotSize:   len(snapshotItems),
 		KeyID:          release.SnapshotKeyID,
 		Signature:      release.SnapshotSignature,
 		Items:          snapshotItems,

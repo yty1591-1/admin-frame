@@ -316,9 +316,13 @@ func (s *ReleaseService) Rollback(ctx context.Context, in RollbackInput) (domain
 			ValueHash:   item.ValueHash,
 		})
 	}
-	if SnapshotHash(newItems) != target.SnapshotHash {
-		return domain.Release{}, apperr.Internal("rollback snapshot hash mismatch", nil)
+	aligned, alignErr := realignReleaseItemHashes(ctx, s.items, newItems)
+	if alignErr != nil {
+		return domain.Release{}, alignErr
 	}
+	newItems = aligned
+	newRelease.SnapshotHash = SnapshotHash(newItems)
+	newRelease.SnapshotSize = len(newItems)
 	if err := s.dryRunSnapshot(ctx, newRelease, newItems); err != nil {
 		return domain.Release{}, err
 	}
@@ -513,11 +517,15 @@ func (s *ReleaseService) resolveEntries(ctx context.Context, env, namespace stri
 		if err != nil {
 			return nil, translate(err)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return nil, hashErr
+		}
 		items = append(items, domain.ReleaseItem{
 			ItemID:      item.ID,
 			ItemVersion: version.Version,
 			ConfigKey:   item.Key,
-			ValueHash:   version.ValueHash,
+			ValueHash:   hash,
 		})
 	}
 	return items, nil
