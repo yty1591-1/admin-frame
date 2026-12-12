@@ -107,6 +107,35 @@
 - **startup 键**：改 `server.addr` 并发布 → 不生效（需重启），`config_hot_ignored_total` 递增。
 - **非法值**：`config_hot_reload_total{result="rejected"}` 递增，旧视图保留。
 
+## 原生 JSON 值模型（schema_version=2）
+
+适用：迁移 `000066`（`value_text` → `value_json`）与读写原生 JSON / 复合类型的 config-api、业务进程、web-config 同窗口上线。规格见 [配置值类型设计](../superpowers/specs/2026-12-12-config-value-types-array-map-object-design.md)。
+
+### 部署顺序
+
+1. **DB**：执行迁移至含 `000066`（干净库或存量均可；脏 bool / 非法 json 会使 up 失败，先在 staging 试跑）。
+2. **config-api**：部署只发 `schema_version=2` 快照的版本；启动补齐与发布路径写 `value_json`。
+3. **业务进程与 web-config**：再滚动；旧客户端遇非字符串 JSON 或新客户端遇无 `schema_version` 的本地缓存均 fail-fast / 丢弃重拉。
+4. **哈希对齐（必做）**：迁移不重算历史 `value_hash`；Task 3 对 legacy 展示串的过渡期在 `schema_version=2` 后已结束。对每个受影响 env/namespace **重新发布一次，或按生效指针重建快照**，使条目哈希与 canonical JSON 一致，否则客户端完整性校验失败。
+
+### 冒烟（四键）
+
+在配置台（或等价 API）对当前环境核对：
+
+| 键 | 期望 `value_type` | 冒烟动作 |
+|----|-------------------|----------|
+| `auth.jwt.audience` | `array`（`element_type=string`） | 读值 → 改列表（增删一项）→ 保存 → 发布 → 业务侧 audience 生效 |
+| `identity.m2m.allowed_scopes` | `array` | 同上；确认禁通配仍由业务侧拒绝 |
+| `filestore.allowed_categories` | `array` | 同上 |
+| `identity.scim.group_role_map` | `map` | 键值表增改一行 → 保存 → 发布 |
+
+另：用 mock/领域测覆盖 `object` 全链路即可；本期无生产 `object` 键。
+
+### 回滚
+
+- **整包回退**：业务/web-config → config-api 镜像回退，再对迁移执行 `000066` down（标量去 JSON 引号、复合写回 compact 文本）。**不做**新旧协议混合运行。
+- 元数据 `value_type`（四键升格）随旧二进制回退；必要时对声明不一致的键做一次受控订正发布。
+
 ## 升级
 
 已移除：`CONFIGCENTER_SNAPSHOT_FILE(S)`、`CONFIGCENTER_SNAPSHOT_PUBLIC_KEYS`、
@@ -120,3 +149,6 @@
 - [CONFIG_STANDARDS.md](../standards/config-standards.md)
 - [ADR-0016](../adr/0016-config-service-pull-model.md)
 - [config-center-plan.md](../plans/configcenter/config-center-plan.md)
+- [admin-console-api.md](../design/configcenter/admin-console-api.md)
+- [module-config-field-plan.md](../plans/configcenter/module-config-field-plan.md)
+- [配置值类型设计](../superpowers/specs/2026-12-12-config-value-types-array-map-object-design.md)

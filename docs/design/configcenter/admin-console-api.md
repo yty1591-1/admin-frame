@@ -112,13 +112,30 @@
 - 密钥接口永不返回明文、密文、`nonce`、`wrapped_dek`、`kek_key_id`；只返回指纹、版本、算法、状态与时间。
 - 审计事件的 `reason` / `attrs` 不得包含明文。
 
+### 2.9 快照 schema_version 与值哈希
+
+- 内部拉取与本地灾备快照 JSON **必填** `schema_version`（本期恒为 `2`）。`Values` 为 `map[string]json.RawMessage`（原生 JSON，非字符串包一层）。
+- 缺失或小于 2：客户端丢弃本地缓存并重新拉取；不把旧 `map[string]string` 解读为 typed 值。
+- 迁移 `000066` 将 `value_text` 转为 `value_json` 后，**历史行的 `value_hash` 仍可能是旧文本哈希**；Task 3 对 legacy 展示串的过渡兼容在 `schema_version=2` 后已结束。部署后须对受影响 env/namespace **重新发布或重建生效快照**，使条目 `value_hash` 与 canonical JSON 一致，否则客户端完整性校验失败。
+- 部署顺序与冒烟见 [config-center runbook](../../runbooks/config-center.md#原生-json-值模型schema_version2)。
+
 ## 3. 枚举
 
 | 枚举 | 取值 | 中文 | 说明 |
 |---|---|---|---|
 | `env` | `local` `dev` `test` `staging` `prod` | 同值 | 顶部环境切换 |
-| `value_type` | `string` `int` `bool` `duration` `json` | 字符串 / 整数 / 开关 / 时长 / JSON | 决定行内控件：`bool` 开关、`int` 数字框、`json` 弹窗编辑，其余输入框 |
+| `value_type` | `string` `int` `number` `bool` `duration` `json` `array` `map` `object` | 字符串 / 整数 / 小数 / 开关 / 时长 / 开放 JSON / 数组 / 映射 / 对象 | 决定行内控件，见下方控件表；复合类型约束见声明键字段 |
 | `reload_mode` | `hot` `startup` | 热更 / 需重启 | 新建发布单的「生效方式」列与影响面统计 |
+
+配置值统一为**原生 JSON**（非二次转义字符串）：标量按字面量（`string`/`duration` → JSON string；`int`/`number` → JSON number；`bool` → JSON boolean）；`array`/`map`/`object`/`json` 为对应 JSON 结构。`value_hash` = `SHA-256(canonical JSON 字节)`（对象键字典序、无多余空白）。快照线协议必填 `schema_version=2`（见 §2.9）。
+
+| `value_type` | 配置台控件 | 提交形态 |
+|---|---|---|
+| 标量（`string`/`int`/`number`/`bool`/`duration`） | 沿用现有行内控件；有 `enum` 时下拉 | 原生 JSON 字面量 |
+| `json` | 代码弹窗 | 解析后的 JSON 文档 |
+| `array` | 列表编辑器（按 `element_type`）；增删排序；`unique_items` 前端拦截 | JSON 数组 |
+| `map` | 键值表；禁空键 | JSON 对象 |
+| `object` | 按 `object_fields[]` 固定表单；required 标星 | 仅已知字段的 JSON 对象 |
 | 配置项 `status` | `draft` `active` `deprecated` `archived` | 草稿 / 生效 / 废弃 / 归档 | 迁移见 §6.12 |
 | 发布单 `status`（目标态） | `draft` `active` `superseded` `rolled_back` `cancelled` | 草稿 / 已生效 / 已替换 / 已回滚 / 已取消 | `pending_review` `approved` `rejected` 下线 |
 | 发布 `strategy` | `all` | 全量 | 灰度为 P1，本期只有全量 |
@@ -201,8 +218,8 @@
 |---|---|---|---|---|
 | `key` | string | 必 | 完整键名，如 `notification.channels.email.from` | |
 | `group` | string | 必 | 分组，列表树按它折叠；缺省取 `key` 最后一个点之前的部分 | **新增** |
-| `value_type` | enum | 必 | 见 §3 | |
-| `default` | string | 选 | 代码默认值，开关抽屉展示 | |
+| `value_type` | enum | 必 | 见 §3（含 `array` / `map` / `object`） | |
+| `default` | any (JSON) | 选 | 代码默认值（typed JSON）；敏感键省略；开关抽屉展示 | |
 | `description` | string | 必 | 中文说明，列表第二行与校验提示用 | |
 | `owner` | string | 必 | 负责团队 | |
 | `reload_mode` | enum | 必 | `hot` / `startup` | |
@@ -212,6 +229,11 @@
 | `deprecated` | bool | 必 | 已废弃声明 | |
 | `enum` | string[] | 选 | 枚举可选值；有值时行内渲染下拉 | |
 | `related_keys` | string[] | 选 | **开关的关联键**：本键为 `bool` 且值为 `true` 时，这些键必须非空。见 §6.3 | **新增** |
+| `element_type` | enum | `array` 必 | 元素标量类型：`string`/`int`/`number`/`bool`/`duration` | **新增** |
+| `unique_items` / `min_items` / `max_items` | bool / int | 选 | 仅 `array` | **新增** |
+| `map_value_type` | enum | `map` 必 | 映射值标量类型（键恒为 string） | **新增** |
+| `min_keys` / `max_keys` | int | 选 | 仅 `map` | **新增** |
+| `object_fields` | object[] | `object` 必 | 子字段：`name`、`value_type`、`required` 及标量约束；本期不嵌套 array/map/object | **新增** |
 
 ### 5.3 配置项
 
@@ -231,8 +253,8 @@
 | `version` | int | 必 | **乐观锁版本**，改值、迁移时作为 `expected_version` 回传；与 `current_version` 不是一回事 |
 | `sensitive` | bool | 必 | 为真时不返回 `value` |
 | `expires_at` | time | 选 | 开关到期时间；`null` 表示永久开关 |
-| `value` | string | 选 | 当前值。详情必返回（非敏感）；**列表仅在 `include_value=true` 时返回** |
-| `value_hash` | string | 选 | 当前值哈希（`sha256:` 前缀），版本抽屉与发布单成员展示 |
+| `value` | any (JSON) | 选 | 当前值（原生 JSON）。详情必返回（非敏感）；**列表仅在 `include_value=true` 时返回** |
+| `value_hash` | string | 选 | 当前值哈希（canonical JSON 的 SHA-256；展示可加 `sha256:` 前缀），版本抽屉与发布单成员展示 |
 | `created_by` / `updated_by` | string | 必 | 操作人 |
 | `created_at` / `updated_at` | time | 必 | 时间 |
 
@@ -254,7 +276,7 @@
 | `env` | enum | 必 | 取页面当前环境 |
 | `namespace` | string | 必 | 取页面当前命名空间 |
 | `key` | string | 必 | 必须是该命名空间已声明且未登记的键；`sensitive=true` 的键拒绝（`40000`，提示走密钥） |
-| `value` | string | 选 | 按声明的 `value_type` / `enum` 校验；为空时取 `default` |
+| `value` | any (JSON) | 选 | 按声明的 `value_type` / 复合约束 / `enum` 校验；缺省取声明 `default` |
 | `description` | string | 选 | 缺省取声明说明 |
 | `owner` | string | 选 | 缺省取声明 owner |
 | `status` | enum | 选 | 缺省 `active` |
@@ -267,7 +289,7 @@
 
 | 字段 | 类型 | 必 | 校验 |
 |---|---|---|---|
-| `value` | string | 必 | 按 `value_type` 校验：`int` 整数；`bool` 仅 `true`/`false`；`duration` Go duration 格式（如 `10s`）；`json` 可解析；有 `enum` 时必须命中 |
+| `value` | any (JSON) | 必 | 按 `value_type` 校验：标量为原生 JSON 字面量；`duration` 为 Go duration 字符串（如 `"10s"`）；`array`/`map`/`object` 按声明约束；`json` 可解析；有 `enum` 时必须命中；空集合 `[]`/`{}` 为合法显式值 |
 | `expected_version` | int | 必 | 前端始终传 |
 | `change_summary` | string | 选 | 前端默认「保存配置值」 |
 
@@ -288,8 +310,8 @@
 | `id` | id | 必 | |
 | `item_id` | id | 必 | |
 | `version` | int | 必 | 版本号，倒序 |
-| `value_hash` | string | 必 | 前端缩写显示 `sha256:9c…ab` |
-| `value` | string | 选 | 非敏感项返回；版本抽屉的「查看 / 对比」弹窗用。**列表需返回**（现状仅单版本返回） |
+| `value_hash` | string | 必 | 前端缩写显示 `sha256:9c…ab`（canonical JSON 哈希） |
+| `value` | any (JSON) | 选 | 非敏感项返回（原生 JSON）；版本抽屉的「查看 / 对比」弹窗用。**列表需返回** |
 | `change_summary` | string | 必 | 变更摘要 |
 | `created_by` | string | 必 | 作者 |
 | `created_at` | time | 必 | |
@@ -496,8 +518,8 @@
 
 ### 6.2 行内保存与冲突
 
-1. 行内控件按 `value_type` / `enum` 渲染；前端先做类型校验，不合法不提交。
-2. 调 #6，`expected_version` 取该行 `version`。
+1. 行内控件按 `value_type` / `enum` / 复合约束渲染（§3 控件表）；`array`/`map`/`object` 打开对应编辑器，元数据须带齐约束，前端不猜测。前端先做类型校验，不合法不提交；后端 `ValidateValue` 为准。
+2. 调 #6，请求体 `value` 为原生 JSON；`expected_version` 取该行 `version`。
 3. 成功：轻提示，用响应替换该行，留在当前位置。
 4. `40900`：打开冲突弹窗「{键名} 的版本已经变了，不能覆盖刚才的修改。」，主动作「查看变更」重新拉 #3，取消则保留本地草稿。
 

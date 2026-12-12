@@ -1,10 +1,10 @@
 # 模块配置字段声明与配置中心播种重构规划
 
-> 版本 v0.11 · 2026-12-11 · 已评审通过（2026-12-10）；M2 完成；M3 密钥策略（含引用类）已接入
+> 版本 v0.12 · 2026-12-12 · 已评审通过（2026-12-10）；M2～M4 完成；**本期落地**原生 JSON 值模型与 `array` / `map` / `object`（见下方进度）
 >
 > 适用范围为各模块的字段声明、环境默认值、config-api 启动补齐及配置台元数据。与配置台改造 §7 第 12 项分别交付。本规划可通过现有 `KeySpec` 适配逐模块迁移。
 >
-> 关联 [配置中心总体规划](config-center-plan.md)、[配置台接口设计](../../design/configcenter/admin-console-api.md)、[配置规范](../../standards/config-standards.md)、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)、[ADR-0016](../../adr/0016-config-service-pull-model.md)、[ADR-0018](../../adr/0018-config-repair-and-setup-degrade.md)。
+> 关联 [配置中心总体规划](config-center-plan.md)、[配置台接口设计](../../design/configcenter/admin-console-api.md)、[配置值类型设计](../../superpowers/specs/2026-12-12-config-value-types-array-map-object-design.md)、[配置规范](../../standards/config-standards.md)、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)、[ADR-0016](../../adr/0016-config-service-pull-model.md)、[ADR-0018](../../adr/0018-config-repair-and-setup-degrade.md)。
 
 ## 1. 背景与目标
 
@@ -76,6 +76,8 @@
 推荐顺序为平台 → 租户 → IAM → 文件存储 → 通知 → 身份 → 机器人网关。先迁移字段结构和默认值较集中、外部依赖较少的模块，再迁移安全敏感及外部凭据较多的模块；每个模块独立完成声明、注册、覆盖测试和配置台元数据核对后再进入下一个模块。
 
 当前进度：M2、M3、M4 已完成。密钥声明含来源与缺项策略；KMS/CA 引用使用 `ref` 来源与 `ExternalRefRule`；启动自举补齐与根账号引导已落地；安装 HTTP / SETUP_TOKEN / setup-only / web-admin 安装页已下线。`auth.jwt.issuer` / `audience` 仍暂留中心 overlay，直至 Required∩EnvDefaults 可组合。
+
+**本期落地（2026-12-12，原生 JSON + 复合类型）**：库表 `value_json`、快照 `schema_version=2`、声明/OpenAPI/配置台同期支持 `array` / `map` / `object`；四键升格为结构化类型（`auth.jwt.audience`、`identity.m2m.allowed_scopes`、`filestore.allowed_categories` → `array`；`identity.scim.group_role_map` → `map`）。**`object` 采取基础设施优先**：类型系统、校验、契约与配置台编辑器已齐，本期不新造生产 `object` 键，真实键随后续模块声明挂载。规格与实现计划见 [设计规格](../../superpowers/specs/2026-12-12-config-value-types-array-map-object-design.md) / [实现计划](../../superpowers/plans/2026-12-12-config-value-types-array-map-object.md)。
 
 ### M3 · 密钥策略接入
 
