@@ -97,8 +97,11 @@ func TestPublishExcludesSensitiveAndClientLoads(t *testing.T) {
 	if err := snapshot.ValidateIntegrity(); err != nil {
 		t.Fatalf("validate snapshot: %v", err)
 	}
-	if got := snapshot.Values["http.timeout"]; got != "15s" {
-		t.Fatalf("snapshot value = %q, want 15s", got)
+	if got := string(snapshot.Values["http.timeout"]); got != `"15s"` {
+		t.Fatalf("snapshot value = %s, want \"15s\" JSON", got)
+	}
+	if snapshot.SchemaVersion != 2 {
+		t.Fatalf("schema_version = %d, want 2", snapshot.SchemaVersion)
 	}
 	if _, ok := snapshot.Values["smtp.password"]; ok {
 		t.Fatal("sensitive value must not be exposed in snapshot")

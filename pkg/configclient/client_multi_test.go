@@ -37,7 +37,7 @@ func (s *namespaceSource) set(namespace string, snapshot Snapshot, err error) {
 
 func buildFor(t *testing.T, namespace string, values map[string]string) Snapshot {
 	t.Helper()
-	snap := buildSnapshot(t, values)
+	snap := buildSnapshotFromStrings(t, values)
 	snap.Namespace = namespace
 	return snap
 }

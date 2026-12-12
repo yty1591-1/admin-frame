@@ -23,7 +23,11 @@ func TestLoadRequiresEveryNamespaceFromRemoteOrCache(t *testing.T) {
 				t.Fatal(err)
 			}
 			if cached {
-				err = cache.SaveNamespace(context.Background(), configclient.Snapshot{Env: "dev", Namespace: "identity", Values: map[string]string{"identity.enabled": "true"}})
+				err = cache.SaveNamespace(context.Background(), configclient.Snapshot{
+					SchemaVersion: configclient.RequiredSchemaVersion,
+					Env: "dev", Namespace: "identity",
+					Values: map[string]json.RawMessage{"identity.enabled": json.RawMessage(`true`)},
+				})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -31,7 +35,15 @@ func TestLoadRequiresEveryNamespaceFromRemoteOrCache(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/internal/v1/configs/dev/platform":
-					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"env": "dev", "namespace": "platform", "values": map[string]string{"log.level": "info"}}})
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"data": map[string]any{
+							"schema_version": 2,
+							"env":            "dev",
+							"namespace":      "platform",
+							"release_id":     "1",
+							"values":         map[string]any{"log.level": "info"},
+						},
+					})
 				default:
 					w.WriteHeader(http.StatusServiceUnavailable)
 				}

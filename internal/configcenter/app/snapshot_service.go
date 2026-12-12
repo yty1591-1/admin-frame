@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -65,28 +66,37 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		return configclient.Snapshot{}, false, translate(err)
 	}
 
-	snapshotItems := toSnapshotItems(items)
-	if configclient.HashItems(snapshotItems) != release.SnapshotHash {
-		return configclient.Snapshot{}, false, apperr.Internal("release snapshot hash mismatch", nil)
-	}
-	values := make(map[string]string, len(items))
+	snapshotItems := make([]configclient.Item, 0, len(items))
+	values := make(map[string]json.RawMessage, len(items))
 	for _, releaseItem := range items {
 		item, getErr := s.items.GetByID(ctx, releaseItem.ItemID)
 		if getErr != nil {
 			return configclient.Snapshot{}, false, translate(getErr)
 		}
-		if item.Sensitive {
-			continue
-		}
 		version, versionErr := s.items.GetVersion(ctx, releaseItem.ItemID, releaseItem.ItemVersion)
 		if versionErr != nil {
 			return configclient.Snapshot{}, false, translate(versionErr)
 		}
-		text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
-		if textErr != nil {
-			return configclient.Snapshot{}, false, apperr.Internal("decode snapshot value failed", textErr)
+		hash, hashErr := domain.HashValueJSONErr(version.ValueJSON)
+		if hashErr != nil {
+			return configclient.Snapshot{}, false, apperr.Internal("hash snapshot value failed", hashErr)
 		}
-		values[releaseItem.ConfigKey] = text
+		if hash != releaseItem.ValueHash {
+			return configclient.Snapshot{}, false, apperr.Internal("release item value hash mismatch", nil)
+		}
+		snapshotItems = append(snapshotItems, configclient.Item{
+			ConfigKey:   releaseItem.ConfigKey,
+			ItemID:      releaseItem.ItemID,
+			ItemVersion: releaseItem.ItemVersion,
+			ValueHash:   hash,
+		})
+		if item.Sensitive {
+			continue
+		}
+		values[releaseItem.ConfigKey] = append(json.RawMessage(nil), version.ValueJSON...)
+	}
+	if configclient.HashItems(snapshotItems) != release.SnapshotHash {
+		return configclient.Snapshot{}, false, apperr.Internal("release snapshot hash mismatch", nil)
 	}
 
 	generatedAt := release.UpdatedAt
@@ -94,6 +104,7 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		generatedAt = *release.PublishedAt
 	}
 	return configclient.Snapshot{
+		SchemaVersion:  configclient.RequiredSchemaVersion,
 		Env:            release.Env,
 		Namespace:      release.Namespace,
 		ReleaseID:      release.ID,

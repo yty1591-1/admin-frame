@@ -38,12 +38,12 @@ func TestHotStateAppliesWhitelistedKeys(t *testing.T) {
 		Snapshot: configclient.Snapshot{
 			ReleaseID: 7,
 			Namespace: "platform",
-			Values: map[string]string{
+			Values: jsonStringValues(map[string]string{
 				"log.level":          "debug",
 				"rate_limit.rps":     "120",
 				"server.addr":        ":9090", // 已声明但不可热更 → ignored
 				"unknown.leaked.key": "x",     // 未声明 → 完全忽略
-			},
+			}),
 		},
 	}, logger, metrics, level)
 
@@ -74,7 +74,7 @@ func TestHotStateIgnoresIdenticalView(t *testing.T) {
 	event := configclient.RefreshEvent{
 		Namespace: "platform", Loaded: true,
 		Snapshot: configclient.Snapshot{
-			ReleaseID: 1, Values: map[string]string{"rate_limit.rps": "100"},
+			ReleaseID: 1, Values: jsonStringValues(map[string]string{"rate_limit.rps": "100"}),
 		},
 	}
 	hot.onEvent(event, nil, metrics, level)
@@ -96,7 +96,7 @@ func TestHotStateRejectsInvalidValueAndKeepsView(t *testing.T) {
 	hot.onEvent(configclient.RefreshEvent{
 		Namespace: "platform", Loaded: true,
 		Snapshot: configclient.Snapshot{
-			ReleaseID: 1, Values: map[string]string{"rate_limit.rps": "100"},
+			ReleaseID: 1, Values: jsonStringValues(map[string]string{"rate_limit.rps": "100"}),
 		},
 	}, logger, metrics, level)
 	before := hot.holder.Current()
@@ -106,7 +106,9 @@ func TestHotStateRejectsInvalidValueAndKeepsView(t *testing.T) {
 		Namespace: "platform", Loaded: true,
 		Snapshot: configclient.Snapshot{
 			ReleaseID: 2,
-			Values:    map[string]string{"rate_limit.rps": "abc", "log.level": "debug"},
+			Values: jsonStringValues(map[string]string{
+				"rate_limit.rps": "abc", "log.level": "debug",
+			}),
 		},
 	}, logger, metrics, level)
 	after := hot.holder.Current()
@@ -127,11 +129,11 @@ func TestHotStateMergesNamespaces(t *testing.T) {
 	}
 	hot.onEvent(configclient.RefreshEvent{
 		Namespace: "platform", Loaded: true,
-		Snapshot: configclient.Snapshot{ReleaseID: 1, Values: map[string]string{"rate_limit.rps": "50"}},
+		Snapshot: configclient.Snapshot{ReleaseID: 1, Values: jsonStringValues(map[string]string{"rate_limit.rps": "50"})},
 	}, nil, metrics, level)
 	hot.onEvent(configclient.RefreshEvent{
 		Namespace: "identity", Loaded: true,
-		Snapshot: configclient.Snapshot{ReleaseID: 2, Values: map[string]string{"idempotency.ttl": "2h"}},
+		Snapshot: configclient.Snapshot{ReleaseID: 2, Values: jsonStringValues(map[string]string{"idempotency.ttl": "2h"})},
 	}, nil, metrics, level)
 
 	view := hot.holder.Current()
@@ -151,7 +153,7 @@ func TestHotStateSkipsFailedEvent(t *testing.T) {
 	}
 	hot.onEvent(configclient.RefreshEvent{
 		Namespace: "platform", Err: io.ErrUnexpectedEOF, Loaded: true,
-		Snapshot: configclient.Snapshot{ReleaseID: 9, Values: map[string]string{"log.level": "debug"}},
+		Snapshot: configclient.Snapshot{ReleaseID: 9, Values: jsonStringValues(map[string]string{"log.level": "debug"})},
 	}, nil, metrics, level)
 	if hot.holder.Current().Version() != 0 {
 		t.Fatal("failed refresh must not build a view")

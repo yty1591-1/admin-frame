@@ -69,6 +69,7 @@ func (h *InternalHandler) GetNamespaceConfig(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	apiresp.OK(w, namespaceConfigResponse{
+		SchemaVersion:  snap.SchemaVersion,
 		Env:            snap.Env,
 		Namespace:      snap.Namespace,
 		ReleaseID:      formatID(snap.ReleaseID),

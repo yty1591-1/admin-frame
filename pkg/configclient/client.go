@@ -4,6 +4,7 @@ import (
 	"context"
 	cryptorand "crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -95,7 +96,7 @@ type Client struct {
 // loaded 是一次成功刷新的不可变结果；写入后不再修改。
 type loaded struct {
 	snapshots map[string]Snapshot
-	values    map[string]string
+	values    map[string]json.RawMessage
 	items     []Item
 	// primary 是首个 namespace 的快照元数据，供单 namespace 兼容读取。
 	primary Snapshot
@@ -317,7 +318,7 @@ func (c *Client) installNamespace(namespace string, snapshot Snapshot) {
 
 // storeSnapshots 按 namespace 顺序合并取值与条目，并原子发布。
 func (c *Client) storeSnapshots(snapshots map[string]Snapshot) {
-	values := make(map[string]string)
+	values := make(map[string]json.RawMessage)
 	var items []Item
 	for _, namespace := range c.namespaces {
 		snapshot, ok := snapshots[namespace]
@@ -325,12 +326,12 @@ func (c *Client) storeSnapshots(snapshots map[string]Snapshot) {
 			continue
 		}
 		for key, value := range snapshot.Values {
-			values[key] = value
+			values[key] = append(json.RawMessage(nil), value...)
 		}
 		items = append(items, snapshot.Items...)
 	}
 	primary := snapshots[c.primary]
-	primary.Values = copyValues(values)
+	primary.Values = copyRawValues(values)
 	primary.Items = append([]Item(nil), items...)
 	c.current.Store(&loaded{
 		snapshots: snapshots,
@@ -365,6 +366,9 @@ func (c *Client) verify(snapshot Snapshot, namespace string) error {
 	}
 	if snapshot.Namespace != "" && snapshot.Namespace != namespace {
 		return fmt.Errorf("configclient: snapshot namespace does not match client")
+	}
+	if snapshot.SchemaVersion != RequiredSchemaVersion {
+		return ErrSnapshotSchemaVersion
 	}
 	if len(snapshot.Items) > 0 || snapshot.SnapshotHash != "" {
 		return snapshot.ValidateIntegrity()
@@ -450,14 +454,23 @@ func (c *Client) runLongPoll(ctx context.Context) error {
 	}
 }
 
-// Get 返回合并后的键值；未加载或未命中时 ok=false。
-func (c *Client) Get(key string) (string, bool) {
+// getRaw 返回合并后的原生 JSON 取值；未加载或未命中时 ok=false。
+func (c *Client) getRaw(key string) (json.RawMessage, bool) {
 	current := c.current.Load()
 	if current == nil {
-		return "", false
+		return nil, false
 	}
 	value, ok := current.values[key]
 	return value, ok
+}
+
+// Get 返回合并后的展示文本；未加载或未命中时 ok=false。
+func (c *Client) Get(key string) (string, bool) {
+	value, ok := c.getRaw(key)
+	if !ok {
+		return "", false
+	}
+	return ValueAsString(value), true
 }
 
 // String 返回字符串值；未命中或为空时返回默认值。
@@ -471,50 +484,66 @@ func (c *Client) String(key, defaultValue string) string {
 
 // Bool 返回布尔值；解析失败返回默认值。
 func (c *Client) Bool(key string, defaultValue bool) bool {
-	value, ok := c.Get(key)
+	raw, ok := c.getRaw(key)
 	if !ok {
 		return defaultValue
 	}
-	parsed, err := strconv.ParseBool(value)
+	var parsed bool
+	if err := json.Unmarshal(raw, &parsed); err == nil {
+		return parsed
+	}
+	fallback, err := strconv.ParseBool(ValueAsString(raw))
 	if err != nil {
 		return defaultValue
 	}
-	return parsed
+	return fallback
 }
 
 // Int 返回整数值；解析失败返回默认值。
 func (c *Client) Int(key string, defaultValue int64) int64 {
-	value, ok := c.Get(key)
+	raw, ok := c.getRaw(key)
 	if !ok {
 		return defaultValue
 	}
-	parsed, err := strconv.ParseInt(value, 10, 64)
+	var parsed int64
+	if err := json.Unmarshal(raw, &parsed); err == nil {
+		return parsed
+	}
+	fallback, err := strconv.ParseInt(ValueAsString(raw), 10, 64)
 	if err != nil {
 		return defaultValue
 	}
-	return parsed
+	return fallback
 }
 
 // Duration 返回时长值；解析失败返回默认值。
 func (c *Client) Duration(key string, defaultValue time.Duration) time.Duration {
-	value, ok := c.Get(key)
+	raw, ok := c.getRaw(key)
 	if !ok {
 		return defaultValue
 	}
-	parsed, err := time.ParseDuration(value)
+	var asString string
+	if err := json.Unmarshal(raw, &asString); err == nil {
+		if parsed, err := time.ParseDuration(asString); err == nil {
+			return parsed
+		}
+	}
+	parsed, err := time.ParseDuration(ValueAsString(raw))
 	if err != nil {
 		return defaultValue
 	}
 	return parsed
 }
 
-// Values 返回合并取值的副本；不含敏感项。
+// Values 返回合并取值的展示文本副本；不含敏感项。
+//
+// 在 BindValues 切到 RawMessage 前，展示文本保持与旧 string 快照兼容。
 func (c *Client) Values() map[string]string {
 	current := c.current.Load()
 	if current == nil {
 		return map[string]string{}
 	}
-	return copyValues(current.values)
+	return ValuesAsStrings(current.values)
 }
 
 // Snapshot 返回主 namespace 的快照副本，Values 为全部 namespace 合并结果。
@@ -524,7 +553,7 @@ func (c *Client) Snapshot() (Snapshot, bool) {
 		return Snapshot{}, false
 	}
 	snapshot := current.primary
-	snapshot.Values = copyValues(current.values)
+	snapshot.Values = copyRawValues(current.values)
 	snapshot.Items = append([]Item(nil), current.items...)
 	return snapshot, true
 }
@@ -539,7 +568,7 @@ func (c *Client) SnapshotFor(namespace string) (Snapshot, bool) {
 	if !ok {
 		return Snapshot{}, false
 	}
-	snapshot.Values = copyValues(snapshot.Values)
+	snapshot.Values = copyRawValues(snapshot.Values)
 	snapshot.Items = append([]Item(nil), snapshot.Items...)
 	return snapshot, true
 }
@@ -575,11 +604,11 @@ func (c *Client) setLastError(err error) {
 	c.lastErr = err
 }
 
-// copyValues 复制字符串映射；nil 安全。
-func copyValues(values map[string]string) map[string]string {
-	copied := make(map[string]string, len(values))
+// copyRawValues 复制原生 JSON 取值映射；nil 安全。
+func copyRawValues(values map[string]json.RawMessage) map[string]json.RawMessage {
+	copied := make(map[string]json.RawMessage, len(values))
 	for key, value := range values {
-		copied[key] = value
+		copied[key] = append(json.RawMessage(nil), value...)
 	}
 	return copied
 }

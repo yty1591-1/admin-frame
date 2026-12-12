@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/app"
@@ -334,14 +335,15 @@ type resetDefaultsRequest struct {
 }
 
 type namespaceConfigResponse struct {
-	Env            string            `json:"env"`
-	Namespace      string            `json:"namespace"`
-	ReleaseID      string            `json:"release_id"`
-	ReleaseNo      int64             `json:"release_no"`
-	PointerVersion int64             `json:"pointer_version"`
-	ReleaseKey     string            `json:"release_key"`
-	Values         map[string]string `json:"values"`
-	GeneratedAt    string            `json:"generated_at"`
+	SchemaVersion  int                        `json:"schema_version"`
+	Env            string                     `json:"env"`
+	Namespace      string                     `json:"namespace"`
+	ReleaseID      string                     `json:"release_id"`
+	ReleaseNo      int64                      `json:"release_no"`
+	PointerVersion int64                      `json:"pointer_version"`
+	ReleaseKey     string                     `json:"release_key"`
+	Values         map[string]json.RawMessage `json:"values"`
+	GeneratedAt    string                     `json:"generated_at"`
 }
 
 type namespaceNotificationListResponse struct {

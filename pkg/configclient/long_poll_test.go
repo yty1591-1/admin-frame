@@ -60,7 +60,7 @@ func TestLongPollContinuesAfterRequestTimeoutAndRefreshesOnlyChangedNamespace(t 
 	defer cancel()
 	client, err := NewClient(ClientConfig{Source: source, Env: "dev", Namespaces: []string{"platform", "identity"}, Notifier: notifier,
 		OnRefresh: func(e RefreshEvent) {
-			if e.Snapshot.Values["value"] == "new" {
+			if ValueAsString(e.Snapshot.Values["value"]) == "new" {
 				cancel()
 			}
 		},

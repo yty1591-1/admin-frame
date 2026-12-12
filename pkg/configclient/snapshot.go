@@ -8,6 +8,7 @@
 package configclient
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,6 +24,9 @@ import (
 // PayloadVersion 是快照规范化载荷的版本；变更载荷字段必须递增版本。
 const PayloadVersion = "v1"
 
+// RequiredSchemaVersion 是本地缓存与完整性校验要求的快照 schema 版本。
+const RequiredSchemaVersion = 2
+
 // 快照校验错误；调用方只允许按类别告警，不得把快照内容写入日志。
 var (
 	// ErrSnapshotHashMismatch 表示快照条目与 snapshot_hash 不一致。
@@ -31,6 +35,8 @@ var (
 	ErrSnapshotSizeMismatch = errors.New("configclient: snapshot size mismatch")
 	// ErrSnapshotValueMismatch 表示快照取值与条目 value_hash 不一致。
 	ErrSnapshotValueMismatch = errors.New("configclient: snapshot value does not match its hash")
+	// ErrSnapshotSchemaVersion 表示缺少或非 RequiredSchemaVersion 的 schema_version。
+	ErrSnapshotSchemaVersion = errors.New("configclient: snapshot schema_version must be 2")
 )
 
 // Item 是快照中的一条键版本指纹；敏感项只包含 value_hash。
@@ -43,21 +49,22 @@ type Item struct {
 
 // Snapshot 是一份生效配置快照。
 //
-// Values 只包含非敏感键的明文；Items 覆盖全部键（含敏感键）的指纹。
+// Values 只包含非敏感键的原生 JSON；Items 覆盖全部键（含敏感键）的指纹。
 // KeyID / Signature 字段保留以兼容旧 JSON 缓存，运行期不再校验。
 type Snapshot struct {
-	Env            string            `json:"env"`
-	Namespace      string            `json:"namespace"`
-	ReleaseID      int64             `json:"release_id"`
-	ReleaseNo      int64             `json:"release_no"`
-	PointerVersion int64             `json:"pointer_version"`
-	SnapshotHash   string            `json:"snapshot_hash"`
-	SnapshotSize   int               `json:"snapshot_size"`
-	KeyID          string            `json:"key_id,omitempty"`
-	Signature      string            `json:"signature,omitempty"`
-	GeneratedAt    time.Time         `json:"generated_at"`
-	Items          []Item            `json:"items"`
-	Values         map[string]string `json:"values"`
+	SchemaVersion  int                        `json:"schema_version"`
+	Env            string                     `json:"env"`
+	Namespace      string                     `json:"namespace"`
+	ReleaseID      int64                      `json:"release_id"`
+	ReleaseNo      int64                      `json:"release_no"`
+	PointerVersion int64                      `json:"pointer_version"`
+	SnapshotHash   string                     `json:"snapshot_hash"`
+	SnapshotSize   int                        `json:"snapshot_size"`
+	KeyID          string                     `json:"key_id,omitempty"`
+	Signature      string                     `json:"signature,omitempty"`
+	GeneratedAt    time.Time                  `json:"generated_at"`
+	Items          []Item                     `json:"items"`
+	Values         map[string]json.RawMessage `json:"values"`
 }
 
 // HashItems 计算快照条目摘要。
@@ -106,8 +113,11 @@ func (s Snapshot) CanonicalPayload() []byte {
 	return []byte(builder.String())
 }
 
-// ValidateIntegrity 校验快照哈希与取值一致性（不含签名）。
+// ValidateIntegrity 校验 schema 版本、快照哈希与取值一致性（不含签名）。
 func (s Snapshot) ValidateIntegrity() error {
+	if s.SchemaVersion != RequiredSchemaVersion {
+		return ErrSnapshotSchemaVersion
+	}
 	if len(s.Items) != s.SnapshotSize {
 		return ErrSnapshotSizeMismatch
 	}
@@ -120,29 +130,39 @@ func (s Snapshot) ValidateIntegrity() error {
 	}
 	for key, value := range s.Values {
 		expected, ok := hashes[key]
-		if !ok || !valueMatchesHash(value, expected) {
+		if !ok {
+			return ErrSnapshotValueMismatch
+		}
+		got, err := configjson.Hash(value)
+		if err != nil || got != expected {
 			return ErrSnapshotValueMismatch
 		}
 	}
 	return nil
 }
 
-// valueMatchesHash 校验快照展示文本与 value_hash 是否一致。
+// ValueAsString 将原生 JSON 取值转为 BindValues / 热更兼容的展示文本。
 //
-// Task 3 过渡：Values 仍为 legacy 展示串（string/duration 无 JSON 引号），
-// 而条目 ValueHash 已改为 canonical JSON 哈希；同时兼容旧版纯字符串哈希。
-func valueMatchesHash(value, expected string) bool {
-	if expected == "" {
-		return false
+// JSON 字符串去引号；其余类型返回 compact JSON 文本。
+func ValueAsString(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
 	}
-	if h, err := configjson.Hash(json.RawMessage(value)); err == nil && h == expected {
-		return true
-	}
-	if quoted, err := json.Marshal(value); err == nil {
-		if h, err := configjson.Hash(quoted); err == nil && h == expected {
-			return true
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err == nil {
+			return s
 		}
 	}
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:]) == expected
+	return string(trimmed)
+}
+
+// ValuesAsStrings 批量将原生 JSON 取值转为展示文本映射。
+func ValuesAsStrings(values map[string]json.RawMessage) map[string]string {
+	copied := make(map[string]string, len(values))
+	for key, value := range values {
+		copied[key] = ValueAsString(value)
+	}
+	return copied
 }

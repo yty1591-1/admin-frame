@@ -11,6 +11,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 )
 
 // 进程内 Peek 用的密钥逻辑名（与 secretruntime / KeySpec 一致，禁止 HTTP 自调用）。
@@ -72,9 +73,9 @@ func LoadConsoleBootstrap(ctx context.Context, env string, rt *Runtime) (*Consol
 	if err != nil {
 		return nil, fmt.Errorf("console bootstrap platform snapshot: %w", err)
 	}
-	out.RedisAddr = strings.TrimSpace(snap.Values["redis.addr"])
-	out.RedisUsername = strings.TrimSpace(snap.Values["redis.username"])
-	out.RedisDB = parseRedisDB(snap.Values["redis.db"])
+	out.RedisAddr = strings.TrimSpace(configclient.ValueAsString(snap.Values["redis.addr"]))
+	out.RedisUsername = strings.TrimSpace(configclient.ValueAsString(snap.Values["redis.username"]))
+	out.RedisDB = parseRedisDB(configclient.ValueAsString(snap.Values["redis.db"]))
 
 	if out.JWTSecret, err = peekRequired(ctx, rt, env, spec.NamespacePlatform, consoleJWTSecretName); err != nil {
 		return nil, err

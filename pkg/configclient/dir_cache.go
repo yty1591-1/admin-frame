@@ -51,6 +51,9 @@ func (d *DirCache) LoadNamespace(_ context.Context, namespace string) (Snapshot,
 	if err := json.Unmarshal(raw, &snapshot); err != nil {
 		return Snapshot{}, fmt.Errorf("configclient: decode cache: %w", err)
 	}
+	if err := discardInvalidSchema(d.pathFor(namespace), snapshot); err != nil {
+		return Snapshot{}, err
+	}
 	return snapshot, nil
 }
 

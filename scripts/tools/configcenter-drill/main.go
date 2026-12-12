@@ -201,7 +201,8 @@ func run(outDir, envName, namespace, dsn string) error {
 	if err != nil {
 		return fmt.Errorf("load cache: %w", err)
 	}
-	cacheOK := loaded.ValidateIntegrity() == nil && loaded.Values[updateKey] == updateValue
+	cacheOK := loaded.ValidateIntegrity() == nil &&
+		configclient.ValueAsString(loaded.Values[updateKey]) == updateValue
 
 	ev := evidence{
 		StartedAt: started.Format(time.RFC3339), FinishedAt: time.Now().UTC().Format(time.RFC3339),
@@ -209,7 +210,7 @@ func run(outDir, envName, namespace, dsn string) error {
 		BootstrapReleaseID: seedResult.ReleaseID, BootstrapItemCount: seedResult.ItemCount,
 		UpdatedKey: updateKey, UpdatedValue: updateValue,
 		PublishedReleaseID: published.ID, RollbackReleaseID: rollback.ID,
-		ActiveAfterRollback: activeID, PulledValue: pulled.Values[updateKey],
+		ActiveAfterRollback: activeID, PulledValue: configclient.ValueAsString(pulled.Values[updateKey]),
 		CacheDir: cacheDir, CacheVerified: cacheOK, Result: "pass",
 	}
 	if !cacheOK {

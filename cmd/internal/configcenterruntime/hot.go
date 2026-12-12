@@ -67,7 +67,7 @@ func (h *hotState) onEvent(event configclient.RefreshEvent, logger *slog.Logger,
 	if namespace == "" {
 		namespace = spec.NamespacePlatform
 	}
-	h.values[namespace] = event.Snapshot.Values
+	h.values[namespace] = configclient.ValuesAsStrings(event.Snapshot.Values)
 	merged := make(map[string]string, len(h.merged))
 	for _, values := range h.values {
 		for key, value := range values {
