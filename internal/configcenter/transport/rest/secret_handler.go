@@ -21,7 +21,7 @@ import (
 
 func toSecretView(s domain.Secret, algorithm string) secretResponse {
 	return secretResponse{
-		ID: s.ID, Env: s.Env, Namespace: s.Namespace, Name: s.Name,
+		ID: formatID(s.ID), Env: s.Env, Namespace: s.Namespace, Name: s.Name,
 		Description: s.Description, Owner: s.Owner, Status: string(s.Status),
 		ActiveVersion: s.ActiveVersion, Version: s.Version, Fingerprint: s.Fingerprint,
 		RotateIntervalDays: s.RotateIntervalDays, DualVersion: s.DualVersion,
@@ -370,7 +370,7 @@ func (h *Handler) ActivateSecretVersion(w http.ResponseWriter, r *http.Request) 
 
 func toSecretGrantView(g domain.SecretGrant) secretGrantResponse {
 	return secretGrantResponse{
-		ID: g.ID, Env: g.Env, Namespace: g.Namespace, ServiceIdentity: g.ServiceIdentity,
+		ID: formatID(g.ID), Env: g.Env, Namespace: g.Namespace, ServiceIdentity: g.ServiceIdentity,
 		Permission: g.Permission, ExpiresAt: formatTimePtr(g.ExpiresAt),
 		CreatedBy: g.CreatedBy, CreatedAt: formatTime(g.CreatedAt),
 	}

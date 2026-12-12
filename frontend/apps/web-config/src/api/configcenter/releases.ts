@@ -51,7 +51,7 @@ export async function listConfigReleasesApi(
   };
 }
 
-export async function getConfigReleaseApi(id: number): Promise<ConfigRelease> {
+export async function getConfigReleaseApi(id: string): Promise<ConfigRelease> {
   await mockDelay();
   const row = releases.find((item) => item.id === id);
   if (!row) throw new Error('发布单不存在');
@@ -101,7 +101,7 @@ export async function createConfigReleaseApi(
   return release;
 }
 
-export async function publishConfigReleaseApi(id: number): Promise<ConfigRelease> {
+export async function publishConfigReleaseApi(id: string): Promise<ConfigRelease> {
   await mockDelay();
   const release = releases.find((row) => row.id === id);
   if (!release) throw new Error('发布单不存在');
@@ -134,7 +134,7 @@ export async function publishConfigReleaseApi(id: number): Promise<ConfigRelease
 }
 
 export async function rollbackConfigReleaseApi(
-  id: number,
+  id: string,
   payload: ConfigReleaseRollbackPayload,
 ): Promise<ConfigRelease> {
   await mockDelay();

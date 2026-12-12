@@ -41,7 +41,7 @@ internal-v1-configs-env-namespace:
                       properties:
                         env: { type: string }
                         namespace: { type: string }
-                        release_id: { type: integer, format: int64 }
+                        release_id: { type: string }
                         release_no: { type: integer, format: int64 }
                         pointer_version: { type: integer, format: int64 }
                         release_key: { type: string }

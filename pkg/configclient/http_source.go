@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,9 +51,10 @@ func NewHTTPSource(cfg HTTPSourceConfig) (*HTTPSource, error) {
 type pullEnvelope struct {
 	Code int `json:"code"`
 	Data struct {
-		Env            string            `json:"env"`
-		Namespace      string            `json:"namespace"`
-		ReleaseID      int64             `json:"release_id"`
+		Env       string `json:"env"`
+		Namespace string `json:"namespace"`
+		// ReleaseID 为十进制字符串（internal API 2.0.0）；Snapshot 域内仍用 int64。
+		ReleaseID      string            `json:"release_id"`
 		ReleaseNo      int64             `json:"release_no"`
 		PointerVersion int64             `json:"pointer_version"`
 		ReleaseKey     string            `json:"release_key"`
@@ -115,9 +117,13 @@ func (s *HTTPSource) Load(ctx context.Context, env, namespace string) (Snapshot,
 	if data.Values == nil {
 		data.Values = map[string]string{}
 	}
+	releaseID, err := strconv.ParseInt(strings.TrimSpace(data.ReleaseID), 10, 64)
+	if err != nil || releaseID <= 0 {
+		return Snapshot{}, fmt.Errorf("configclient: invalid release_id %q", data.ReleaseID)
+	}
 	snap := Snapshot{
 		Env: data.Env, Namespace: data.Namespace,
-		ReleaseID: data.ReleaseID, ReleaseNo: data.ReleaseNo,
+		ReleaseID: releaseID, ReleaseNo: data.ReleaseNo,
 		PointerVersion: data.PointerVersion,
 		Values:         data.Values,
 		GeneratedAt:    data.GeneratedAt.UTC(),

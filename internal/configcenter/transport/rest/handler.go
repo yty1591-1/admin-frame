@@ -212,7 +212,7 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 // toItemView 聚合 → 元数据视图（不含值）。
 func toItemView(item domain.Item) itemResponse {
 	return itemResponse{
-		ID:             item.ID,
+		ID:             formatID(item.ID),
 		Env:            item.Env,
 		Namespace:      item.Namespace,
 		Key:            item.Key,
@@ -477,8 +477,8 @@ func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 // toVersionView 版本 → 视图；敏感项不输出 value。
 func toVersionView(version domain.ItemVersion, sensitive bool) itemVersionResponse {
 	view := itemVersionResponse{
-		ID:            version.ID,
-		ItemID:        version.ItemID,
+		ID:            formatID(version.ID),
+		ItemID:        formatID(version.ItemID),
 		Version:       version.Version,
 		ValueHash:     version.ValueHash,
 		ChangeSummary: version.ChangeSummary,
@@ -552,7 +552,7 @@ func (h *Handler) GetVersion(w http.ResponseWriter, r *http.Request) {
 
 func toReleaseView(release domain.Release) releaseResponse {
 	return releaseResponse{
-		ID:                release.ID,
+		ID:                formatID(release.ID),
 		Env:               release.Env,
 		Namespace:         release.Namespace,
 		ReleaseNo:         release.ReleaseNo,
@@ -565,7 +565,7 @@ func toReleaseView(release domain.Release) releaseResponse {
 		SnapshotSize:      release.SnapshotSize,
 		SnapshotKeyID:     release.SnapshotKeyID,
 		SnapshotSignature: release.SnapshotSignature,
-		BasedOnReleaseID:  release.BasedOnReleaseID,
+		BasedOnReleaseID:  formatIDPtr(release.BasedOnReleaseID),
 		CreatedBy:         release.CreatedBy,
 		PublishedAt:       formatTimePtr(release.PublishedAt),
 		CreatedAt:         formatTime(release.CreatedAt),
@@ -593,7 +593,17 @@ func (h *Handler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := make([]app.SnapshotEntry, 0, len(body.Entries))
 	for _, entry := range body.Entries {
-		entries = append(entries, app.SnapshotEntry{ItemID: entry.ItemID, ItemVersion: entry.ItemVersion})
+		itemID, parseErr := parsePositive(entry.ItemID, "item_id")
+		if parseErr != nil {
+			apiresp.FromError(w, parseErr, traceID)
+			return
+		}
+		entries = append(entries, app.SnapshotEntry{ItemID: itemID, ItemVersion: entry.ItemVersion})
+	}
+	basedOnReleaseID, err := parseOptionalID(body.BasedOnReleaseID, "based_on_release_id")
+	if err != nil {
+		apiresp.FromError(w, err, traceID)
+		return
 	}
 	var release domain.Release
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
@@ -605,7 +615,7 @@ func (h *Handler) CreateRelease(w http.ResponseWriter, r *http.Request) {
 			Strategy:         strategy,
 			TargetRuleJSON:   body.TargetRuleJSON,
 			Entries:          entries,
-			BasedOnReleaseID: body.BasedOnReleaseID,
+			BasedOnReleaseID: basedOnReleaseID,
 			Actor:            auditActor,
 		})
 		if createErr != nil {
@@ -676,7 +686,7 @@ func (h *Handler) GetRelease(w http.ResponseWriter, r *http.Request) {
 	view.Items = make([]releaseItemView, 0, len(items))
 	for _, item := range items {
 		view.Items = append(view.Items, releaseItemView{
-			ItemID:      item.ItemID,
+			ItemID:      formatID(item.ItemID),
 			ItemVersion: item.ItemVersion,
 			ConfigKey:   item.ConfigKey,
 			ValueHash:   item.ValueHash,
@@ -799,13 +809,39 @@ func parseID(raw string) (int64, error) {
 	return parsePositive(raw, "id")
 }
 
-// parsePositive 解析路径中的正整数。
+// parsePositive 解析路径或请求体中的正整数（十进制字符串）。
 func parsePositive(raw, field string) (int64, error) {
 	value, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
 	if err != nil || value <= 0 {
 		return 0, apperr.BadRequest("invalid " + field)
 	}
 	return value, nil
+}
+
+// parseOptionalID 解析可空雪花 ID 字符串；nil 或空白视为未传。
+func parseOptionalID(raw *string, field string) (*int64, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil, nil
+	}
+	value, err := parsePositive(*raw, field)
+	if err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+// formatID 把域内 int64 雪花主键编码为 JSON 字符串。
+func formatID(id int64) string {
+	return strconv.FormatInt(id, 10)
+}
+
+// formatIDPtr 编码可空雪花主键；nil 保持 JSON null。
+func formatIDPtr(id *int64) *string {
+	if id == nil {
+		return nil
+	}
+	formatted := formatID(*id)
+	return &formatted
 }
 
 // decodeJSON 解析必需请求体：空 body 视为错误。

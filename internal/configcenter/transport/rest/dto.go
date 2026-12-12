@@ -49,8 +49,9 @@ type declaredKeyListResponse struct {
 
 // itemResponse 是配置键元数据视图；value / value_hash 仅在详情与
 // 非敏感场景出现，敏感项不得输出 value。
+// 雪花主键 id 以十进制字符串传输（§7 #17），与 iam 等域一致。
 type itemResponse struct {
-	ID             int64   `json:"id"`
+	ID             string  `json:"id"`
 	Env            string  `json:"env"`
 	Namespace      string  `json:"namespace"`
 	Key            string  `json:"key"`
@@ -102,8 +103,8 @@ type transitionItemRequest struct {
 }
 
 type itemVersionResponse struct {
-	ID            int64   `json:"id"`
-	ItemID        int64   `json:"item_id"`
+	ID            string  `json:"id"`
+	ItemID        string  `json:"item_id"`
 	Version       int64   `json:"version"`
 	ValueHash     string  `json:"value_hash"`
 	ChangeSummary string  `json:"change_summary"`
@@ -120,7 +121,7 @@ type versionListResponse struct {
 }
 
 type releaseResponse struct {
-	ID                int64             `json:"id"`
+	ID                string            `json:"id"`
 	Env               string            `json:"env"`
 	Namespace         string            `json:"namespace"`
 	ReleaseNo         int64             `json:"release_no"`
@@ -133,7 +134,7 @@ type releaseResponse struct {
 	SnapshotSize      int               `json:"snapshot_size"`
 	SnapshotKeyID     string            `json:"snapshot_key_id,omitempty"`
 	SnapshotSignature string            `json:"snapshot_signature,omitempty"`
-	BasedOnReleaseID  *int64            `json:"based_on_release_id"`
+	BasedOnReleaseID  *string           `json:"based_on_release_id"`
 	CreatedBy         string            `json:"created_by"`
 	PublishedAt       *string           `json:"published_at"`
 	CreatedAt         string            `json:"created_at"`
@@ -143,7 +144,7 @@ type releaseResponse struct {
 }
 
 type releaseItemView struct {
-	ItemID      int64  `json:"item_id"`
+	ItemID      string `json:"item_id"`
 	ItemVersion int64  `json:"item_version"`
 	ConfigKey   string `json:"config_key"`
 	ValueHash   string `json:"value_hash"`
@@ -157,8 +158,8 @@ type releaseListResponse struct {
 }
 
 type releaseEntryRequest struct {
-	ItemID      int64 `json:"item_id"`
-	ItemVersion int64 `json:"item_version"`
+	ItemID      string `json:"item_id"`
+	ItemVersion int64  `json:"item_version"`
 }
 
 type createReleaseRequest struct {
@@ -169,7 +170,7 @@ type createReleaseRequest struct {
 	Strategy         string                `json:"strategy"`
 	TargetRuleJSON   string                `json:"target_rule_json"`
 	Entries          []releaseEntryRequest `json:"entries"`
-	BasedOnReleaseID *int64                `json:"based_on_release_id"`
+	BasedOnReleaseID *string               `json:"based_on_release_id"`
 }
 
 type cancelReleaseRequest struct {
@@ -186,7 +187,7 @@ type rollbackRequest struct {
 }
 
 type secretResponse struct {
-	ID                 int64   `json:"id"`
+	ID                 string  `json:"id"`
 	Env                string  `json:"env"`
 	Namespace          string  `json:"namespace"`
 	Name               string  `json:"name"`
@@ -267,7 +268,7 @@ type activateSecretVersionRequest struct {
 }
 
 type secretGrantResponse struct {
-	ID              int64   `json:"id"`
+	ID              string  `json:"id"`
 	Env             string  `json:"env"`
 	Namespace       string  `json:"namespace"`
 	ServiceIdentity string  `json:"service_identity"`
@@ -327,30 +328,6 @@ type resolveSecretsRequest struct {
 	Names     []string `json:"names"`
 }
 
-type beginInstallRequest struct {
-	Owner  string `json:"owner"`
-	Reason string `json:"reason"`
-	// DeclaredKeys 是运维声明的额外阻塞键（namespace/key），只在 repair 轮次有效。
-	DeclaredKeys []string `json:"declared_keys"`
-}
-
-type applyInstallRequest struct {
-	Owner string `json:"owner"`
-	// Values 按 namespace 分组。Overrides 是扁平键值。
-	Values    map[string]map[string]string `json:"values"`
-	Overrides map[string]string            `json:"overrides"`
-}
-
-type importInstallRequest struct {
-	Owner   string `json:"owner"`
-	Content string `json:"content"`
-	Apply   bool   `json:"apply"`
-}
-
-type completeInstallRequest struct {
-	Owner string `json:"owner"`
-}
-
 type resetDefaultsRequest struct {
 	Env  string   `json:"env"`
 	Refs []string `json:"refs"`
@@ -359,7 +336,7 @@ type resetDefaultsRequest struct {
 type namespaceConfigResponse struct {
 	Env            string            `json:"env"`
 	Namespace      string            `json:"namespace"`
-	ReleaseID      int64             `json:"release_id"`
+	ReleaseID      string            `json:"release_id"`
 	ReleaseNo      int64             `json:"release_no"`
 	PointerVersion int64             `json:"pointer_version"`
 	ReleaseKey     string            `json:"release_key"`
@@ -369,30 +346,4 @@ type namespaceConfigResponse struct {
 
 type namespaceNotificationListResponse struct {
 	Items []app.NamespaceNotification `json:"items"`
-}
-
-type installStateResponse struct {
-	Env         string   `json:"env"`
-	Mode        string   `json:"mode"`
-	Status      string   `json:"status"`
-	Owner       string   `json:"owner"`
-	Version     int64    `json:"version"`
-	LastError   string   `json:"last_error"`
-	UpdatedAt   string   `json:"updated_at"`
-	RepairKeys  []string `json:"repair_keys"`
-	LeaseUntil  *string  `json:"lease_until,omitempty"`
-	CompletedAt *string  `json:"completed_at,omitempty"`
-}
-
-type applyInstallResponse struct {
-	Namespaces    int                  `json:"namespaces"`
-	ItemCount     int                  `json:"item_count"`
-	RemainingGaps []app.RequiredGap    `json:"remaining_gaps"`
-	State         installStateResponse `json:"state"`
-}
-
-type installStatusResponse struct {
-	installStateResponse
-	Gaps          []app.RequiredGap `json:"gaps"`
-	BlockingCount int               `json:"blocking_count"`
 }

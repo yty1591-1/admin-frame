@@ -108,7 +108,7 @@ const createForm = reactive({
 });
 const selectableItems = ref<ConfigItem[]>([]);
 const declared = ref<ConfigDeclaredKey[]>([]);
-const selectedIds = ref<number[]>([]);
+const selectedIds = ref<string[]>([]);
 
 const detailOpen = ref(false);
 const detailLoading = ref(false);
@@ -254,7 +254,7 @@ function onTableChange(pager: TablePaginationConfig) {
 }
 
 function onCreateSelectionChange(keys: (number | string)[]) {
-  selectedIds.value = keys.map(Number);
+  selectedIds.value = keys.map(String);
 }
 
 async function refreshCreateItems() {

@@ -63,7 +63,7 @@
 ### 2.3 时间与编码
 
 - 时间字段一律 RFC 3339 UTC 字符串（如 `2026-12-07T08:20:00.000Z`），前端按 Asia/Shanghai 显示到分钟。
-- 主键是雪花 ID，**JSON 中一律以字符串传输（已定）**，与 iam、tenant、notification 等域一致。配置中心现状是 `int64` 数字（OpenAPI `type: integer`），需改为字符串，属契约变更（§7 第 17 项）；请求路径与请求体里的 ID 同样按字符串处理。前端类型由 `number` 改为 `string`。
+- 主键是雪花 ID，**JSON 中一律以字符串传输（已定，§7 第 17 项已落地）**，与 iam、tenant、notification 等域一致。配置台契约 `4.0.0` / 内部面 `2.0.0`：雪花 ID 为 `type: string`；乐观锁 `version`、`release_no`、`item_version`、指针版本等计数仍为 integer。
 
 ### 2.4 错误码
 
@@ -613,7 +613,7 @@ draft ──► active ──► deprecated
 | 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **已完成（M4，2026-12-11）**（破坏性：移除固定默认账号） |
 | 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | **已完成（2026-12-11）**：根账号处置 / 目标会话、`system_admin` 独占与角色写路径返回 40300 |
 | 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | **已完成（2026-12-11）**：`bootstrap.RecoverRoot` + `cmd/root-admin-recover`；runbook `docs/runbooks/root-admin-recover.md` |
-| 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
+| 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **已完成（2026-12-11）**：config API `4.0.0` / internal `2.0.0`；雪花 ID 改 string，乐观锁计数仍为 integer |
 | 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |
 
 每项改造须同步 `api/openapi/config.yaml` 及其 paths / schemas，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。

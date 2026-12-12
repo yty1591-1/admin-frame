@@ -88,7 +88,7 @@ export async function listConfigItemsApi(
   };
 }
 
-export async function getConfigItemApi(id: number): Promise<ConfigItem> {
+export async function getConfigItemApi(id: string): Promise<ConfigItem> {
   await mockDelay();
   const item = items.find((row) => row.id === id);
   if (!item) throw new Error('配置项不存在');
@@ -148,7 +148,7 @@ export async function createConfigItemApi(payload: ConfigItemCreatePayload): Pro
 }
 
 export async function updateConfigItemValueApi(
-  id: number,
+  id: string,
   payload: ConfigItemUpdatePayload,
 ): Promise<ConfigItem> {
   await mockDelay();
@@ -188,7 +188,7 @@ export async function updateConfigItemValueApi(
 }
 
 export async function listConfigItemVersionsApi(
-  id: number,
+  id: string,
   params: PageQuery = {},
 ): Promise<ConfigItemVersionListData> {
   await mockDelay();
@@ -204,7 +204,7 @@ export async function listConfigItemVersionsApi(
   };
 }
 
-export async function archiveConfigItemApi(id: number, reason: string): Promise<ConfigItem> {
+export async function archiveConfigItemApi(id: string, reason: string): Promise<ConfigItem> {
   await mockDelay();
   if (!reason.trim()) throw new Error('请填写原因后再提交');
   const item = items.find((row) => row.id === id);

@@ -41,25 +41,25 @@ export async function listConfigSecretsApi(params: {
   return { items: rows, total: rows.length };
 }
 
-export async function getConfigSecretApi(id: number): Promise<ConfigSecret> {
+export async function getConfigSecretApi(id: string): Promise<ConfigSecret> {
   await mockDelay();
   const secret = secrets.find((row) => row.id === id);
   if (!secret) throw new Error('密钥不存在');
   return { ...secret };
 }
 
-export async function listConfigSecretVersionsApi(id: number): Promise<ConfigSecretVersion[]> {
+export async function listConfigSecretVersionsApi(id: string): Promise<ConfigSecretVersion[]> {
   await mockDelay();
   return [...(secretVersions[id] ?? [])];
 }
 
-export async function listConfigSecretGrantsApi(id: number): Promise<ConfigSecretGrant[]> {
+export async function listConfigSecretGrantsApi(id: string): Promise<ConfigSecretGrant[]> {
   await mockDelay();
   return secretGrants.filter((row) => row.secret_id === id && !row.revoked_at);
 }
 
 export async function listConfigSecretAccessesApi(
-  id: number,
+  id: string,
   _params: PageQuery = {},
 ): Promise<ConfigSecretAccess[]> {
   await mockDelay();
@@ -69,7 +69,7 @@ export async function listConfigSecretAccessesApi(
 }
 
 export async function rotateConfigSecretApi(
-  id: number,
+  id: string,
   payload: { reason: string },
 ): Promise<ConfigSecret> {
   await mockDelay();
@@ -107,7 +107,7 @@ export async function rotateConfigSecretApi(
 }
 
 export async function createConfigSecretGrantApi(
-  id: number,
+  id: string,
   payload: { reason: string; service_identity: string },
 ): Promise<ConfigSecretGrant> {
   await mockDelay();
@@ -137,7 +137,7 @@ export async function createConfigSecretGrantApi(
   return grant;
 }
 
-export async function revokeConfigSecretGrantApi(secretId: number, grantId: number): Promise<void> {
+export async function revokeConfigSecretGrantApi(secretId: string, grantId: string): Promise<void> {
   await mockDelay();
   const grant = secretGrants.find((row) => row.id === grantId && row.secret_id === secretId);
   if (!grant) throw new Error('授权不存在');

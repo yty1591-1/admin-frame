@@ -103,8 +103,8 @@ const namespaces = ref<ConfigNamespace[]>([]);
 const items = ref<ConfigItem[]>([]);
 const secrets = ref<ConfigSecret[]>([]);
 const declared = ref<ConfigDeclaredKey[]>([]);
-const drafts = reactive<Record<number, string>>({});
-const savingId = ref<null | number>(null);
+const drafts = reactive<Record<string, string>>({});
+const savingId = ref<null | string>(null);
 const collapsed = reactive<Record<string, boolean>>({});
 
 const page = ref(1);
@@ -443,7 +443,7 @@ function openVersions(item: ConfigItem) {
   versionOpen.value = true;
 }
 
-async function openVersionsById(id: number) {
+async function openVersionsById(id: string) {
   const found = items.value.find((row) => row.id === id);
   if (found) {
     openVersions(found);
@@ -505,8 +505,8 @@ onMounted(async () => {
     syncFiltersToQuery();
     filtersReady.value = true;
     await load();
-    const versionItemId = Number(queryText('versionItem'));
-    if (Number.isFinite(versionItemId) && versionItemId > 0) {
+    const versionItemId = queryText('versionItem');
+    if (versionItemId) {
       await openVersionsById(versionItemId);
       const nextQuery = { ...route.query };
       delete nextQuery.versionItem;

@@ -71,7 +71,7 @@ func (h *InternalHandler) GetNamespaceConfig(w http.ResponseWriter, r *http.Requ
 	apiresp.OK(w, namespaceConfigResponse{
 		Env:            snap.Env,
 		Namespace:      snap.Namespace,
-		ReleaseID:      snap.ReleaseID,
+		ReleaseID:      formatID(snap.ReleaseID),
 		ReleaseNo:      snap.ReleaseNo,
 		PointerVersion: snap.PointerVersion,
 		ReleaseKey:     app.ReleaseKey(snap.ReleaseID, snap.PointerVersion),

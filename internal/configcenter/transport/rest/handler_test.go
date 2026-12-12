@@ -44,6 +44,21 @@ type quietEmitter struct{}
 
 func (quietEmitter) Emit(context.Context, audit.Event) error { return nil }
 
+
+// jsonSnowflakeID 从 JSON 解码后的 id 字段解析十进制雪花字符串。
+func jsonSnowflakeID(t *testing.T, raw any) int64 {
+	t.Helper()
+	s, ok := raw.(string)
+	if !ok {
+		t.Fatalf("id type = %T, want string", raw)
+	}
+	id, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || id <= 0 {
+		t.Fatalf("invalid id %q: %v", s, err)
+	}
+	return id
+}
+
 // fixture 持有 Handler 与底层仓储，便于直接播种敏感项。
 type fixture struct {
 	handler *rest.Handler
@@ -163,7 +178,7 @@ func (f *fixture) seedSensitiveItem(t *testing.T) (itemID, versionID int64) {
 func TestTransitionItemStateMachine(t *testing.T) {
 	f := newFixture(t)
 	item := f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
-	itemID := int64(item["id"].(float64))
+	itemID := jsonSnowflakeID(t, item["id"])
 	version := int64(item["version"].(float64))
 
 	transition := func(to string, expected int64) map[string]any {
@@ -224,7 +239,7 @@ func TestCreateItemAndAppendValue(t *testing.T) {
 	if item["value"] != "10s" || item["value_hash"] == "" {
 		t.Fatalf("detail must expose value for non-sensitive item: %v", item)
 	}
-	itemID := int64(item["id"].(float64))
+	itemID := jsonSnowflakeID(t, item["id"])
 
 	request := adminRequestAs("u1", http.MethodPut, "/config/v1/items/"+strconv.FormatInt(itemID, 10),
 		`{"value":"20s","change_summary":"raise timeout","expected_version":1}`)
@@ -446,14 +461,14 @@ func TestSensitiveItemNeverReturnsValue(t *testing.T) {
 func TestReleaseLifecycle(t *testing.T) {
 	f := newFixture(t)
 	item := f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
-	itemID := int64(item["id"].(float64))
+	itemID := jsonSnowflakeID(t, item["id"])
 	itemPath := strconv.FormatInt(itemID, 10)
 
 	// 创建 draft 发布单。
 	createRelease := func(version int64, name string) int64 {
 		body, err := json.Marshal(map[string]any{
 			"env": "prod", "namespace": "platform", "name": name, "strategy": "all",
-			"entries": []map[string]any{{"item_id": itemID, "item_version": version}},
+			"entries": []map[string]any{{"item_id": strconv.FormatInt(itemID, 10), "item_version": version}},
 		})
 		if err != nil {
 			t.Fatalf("marshal release body: %v", err)
@@ -468,7 +483,7 @@ func TestReleaseLifecycle(t *testing.T) {
 		if err := json.Unmarshal(decodeEnvelope(t, recorder).Data, &data); err != nil {
 			t.Fatalf("decode release: %v", err)
 		}
-		return int64(data["id"].(float64))
+		return jsonSnowflakeID(t, data["id"])
 	}
 	publish := func(releaseID int64) {
 		request := adminRequestAs("u3", http.MethodPost, "/config/v1/releases/1/publish", `{}`)
@@ -647,10 +662,10 @@ func TestListNamespacesAndItems(t *testing.T) {
 func TestReleaseListAndInvalidRequests(t *testing.T) {
 	f := newFixture(t)
 	item := f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
-	itemID := int64(item["id"].(float64))
+	itemID := jsonSnowflakeID(t, item["id"])
 
-	releaseBody := `{"env":"prod","namespace":"platform","name":"list release","strategy":"all","entries":[{"item_id":` +
-		strconv.FormatInt(itemID, 10) + `,"item_version":1}]}`
+	releaseBody := `{"env":"prod","namespace":"platform","name":"list release","strategy":"all","entries":[{"item_id":"` +
+		strconv.FormatInt(itemID, 10) + `","item_version":1}]}`
 	createRequest := adminRequestAs("u1", http.MethodPost, "/config/v1/releases", releaseBody)
 	createRecorder := httptest.NewRecorder()
 	f.handler.CreateRelease(createRecorder, createRequest)
@@ -661,7 +676,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 	if err := json.Unmarshal(decodeEnvelope(t, createRecorder).Data, &created); err != nil {
 		t.Fatalf("decode release: %v", err)
 	}
-	releaseID := int64(created["id"].(float64))
+	releaseID := jsonSnowflakeID(t, created["id"])
 
 	listRequest := adminRequestAs("u1", http.MethodGet,
 		"/config/v1/releases?env=prod&namespace=platform&status=draft&page=1&page_size=5", "")
@@ -683,7 +698,7 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 		t.Fatalf("release list mismatch: total=%d page=%d size=%d items=%+v",
 			listData.Total, listData.Page, listData.PageSize, listData.Items)
 	}
-	if listData.Items[0]["status"] != "draft" || int64(listData.Items[0]["id"].(float64)) != releaseID {
+	if listData.Items[0]["status"] != "draft" || jsonSnowflakeID(t, listData.Items[0]["id"]) != releaseID {
 		t.Fatalf("release list item mismatch: %+v", listData.Items[0])
 	}
 
@@ -768,11 +783,11 @@ func TestReleaseListAndInvalidRequests(t *testing.T) {
 func TestCreateReleaseRejectsGradualStrategy(t *testing.T) {
 	f := newFixture(t)
 	item := f.createItem(t, "u1", `{"env":"prod","namespace":"platform","key":"log.level","value":"info","owner":"team-platform"}`)
-	itemID := int64(item["id"].(float64))
+	itemID := jsonSnowflakeID(t, item["id"])
 
 	body := `{"env":"prod","namespace":"platform","name":"灰度","strategy":"percentage",` +
-		`"target_rule_json":"{\"percentage\":5000}","entries":[{"item_id":` +
-		strconv.FormatInt(itemID, 10) + `,"item_version":1}]}`
+		`"target_rule_json":"{\"percentage\":5000}","entries":[{"item_id":"` +
+		strconv.FormatInt(itemID, 10) + `","item_version":1}]}`
 	request := adminRequestAs("u1", http.MethodPost, "/config/v1/releases", body)
 	recorder := httptest.NewRecorder()
 	f.handler.CreateRelease(recorder, request)

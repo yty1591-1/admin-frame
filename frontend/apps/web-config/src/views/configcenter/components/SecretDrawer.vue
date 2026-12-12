@@ -193,7 +193,7 @@ async function confirmGrant() {
   }
 }
 
-async function revokeGrant(grantId: number) {
+async function revokeGrant(grantId: string) {
   if (!props.secret) return;
   await revokeConfigSecretGrantApi(props.secret.id, grantId);
   message.success('已吊销');

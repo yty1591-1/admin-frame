@@ -60,13 +60,13 @@ type apiResponse struct {
 }
 
 type itemDTO struct {
-	ID             int64  `json:"id"`
+	ID             string `json:"id"`
 	CurrentVersion int64  `json:"current_version"`
 	Value          string `json:"value"`
 }
 
 type releaseDTO struct {
-	ID                int64  `json:"id"`
+	ID                string `json:"id"`
 	ReleaseNo         int64  `json:"release_no"`
 	Status            string `json:"status"`
 	SnapshotHash      string `json:"snapshot_hash"`
@@ -228,7 +228,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	}
 	item := decodeData[itemDTO](t, created)
 	status, updated := do(t, http.MethodPut,
-		base+"/config/v1/items/"+strconv.FormatInt(item.ID, 10), "u1",
+		base+"/config/v1/items/"+item.ID, "u1",
 		[]string{"config:write"},
 		map[string]any{"value": "debug", "change_summary": "debug", "expected_version": 1})
 	if status != http.StatusOK {
@@ -248,17 +248,17 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 			map[string]any{"env": "dev", "namespace": "platform", "name": name, "strategy": "all",
 				"entries": []map[string]any{
 					{"item_id": item.ID, "item_version": itemVersion},
-					{"item_id": sensitiveID, "item_version": 1},
+					{"item_id": strconv.FormatInt(sensitiveID, 10), "item_version": 1},
 				}})
 		if status != http.StatusCreated {
 			t.Fatalf("create release %s status = %d (%s)", name, status, envelope.Message)
 		}
 		return decodeData[releaseDTO](t, envelope)
 	}
-	publish := func(releaseID int64) releaseDTO {
+	publish := func(releaseID string) releaseDTO {
 		t.Helper()
 		status, envelope := do(t, http.MethodPost,
-			base+"/config/v1/releases/"+strconv.FormatInt(releaseID, 10)+"/publish", "u3",
+			base+"/config/v1/releases/"+releaseID+"/publish", "u3",
 			[]string{"config:publish"}, map[string]any{})
 		if status != http.StatusOK {
 			t.Fatalf("publish release status = %d (%s)", status, envelope.Message)
@@ -298,8 +298,12 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 		t.Fatalf("sdk value = %q, want debug", got)
 	}
 	snapshot, ok := client.Snapshot()
-	if !ok || snapshot.ReleaseID != publishedA.ID {
-		t.Fatalf("sdk snapshot release = %+v, want %d", snapshot, publishedA.ID)
+	wantReleaseID, err := strconv.ParseInt(publishedA.ID, 10, 64)
+	if err != nil {
+		t.Fatalf("parse published release id: %v", err)
+	}
+	if !ok || snapshot.ReleaseID != wantReleaseID {
+		t.Fatalf("sdk snapshot release = %+v, want %d", snapshot, wantReleaseID)
 	}
 	if _, ok := client.Values()["smtp.password"]; ok {
 		t.Fatal("sensitive value must not be exposed to sdk")
@@ -309,7 +313,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 	}
 
 	// 4. 权限边界：读权限不能发布，未认证请求被拒。
-	publishPath := base + "/config/v1/releases/" + strconv.FormatInt(releaseA.ID, 10) + "/publish"
+	publishPath := base + "/config/v1/releases/" + releaseA.ID + "/publish"
 	if status, _ := do(t, http.MethodPost, publishPath, "u1", []string{"config:read"}, map[string]any{}); status != http.StatusForbidden {
 		t.Fatalf("publish without permission status = %d, want 403", status)
 	}
@@ -319,7 +323,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 
 	// 5. 第二次发布后 SDK 重新拉取，取值随之收敛。
 	status, updated = do(t, http.MethodPut,
-		base+"/config/v1/items/"+strconv.FormatInt(item.ID, 10), "u1",
+		base+"/config/v1/items/"+item.ID, "u1",
 		[]string{"config:write"},
 		map[string]any{"value": "warn", "change_summary": "warn", "expected_version": 2})
 	if status != http.StatusOK {
@@ -336,7 +340,7 @@ func TestAdminAPIAndSDKIntegration(t *testing.T) {
 
 	// 6. 回滚到 A：SDK 再次拉取应回到 A 的取值。
 	status, rolledBack := do(t, http.MethodPost,
-		base+"/config/v1/releases/"+strconv.FormatInt(releaseA.ID, 10)+"/rollback", "u3",
+		base+"/config/v1/releases/"+releaseA.ID+"/rollback", "u3",
 		[]string{"config:publish"}, map[string]any{
 			"reason": "rollback to A",
 		})

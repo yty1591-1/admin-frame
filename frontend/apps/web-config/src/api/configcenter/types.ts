@@ -67,7 +67,7 @@ export interface ConfigItem {
   description: string;
   env: ConfigEnv;
   expires_at?: null | string;
-  id: number;
+  id: string;
   key: string;
   namespace: string;
   owner: string;
@@ -108,8 +108,8 @@ export interface ConfigItemVersion {
   change_summary: string;
   created_at: string;
   created_by: string;
-  id: number;
-  item_id: number;
+  id: string;
+  item_id: string;
   value?: null | string;
   value_hash: string;
   version: number;
@@ -124,7 +124,7 @@ export interface ConfigItemVersionListData {
 
 export interface ConfigReleaseItem {
   config_key: string;
-  item_id: number;
+  item_id: string;
   item_version: number;
   value_hash: string;
 }
@@ -134,7 +134,7 @@ export interface ConfigRelease {
   created_by: string;
   description: string;
   env: ConfigEnv;
-  id: number;
+  id: string;
   items?: ConfigReleaseItem[];
   name: string;
   namespace: string;
@@ -156,7 +156,7 @@ export interface ConfigReleaseListData {
 
 export interface ConfigReleaseCreatePayload {
   description?: string;
-  entries: { item_id: number; item_version: number }[];
+  entries: { item_id: string; item_version: number }[];
   env: ConfigEnv;
   name: string;
   namespace: string;
@@ -184,7 +184,7 @@ export interface ConfigSecret {
   dual_version: boolean;
   env: string;
   fingerprint: string;
-  id: number;
+  id: string;
   name: string;
   namespace: string;
   owner: string;
@@ -208,11 +208,11 @@ export interface ConfigSecretGrant {
   created_at: string;
   created_by: string;
   env: string;
-  id: number;
+  id: string;
   namespace: string;
   permission: string;
   revoked_at?: null | string;
-  secret_id: number;
+  secret_id: string;
   service_identity: string;
 }
 
@@ -228,7 +228,7 @@ export interface ConfigSecretAccess {
 export interface ConfigAuditRecord {
   action: string;
   actor: string;
-  id: number;
+  id: string;
   occurred_at: string;
   result: 'failed' | 'success';
   summary: string;

@@ -231,8 +231,7 @@ admin-v1-configs-items-by-id:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     responses:
       "200":
         description: ok
@@ -269,8 +268,7 @@ admin-v1-configs-items-by-id:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     requestBody:
       required: true
       content:
@@ -316,8 +314,7 @@ admin-v1-configs-items-by-id-transition:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     requestBody:
       required: true
       content:
@@ -362,8 +359,7 @@ admin-v1-configs-items-by-id-versions:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
       - in: query
         name: page
         schema:
@@ -411,8 +407,7 @@ admin-v1-configs-items-by-id-versions-by-version:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
       - in: path
         name: version
         required: true
@@ -565,8 +560,7 @@ admin-v1-configs-releases-by-id:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     responses:
       "200":
         description: ok
@@ -603,8 +597,7 @@ admin-v1-configs-releases-by-id-publish:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     requestBody:
       required: false
       content:
@@ -652,8 +645,7 @@ admin-v1-configs-releases-by-id-rollback:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     requestBody:
       required: true
       content:
@@ -698,8 +690,7 @@ admin-v1-configs-releases-by-id-cancel:
         name: id
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
     requestBody:
       required: true
       content:

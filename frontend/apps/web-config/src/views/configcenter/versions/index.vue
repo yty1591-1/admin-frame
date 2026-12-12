@@ -35,8 +35,8 @@ const router = useRouter();
 
 const env = ref('dev');
 const namespace = ref('platform');
-const itemId = ref<number | undefined>();
-const itemOptions = ref<{ label: string; value: number }[]>([]);
+const itemId = ref<string | undefined>();
+const itemOptions = ref<{ label: string; value: string }[]>([]);
 const currentItem = ref<ConfigItem | null>(null);
 const loading = ref(false);
 const rows = ref<ConfigItemVersion[]>([]);
@@ -80,7 +80,7 @@ async function loadItems() {
     label: item.key,
     value: item.id,
   }));
-  const queryId = Number(route.query.id);
+  const queryId = typeof route.query.id === 'string' ? route.query.id : '';
   if (queryId && data.items.some((item) => item.id === queryId)) {
     itemId.value = queryId;
   } else if (!itemId.value && data.items[0]) {
