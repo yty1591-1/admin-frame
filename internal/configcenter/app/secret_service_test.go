@@ -343,3 +343,22 @@ func TestCountActiveSecretsByEnv(t *testing.T) {
 		t.Fatalf("active count = %d, %v (kept %d)", total, err, active.ID)
 	}
 }
+
+func TestRevokeSecretRequiresReason(t *testing.T) {
+	svc, _ := newSecretService(t)
+	ctx := context.Background()
+	actor := app.Actor{SubjectID: "u-revoke-reason", Channel: "admin", TraceID: "tr-revoke"}
+	secret, err := svc.CreateSecret(ctx, app.CreateSecretInput{
+		Env: "dev", Namespace: "platform", Name: "platform.demo.hmac_key",
+		Owner: "team-platform", Plaintext: "super-secret-value-reason", Actor: actor,
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if _, err := svc.RevokeSecret(ctx, secret.ID, "  ", actor); !errors.Is(err, apperr.ErrBadRequest) {
+		t.Fatalf("blank reason err = %v, want bad request", err)
+	}
+	if _, err := svc.RevokeSecret(ctx, secret.ID, "retire key", actor); err != nil {
+		t.Fatalf("revoke with reason: %v", err)
+	}
+}

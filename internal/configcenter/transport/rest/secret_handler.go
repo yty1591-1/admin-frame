@@ -278,11 +278,14 @@ func (h *Handler) RevokeSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body revokeSecretRequest
-	_ = decodeOptionalJSON(r, &body)
+	if err := decodeJSON(r, &body); err != nil {
+		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
+		return
+	}
 	var secret domain.Secret
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		var cerr error
-		secret, cerr = h.secrets.RevokeSecret(ctx, id, body.Comment, a)
+		secret, cerr = h.secrets.RevokeSecret(ctx, id, body.Reason, a)
 		return cerr
 	})
 	if err != nil {

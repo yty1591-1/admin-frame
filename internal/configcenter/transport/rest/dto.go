@@ -242,7 +242,7 @@ type rotateJSONRequest struct {
 }
 
 type revokeSecretRequest struct {
-	Comment string `json:"comment"`
+	Reason string `json:"reason"`
 }
 
 type secretVersionResponse struct {

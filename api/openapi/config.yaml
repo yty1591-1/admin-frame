@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Config API (console)
-  version: 4.0.0
+  version: 5.0.0
   description: |
     配置台管理接口（`/config/v1`），由 config-api 控制台面承载，不挂在 admin-api。
     破坏性变更须提升本文件 `info.version` 的 **major**。
+    5.0.0：整密钥吊销 `POST /secrets/{id}/revoke` 改为必填 `reason`（1～500 字符），
+    不再接受 `comment`；空 body 或仅传 comment 返回 40000。
     4.0.0：雪花主键（item / release / secret / grant / version 行 id、
     item_id、based_on_release_id 及对应 path 参数）改为 JSON 字符串；
     乐观锁 version、release_no、item_version、指针版本等计数仍为 integer。

@@ -192,14 +192,14 @@ func (s *SecretService) CreateSecret(ctx context.Context, in CreateSecretInput) 
 	return secret, nil
 }
 
-func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, now time.Time, actor Actor, comment string) error {
+func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, now time.Time, actor Actor, reason string) error {
 	if secret.ActiveVersion != nil {
 		_ = s.secrets.UpdateVersionStatus(ctx, secret.ID, *secret.ActiveVersion,
 			domain.SecretVersionActive, domain.SecretVersionRevoked, now)
 	}
 	secret.Status = domain.SecretStatusRevoked
 	return s.requireAudit(ctx, actor, audit.ActionConfigSecretRevoke, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, comment, map[string]string{
+		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, map[string]string{
 			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 		})
 }
@@ -297,9 +297,13 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 	return secret, nil
 }
 
-// RevokeSecret 立即吊销当前生效版本。
-func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, comment string, actor Actor) (domain.Secret, error) {
+// RevokeSecret 立即吊销当前生效版本；reason 必填并写入审计。
+func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, reason string, actor Actor) (domain.Secret, error) {
 	if err := requireActor(actor); err != nil {
+		return domain.Secret{}, err
+	}
+	normalized, err := normalizeAuditReason(reason)
+	if err != nil {
 		return domain.Secret{}, err
 	}
 	secret, err := s.secrets.GetByID(ctx, secretID)
@@ -310,7 +314,7 @@ func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, commen
 		return domain.Secret{}, apperr.Conflict("secret cannot be revoked in current status")
 	}
 	now := s.now().UTC()
-	if err := s.applyRevoke(ctx, &secret, now, actor, comment); err != nil {
+	if err := s.applyRevoke(ctx, &secret, now, actor, normalized); err != nil {
 		return domain.Secret{}, err
 	}
 	expected := secret.Version

@@ -625,7 +625,7 @@ draft ──► active ──► deprecated
 | P1 | 前端接真实接口 | **已完成（本轮）**：web-config 双客户端 `/admin/v1`+`/config/v1`→`:8086`；鉴权接真；配置/发布/密钥/审计 HTTP；`all=true`/`include_value`/`item_count`/`40900`；`VITE_USE_MOCK` 可回退 |
 | P2 | 规划文档滞后 | **已完成（本轮）**：`config-center-plan.md` 升 v0.5，去审批权限/状态机/附录说明与 §7 对齐 |
 | P3 | domain 审批死字段 | **已完成（本轮）**：删除 `SubmittedBy`/`ApprovedBy`/`ApprovedAt`/`ReviewDecision`；仓储停读写；迁移 `000065` 删列与 review 表 |
-| P3 | 整密钥吊销仍用 `comment` | 不在第 3 项五类清单内；与 `reason` 口径不一致，可统一或文档标明例外 |
+| P3 | 整密钥吊销仍用 `comment` | **已完成（本轮）**：`POST /secrets/{id}/revoke` 改为必填 `reason`；config API `5.0.0`；不再接受 `comment` |
 | P3 | `actor_name` 过滤大小写 | 查询为 `actor_name = ?`，依赖库校对；若要对齐「忽略大小写」须改 SQL |
 | P3 | 配置台 UX 边角 | 回滚目标下拉、吊销授权原因弹窗、审计时间范围筛选与 `actor_name` 展示仍可加强 |
 | 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
