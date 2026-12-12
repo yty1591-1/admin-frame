@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"github.com/admin-frame/admin-frame/internal/identity/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
 )
 
@@ -62,5 +64,19 @@ func TestValidateBootstrapPassword(t *testing.T) {
 	}
 	if err := validateBootstrapPassword([]byte("Admin#Bootstrap2026")); err != nil {
 		t.Fatalf("valid password rejected: %v", err)
+	}
+}
+
+func TestResolveRootDisplayName(t *testing.T) {
+	if got := resolveRootDisplayName(""); got != defaultRootDisplayName {
+		t.Fatalf("empty = %q, want default", got)
+	}
+	if got := resolveRootDisplayName("  配置运营  "); got != "配置运营" {
+		t.Fatalf("trimmed = %q", got)
+	}
+	long := strings.Repeat("名", domain.MaxDisplayNameLen+3)
+	got := resolveRootDisplayName(long)
+	if utf8.RuneCountInString(got) != domain.MaxDisplayNameLen {
+		t.Fatalf("truncated runes = %d, want %d", utf8.RuneCountInString(got), domain.MaxDisplayNameLen)
 	}
 }

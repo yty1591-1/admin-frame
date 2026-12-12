@@ -31,5 +31,5 @@ func (n accountDisplayNamer) DisplayName(ctx context.Context, subjectID string) 
 	if err != nil {
 		return "", err
 	}
-	return name, nil
+	return strings.TrimSpace(name), nil
 }

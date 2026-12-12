@@ -59,8 +59,13 @@ func ensureRootAdmin(deps *platform.Deps, boot *configcenterruntime.ConsoleBoots
 		return fmt.Errorf("root admin check: %w", err)
 	}
 	if exists {
+		updated, fillErr := bootstrap.EnsureRootDisplayName(ctx, sqlDB, "")
+		if fillErr != nil {
+			return fmt.Errorf("root admin display name: %w", fillErr)
+		}
 		if deps.Logger != nil {
-			deps.Logger.Info("root admin already present; CONFIG_BOOTSTRAP_ADMIN_* ignored and may be removed")
+			deps.Logger.Info("root admin already present; CONFIG_BOOTSTRAP_ADMIN_* ignored and may be removed",
+				"display_name_filled", updated)
 		}
 		return nil
 	}

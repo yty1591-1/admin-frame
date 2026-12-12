@@ -51,6 +51,9 @@ type Options struct {
 	// Password 初始口令明文；仅在创建根账号时使用，函数返回前会清空调用方传入的副本。
 	// 已有根账号时忽略。禁止写入日志或审计。
 	Password string
+	// DisplayName 根账号展示昵称快照源；空则使用默认「根管理员」。
+	// 仅在账号尚无昵称时写入，不覆盖用户已改昵称。
+	DisplayName string
 	// Service 写入审计事件的服务名，通常取 cfg.Service。
 	Service string
 	// Now 注入时钟，零值取当前 UTC 时间。
@@ -104,6 +107,9 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 		rootID, rootErr := findRootAccountID(ctx, sqlDB)
 		if rootErr != nil {
 			return Result{}, rootErr
+		}
+		if _, fillErr := EnsureRootDisplayName(ctx, sqlDB, opts.DisplayName); fillErr != nil {
+			return Result{}, fillErr
 		}
 		return Result{AccountID: rootID, Created: false}, nil
 	}
@@ -159,12 +165,16 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 		if err := tx.Commit(); err != nil {
 			return Result{}, fmt.Errorf("bootstrap: commit: %w", err)
 		}
+		if _, fillErr := EnsureRootDisplayName(ctx, sqlDB, opts.DisplayName); fillErr != nil {
+			return Result{}, fillErr
+		}
 		return Result{AccountID: existingRoot, Created: false}, nil
 	case !errors.Is(rootErr, sql.ErrNoRows):
 		return Result{}, fmt.Errorf("bootstrap: recheck root: %w", rootErr)
 	}
 
-	created, err := ensureAccount(ctx, tx, protector, accountID, index, subject, now)
+	displayName := resolveRootDisplayName(opts.DisplayName)
+	created, err := ensureAccount(ctx, tx, protector, accountID, index, subject, displayName, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -198,6 +208,10 @@ func EnsureAdmin(ctx context.Context, sqlDB *sql.DB, protector persistence.Subje
 
 	if err := tx.Commit(); err != nil {
 		return Result{}, fmt.Errorf("bootstrap: commit: %w", err)
+	}
+	// 复用已有账号（非新建）时补齐空昵称；新建路径 INSERT 已写入，UPDATE 影响 0 行。
+	if _, fillErr := EnsureRootDisplayName(ctx, sqlDB, opts.DisplayName); fillErr != nil {
+		return Result{}, fillErr
 	}
 	return Result{AccountID: accountID, Created: created}, nil
 }
@@ -262,7 +276,7 @@ func clearBytes(buf []byte) {
 }
 
 // ensureAccount 在账号不存在时创建根账号；存在时返回 false。软删账号视为已占用唯一键，直接报错。
-func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.SubjectProtector, accountID int64, index, subject string, now time.Time) (bool, error) {
+func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.SubjectProtector, accountID int64, index, subject, displayName string, now time.Time) (bool, error) {
 	var (
 		existingID    int64
 		existingIndex string
@@ -306,8 +320,8 @@ func ensureAccount(ctx context.Context, tx *sql.Tx, protector persistence.Subjec
 			(id, channel, subject_index, subject_ciphertext, display_name, status,
 			 token_version, version, merchant_id, password_updated_at, locked_until,
 			 must_change_password, is_root, created_at, updated_at, deleted_at)
-			VALUES (?, ?, ?, ?, '', 'active', 1, 1, ?, ?, NULL, 1, 1, ?, ?, NULL)`,
-			accountID, bootstrapChannel, index, ciphertext, bootstrapMerchantID, now, now, now,
+			VALUES (?, ?, ?, ?, ?, 'active', 1, 1, ?, ?, NULL, 1, 1, ?, ?, NULL)`,
+			accountID, bootstrapChannel, index, ciphertext, displayName, bootstrapMerchantID, now, now, now,
 		); execErr != nil {
 			return false, fmt.Errorf("bootstrap: insert account: %w", execErr)
 		}

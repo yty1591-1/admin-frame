@@ -618,7 +618,7 @@ draft ──► active ──► deprecated
 
 #### 真实缺口（对账后勿重复开工主路径）
 
-后端 §7 主能力已齐；剩余是文档漂移、边角清理与前端接真：
+后端 §7 主能力已齐；对账缺口表已清空。本机联调见 [admin-console-acceptance.md](./admin-console-acceptance.md)（2026-12-12：迁移 000065 干净重建，冒烟与 actor_name 落库均已通过）。
 
 | 优先级 | 缺口 | 说明 |
 |---|---|---|
@@ -627,6 +627,7 @@ draft ──► active ──► deprecated
 | P3 | domain 审批死字段 | **已完成（本轮）**：删除 `SubmittedBy`/`ApprovedBy`/`ApprovedAt`/`ReviewDecision`；仓储停读写；迁移 `000065` 删列与 review 表 |
 | P3 | 整密钥吊销仍用 `comment` | **已完成（本轮）**：`POST /secrets/{id}/revoke` 改为必填 `reason`；config API `5.0.0`；不再接受 `comment` |
 | P3 | `actor_name` 过滤大小写 | **已完成（本轮）**：查询改为 `LOWER(actor_name) = LOWER(?)`，与「精确匹配且忽略大小写」口径一致 |
+| P3 | 根账号空 `display_name` 导致审计无 `actor_name` | **已完成（本轮）**：引导默认写入「根管理员」；已有根账号空昵称启动幂等补齐；不覆盖用户已改昵称 |
 | P3 | 配置台 UX 边角 | **已完成（本轮）**：回滚目标下拉（path id=历史快照）、吊销授权 420 原因弹窗、审计时间范围（默认 7 天）+ `actor_name` 筛选/展示 |
 | 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
 
@@ -697,8 +698,8 @@ config-api 从部署环境读取 `CONFIGCENTER_ENV`、`ADMIN_FRAME_DB_DRIVER`、
 
 已定方案 A（启动落库 + 强制改密）：
 
-1. config-api 补齐配置并验证身份依赖后检查根账号。库中无根账号时，单事务创建账号（主体加密）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。并发启动以数据库唯一约束保证全库只有一个根账号。
-2. 库中已有根账号时完全忽略环境变量，环境变量变更也不会覆盖，启动日志提示可移除。
+1. config-api 补齐配置并验证身份依赖后检查根账号。库中无根账号时，单事务创建账号（主体加密、默认展示名「根管理员」）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。并发启动以数据库唯一约束保证全库只有一个根账号。
+2. 库中已有根账号时完全忽略环境变量，环境变量变更也不会覆盖，启动日志提示可移除；若根账号 `display_name` 仍为空则幂等补齐默认展示名（不覆盖用户已设置昵称），保证后续审计可落 `actor_name`。
 3. 无根账号且环境变量缺失或口令不满足密码策略：prod-like 环境启动失败（失败关闭），不提供默认值。
 4. 首次登录返回 `password_change_ticket`（现有流程：5 分钟、一次性）；前端进入改密引导页，调 A2 完成改密。新口令须满足策略且不得等于初始口令；成功后清除标记、撤销旧会话、签发令牌（或进入 MFA 绑定）。
 5. 改密完成前该账号拿不到任何访问令牌，功能上等同于「改密成功后才成为超级管理员」；初始口令在改密后即失效。
