@@ -116,8 +116,7 @@
 
 - 内部拉取与本地灾备快照 JSON **必填** `schema_version`（本期恒为 `2`）。`Values` 为 `map[string]json.RawMessage`（原生 JSON，非字符串包一层）。
 - 缺失或小于 2：客户端丢弃本地缓存并重新拉取；不把旧 `map[string]string` 解读为 typed 值。
-- 迁移 `000066` 将 `value_text` 转为 `value_json` 后，**历史行的 `value_hash` 仍可能是旧文本哈希**；Task 3 对 legacy 展示串的过渡兼容在 `schema_version=2` 后已结束。部署后须对受影响 env/namespace **重新发布或重建生效快照**，使条目 `value_hash` 与 canonical JSON 一致，否则客户端完整性校验失败。
-- 部署顺序与冒烟见 [config-center runbook](../../runbooks/config-center.md#原生-json-值模型schema_version2)。
+- 迁移 `000066` 将 `value_text` 转为 `value_json` 后，**历史行的 `value_hash` 仍可能是旧文本哈希**；Task 3 对 legacy 展示串的过渡兼容在 `schema_version=2` 后已结束。快照 Load / 发布组装 **必须** 按 `ValueJSON` 重算条目哈希与 `snapshot_hash`，禁止照抄存量 `value_hash`。部署后仍建议对受影响 env/namespace **重新发布或重建生效快照**，把 release 行落成 canonical 哈希；顺序见 [config-center runbook](../../runbooks/config-center.md#原生-json-值模型schema_version2)。
 
 ## 3. 枚举
 

@@ -96,7 +96,7 @@
 
 - 一次 SQL：全表按当时 `value_type` 将 `value_text` 转写为 `value_json`。
 - 版本行就地改写（编码升级，不新增业务版本号）；迁移 `000066` **不**重算历史 `value_hash`（列注释改为 SHA-256(canonical value_json)，存量仍可能是旧文本哈希）。
-- 部署后须对受影响 env/namespace **重新发布或按生效指针重建快照**，使条目 `value_hash` 与 canonical JSON 对齐，并提供带 `schema_version=2` 的生效快照。
+- 对齐发生在快照 Load / 发布组装（按 `ValueJSON` 现场重算），禁止空 republish 照抄旧哈希；部署顺序：migrate → config-api → 对齐/重建生效快照 → 再滚动业务与 web-config。
 - 键元数据升格（`json`→`array`/`map` 及 `validation_json`）由声明注册 / 启动对账在同发布中更新，不依赖手工改库。
 - 无法解析：事务失败回滚，禁止半新半旧。
 

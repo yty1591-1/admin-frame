@@ -114,9 +114,9 @@
 ### 部署顺序
 
 1. **DB**：执行迁移至含 `000066`（干净库或存量均可；脏 bool / 非法 json 会使 up 失败，先在 staging 试跑）。
-2. **config-api**：部署只发 `schema_version=2` 快照的版本；启动补齐与发布路径写 `value_json`。
-3. **业务进程与 web-config**：再滚动；旧客户端遇非字符串 JSON 或新客户端遇无 `schema_version` 的本地缓存均 fail-fast / 丢弃重拉。
-4. **哈希对齐（必做）**：迁移不重算历史 `value_hash`；Task 3 对 legacy 展示串的过渡期在 `schema_version=2` 后已结束。对每个受影响 env/namespace **重新发布一次，或按生效指针重建快照**，使条目哈希与 canonical JSON 一致，否则客户端完整性校验失败。
+2. **config-api**：部署会按 `ValueJSON` 重算条目 `value_hash` / `snapshot_hash` 的版本（快照 Load、CreateRelease、bootstrap、reset-defaults、rollback）；启动补齐与发布路径写 `value_json`。
+3. **对齐 / 重建生效快照（必做）**：迁移 **不** 重算历史 `item_version.value_hash`。对齐发生在 **快照组装与发布组装**（按 `ValueJSON` 现场重算），不是「空 republish 照抄旧哈希」。对每个受影响 env/namespace 重新发布一次（或走 bootstrap/reset 重建），把 release 行写入 canonical 哈希；仅靠旧二进制空 republish **无法** 愈合。
+4. **业务进程与 web-config**：对齐完成后再滚动；旧客户端遇非字符串 JSON 或新客户端遇无 `schema_version` 的本地缓存均 fail-fast / 丢弃重拉。
 
 ### 冒烟（四键）
 
