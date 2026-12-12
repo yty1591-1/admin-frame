@@ -1,8 +1,8 @@
 package app_test
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -20,7 +20,7 @@ var testActor = app.Actor{SubjectID: "admin-1", ActorType: "user", Channel: "adm
 func TestCreateItemWithValue(t *testing.T) {
 	service, repos, emitter := newItemService(t)
 	ctx := context.Background()
-	value := "30s"
+	value := jsonString("30s")
 
 	item, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: testActor,
@@ -75,7 +75,7 @@ func TestCreateItemSnapshotsDisplayName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new item service: %v", err)
 	}
-	value := "30s"
+	value := jsonString("30s")
 	if _, err := service.CreateItem(context.Background(), app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: testActor,
 	}); err != nil {
@@ -94,7 +94,7 @@ func TestCreateItemSnapshotsDisplayName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new item service: %v", err)
 	}
-	level := "info"
+	level := jsonString("info")
 	if _, err := denied.CreateItem(context.Background(), app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "log.level", Value: &level, Actor: testActor,
 	}); err == nil {
@@ -112,14 +112,14 @@ func TestCreateItemRejectsUndeclaredAndInvalid(t *testing.T) {
 		t.Fatal("undeclared key must be rejected")
 	}
 
-	invalidEnum := "trace"
+	invalidEnum := jsonString("trace")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "log.level", Value: &invalidEnum, Actor: testActor,
 	}); err == nil {
 		t.Fatal("enum violation must be rejected")
 	}
 
-	outOfRange := "99"
+	outOfRange := json.RawMessage(`99`)
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.retries", Value: &outOfRange, Actor: testActor,
 	}); err == nil {
@@ -147,7 +147,7 @@ func TestCreateItemSensitive(t *testing.T) {
 		t.Fatalf("sensitive item mismatch: %+v", item)
 	}
 
-	secret := "p@ssw0rd"
+	secret := jsonString("p@ssw0rd")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "smtp.password", Value: &secret, Actor: testActor,
 	}); err == nil {
@@ -169,7 +169,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 	service, repos, emitter := newItemService(t)
 	ctx := context.Background()
 
-	first := "10s"
+	first := jsonString("10s")
 	item, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &first, Actor: testActor,
 	})
@@ -178,7 +178,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 	}
 
 	updated, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: "20s",
+		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: jsonString("20s"),
 		ChangeSummary: "调大超时", Actor: testActor,
 	})
 	if err != nil {
@@ -199,7 +199,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 	// 陈旧版本号：追加版本后 CAS 失败。
 	stale := item.Version
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: "30s",
+		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: jsonString("30s"),
 		ExpectedVersion: &stale, Actor: testActor,
 	}); err == nil {
 		t.Fatal("stale expected version must fail")
@@ -223,7 +223,7 @@ func TestUpdateValueAppendsVersionAndUsesCAS(t *testing.T) {
 func TestTransitionItemStateMachine(t *testing.T) {
 	service, _, emitter := newItemService(t)
 	ctx := context.Background()
-	value := "10s"
+	value := jsonString("10s")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: testActor,
 	}); err != nil {
@@ -266,7 +266,7 @@ func TestTransitionItemStateMachine(t *testing.T) {
 	}
 
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: "40s", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: jsonString("40s"), Actor: testActor,
 	}); err == nil {
 		t.Fatal("archived item must not accept new values")
 	}
@@ -298,54 +298,54 @@ func TestSwitchRequiresRelatedKeys(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	on := "true"
+	on := json.RawMessage(`true`)
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: &on, Actor: testActor,
 	}); !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("switch true without related keys must be bad request, got %v", err)
 	}
-	off := "false"
+	off := json.RawMessage(`false`)
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: &off, Actor: testActor,
 	}); err != nil {
 		t.Fatalf("switch false: %v", err)
 	}
 
-	host := "smtp.example"
+	host := jsonString("smtp.example")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: &host, Actor: testActor,
 	}); err != nil {
 		t.Fatalf("create host: %v", err)
 	}
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "true", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: json.RawMessage(`true`), Actor: testActor,
 	}); !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("missing port must be bad request, got %v", err)
 	}
-	port := "25"
+	port := jsonString("25")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "smtp.port", Value: &port, Actor: testActor,
 	}); err != nil {
 		t.Fatalf("create port: %v", err)
 	}
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "true", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: json.RawMessage(`true`), Actor: testActor,
 	}); err != nil {
 		t.Fatalf("turn on: %v", err)
 	}
 
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: "   ", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: jsonString("   "), Actor: testActor,
 	}); !errors.Is(err, apperr.ErrBadRequest) {
 		t.Fatalf("blank related key must be bad request, got %v", err)
 	}
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: "false", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "notification.email.enabled", Value: json.RawMessage(`false`), Actor: testActor,
 	}); err != nil {
 		t.Fatalf("turn off: %v", err)
 	}
 	if _, err := service.UpdateValue(ctx, app.UpdateValueInput{
-		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: "", Actor: testActor,
+		Env: "dev", Namespace: "platform", Key: "smtp.host", Value: jsonString(""), Actor: testActor,
 	}); err != nil {
 		t.Fatalf("clear host after switch off: %v", err)
 	}

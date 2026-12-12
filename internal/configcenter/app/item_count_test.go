@@ -13,13 +13,13 @@ import (
 func TestCountItemsByEnv(t *testing.T) {
 	service, repos, _ := newItemService(t)
 	ctx := context.Background()
-	value := "30s"
+	value := jsonString("30s")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: testActor,
 	}); err != nil {
 		t.Fatalf("create timeout: %v", err)
 	}
-	level := "info"
+	level := jsonString("info")
 	if _, err := service.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "log.level", Value: &level, Actor: testActor,
 	}); err != nil {

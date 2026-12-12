@@ -66,7 +66,7 @@ func TestOverview(t *testing.T) {
 
 	ctx := context.Background()
 	actor := app.Actor{SubjectID: "admin-1", Channel: "admin", TraceID: "trace-overview"}
-	value := "10s"
+	value := json.RawMessage(`"10s"`)
 	item, err := items.CreateItem(ctx, app.CreateItemInput{
 		Env: "dev", Namespace: "platform", Key: "http.timeout", Value: &value, Actor: actor,
 	})

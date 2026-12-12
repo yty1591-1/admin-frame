@@ -190,24 +190,64 @@ func (h *Handler) ListDeclaredKeys(w http.ResponseWriter, r *http.Request) {
 	items := make([]declaredKeyView, 0, len(specs))
 	for _, keySpec := range specs {
 		_, hot := hotSet[keySpec.Key]
-		defaultText, _ := keySpec.LegacyJSONText(keySpec.Default)
-		items = append(items, declaredKeyView{
-			Key:          keySpec.Key,
-			Group:        keySpec.Group,
-			ValueType:    string(keySpec.ValueType),
-			Default:      defaultText,
-			Description:  keySpec.Description,
-			Owner:        keySpec.Owner,
-			ReloadMode:   string(keySpec.EffectiveReloadMode()),
-			HotWhitelist: hot,
-			Sensitive:    keySpec.Sensitive,
-			Required:     keySpec.Required,
-			Deprecated:   keySpec.Deprecated,
-			Enum:         keySpec.Enum,
-			RelatedKeys:  keySpec.RelatedKeys,
-		})
+		items = append(items, toDeclaredKeyView(keySpec, hot))
 	}
 	apiresp.OK(w, declaredKeyListResponse{Items: items, Total: len(items)}, traceID)
+}
+
+// toDeclaredKeyView 将 KeySpec 映射为声明目录视图（含复合类型约束）。
+func toDeclaredKeyView(keySpec domain.KeySpec, hot bool) declaredKeyView {
+	view := declaredKeyView{
+		Key:          keySpec.Key,
+		Group:        keySpec.Group,
+		ValueType:    string(keySpec.ValueType),
+		Default:      cloneRaw(keySpec.Default),
+		Description:  keySpec.Description,
+		Owner:        keySpec.Owner,
+		ReloadMode:   string(keySpec.EffectiveReloadMode()),
+		HotWhitelist: hot,
+		Sensitive:    keySpec.Sensitive,
+		Required:     keySpec.Required,
+		Deprecated:   keySpec.Deprecated,
+		Enum:         keySpec.Enum,
+		RelatedKeys:  keySpec.RelatedKeys,
+		UniqueItems:  keySpec.UniqueItems,
+		MinItems:     keySpec.MinItems,
+		MaxItems:     keySpec.MaxItems,
+		MinKeys:      keySpec.MinKeys,
+		MaxKeys:      keySpec.MaxKeys,
+	}
+	if keySpec.ElementType != "" {
+		view.ElementType = string(keySpec.ElementType)
+	}
+	if keySpec.MapValueType != "" {
+		view.MapValueType = string(keySpec.MapValueType)
+	}
+	if len(keySpec.ObjectFields) > 0 {
+		view.ObjectFields = make([]objectFieldView, 0, len(keySpec.ObjectFields))
+		for _, field := range keySpec.ObjectFields {
+			view.ObjectFields = append(view.ObjectFields, objectFieldView{
+				Name:      field.Name,
+				ValueType: string(field.ValueType),
+				Required:  field.Required,
+				Enum:      field.Enum,
+				MinInt:    field.MinInt,
+				MaxInt:    field.MaxInt,
+				MinNumber: field.MinNumber,
+				MaxNumber: field.MaxNumber,
+				Pattern:   field.Pattern,
+			})
+		}
+	}
+	return view
+}
+
+// cloneRaw 复制 RawMessage，避免响应与声明共享底层切片。
+func cloneRaw(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	return append(json.RawMessage(nil), raw...)
 }
 
 // toItemView 聚合 → 元数据视图（不含值）。
@@ -244,11 +284,7 @@ func (h *Handler) itemDetail(ctx context.Context, item domain.Item) (itemRespons
 	}
 	view.ValueHash = version.ValueHash
 	if !item.Sensitive {
-		value, valueErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
-		if valueErr != nil {
-			return itemResponse{}, valueErr
-		}
-		view.Value = &value
+		view.Value = cloneRaw(version.ValueJSON)
 	}
 	return view, nil
 }
@@ -294,8 +330,7 @@ func (h *Handler) ListItems(w http.ResponseWriter, r *http.Request) {
 	for _, item := range items {
 		view := toItemView(item)
 		if current, ok := values[item.ID]; ok {
-			value := current.Text
-			view.Value = &value
+			view.Value = cloneRaw(current.Value)
 			view.ValueHash = current.Hash
 		}
 		views = append(views, view)
@@ -318,13 +353,18 @@ func (h *Handler) CreateItem(w http.ResponseWriter, r *http.Request) {
 		apiresp.FromError(w, apperr.BadRequest(err.Error()), traceID)
 		return
 	}
+	var value *json.RawMessage
+	if body.Value != nil {
+		copied := cloneRaw(body.Value)
+		value = &copied
+	}
 	var item domain.Item
 	err = h.withinTx(r.Context(), func(ctx context.Context) error {
 		created, createErr := h.items.CreateItem(ctx, app.CreateItemInput{
 			Env:           body.Env,
 			Namespace:     body.Namespace,
 			Key:           body.Key,
-			Value:         body.Value,
+			Value:         value,
 			Description:   body.Description,
 			Owner:         body.Owner,
 			Status:        domain.ItemStatus(body.Status),
@@ -403,7 +443,7 @@ func (h *Handler) UpdateValue(w http.ResponseWriter, r *http.Request) {
 			Env:             current.Env,
 			Namespace:       current.Namespace,
 			Key:             current.Key,
-			Value:           *body.Value,
+			Value:           cloneRaw(body.Value),
 			ChangeSummary:   body.ChangeSummary,
 			ExpectedVersion: body.ExpectedVersion,
 			Actor:           auditActor,
@@ -479,7 +519,7 @@ func (h *Handler) TransitionItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // toVersionView 版本 → 视图；敏感项不输出 value。
-func toVersionView(version domain.ItemVersion, valueType domain.ValueType, sensitive bool) itemVersionResponse {
+func toVersionView(version domain.ItemVersion, _ domain.ValueType, sensitive bool) itemVersionResponse {
 	view := itemVersionResponse{
 		ID:            formatID(version.ID),
 		ItemID:        formatID(version.ItemID),
@@ -490,14 +530,7 @@ func toVersionView(version domain.ItemVersion, valueType domain.ValueType, sensi
 		CreatedAt:     formatTime(version.CreatedAt),
 	}
 	if !sensitive {
-		value, err := domain.LegacyDisplayText(valueType, version.ValueJSON)
-		if err != nil {
-			// 非法存量极少见；回退 compact JSON 文本以免整页失败。
-			fallback := string(version.ValueJSON)
-			view.Value = &fallback
-		} else {
-			view.Value = &value
-		}
+		view.Value = cloneRaw(version.ValueJSON)
 	}
 	return view
 }

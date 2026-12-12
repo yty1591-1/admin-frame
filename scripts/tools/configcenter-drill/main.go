@@ -129,7 +129,7 @@ func run(outDir, envName, namespace, dsn string) error {
 	}
 
 	const updateKey = "log.level"
-	const updateValue = "debug"
+	updateValue := json.RawMessage(`"debug"`)
 	item, err := repos.Items.GetByKey(ctx, envName, namespace, updateKey)
 	if err != nil {
 		return fmt.Errorf("get item %s: %w", updateKey, err)
@@ -201,14 +201,15 @@ func run(outDir, envName, namespace, dsn string) error {
 	if err != nil {
 		return fmt.Errorf("load cache: %w", err)
 	}
+	wantText := configclient.ValueAsString(updateValue)
 	cacheOK := loaded.ValidateIntegrity() == nil &&
-		configclient.ValueAsString(loaded.Values[updateKey]) == updateValue
+		configclient.ValueAsString(loaded.Values[updateKey]) == wantText
 
 	ev := evidence{
 		StartedAt: started.Format(time.RFC3339), FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		Env: envName, Namespace: namespace,
 		BootstrapReleaseID: seedResult.ReleaseID, BootstrapItemCount: seedResult.ItemCount,
-		UpdatedKey: updateKey, UpdatedValue: updateValue,
+		UpdatedKey: updateKey, UpdatedValue: wantText,
 		PublishedReleaseID: published.ID, RollbackReleaseID: rollback.ID,
 		ActiveAfterRollback: activeID, PulledValue: configclient.ValueAsString(pulled.Values[updateKey]),
 		CacheDir: cacheDir, CacheVerified: cacheOK, Result: "pass",

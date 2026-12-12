@@ -50,6 +50,44 @@ components:
         total:
           type: integer
 
+    ConfigValueType:
+      type: string
+      description: 配置值类型；array/map/object 为复合类型。
+      enum: [string, int, number, bool, duration, json, array, map, object]
+
+    ConfigScalarValueType:
+      type: string
+      description: 可用于 array 元素 / map 值 / object 子字段的标量类型。
+      enum: [string, int, number, bool, duration]
+
+    ConfigObjectField:
+      type: object
+      description: object 类型的子字段声明（不嵌套 array/map/object）。
+      required: [name, value_type]
+      properties:
+        name:
+          type: string
+        value_type:
+          $ref: "#/components/schemas/ConfigScalarValueType"
+        required:
+          type: boolean
+        enum:
+          type: array
+          items:
+            type: string
+        min_int:
+          type: integer
+          format: int64
+        max_int:
+          type: integer
+          format: int64
+        min_number:
+          type: number
+        max_number:
+          type: number
+        pattern:
+          type: string
+
     ConfigDeclaredKey:
       type: object
       description: 代码 key spec 声明（不含敏感默认值）。
@@ -60,11 +98,10 @@ components:
           type: string
           description: 分组，配置项页按它折叠。未显式声明时取键名最后一个点之前的部分。
         value_type:
-          type: string
-          enum: [string, int, number, bool, duration, json]
+          $ref: "#/components/schemas/ConfigValueType"
         default:
-          type: string
-          description: 代码默认值；敏感键为空。
+          description: 代码默认值（任意 JSON）；敏感键省略或为空。
+          nullable: true
         description:
           type: string
         owner:
@@ -93,6 +130,34 @@ components:
           items:
             type: string
           description: 仅 bool 键使用。开关为 true 时这些键必须非空。
+        element_type:
+          allOf:
+            - $ref: "#/components/schemas/ConfigScalarValueType"
+          description: 仅 value_type=array 有意义。
+        map_value_type:
+          allOf:
+            - $ref: "#/components/schemas/ConfigScalarValueType"
+          description: 仅 value_type=map 有意义。
+        unique_items:
+          type: boolean
+          description: 仅 array；为 true 时按 canonical JSON 去重。
+        min_items:
+          type: integer
+          description: 仅 array 长度下界。
+        max_items:
+          type: integer
+          description: 仅 array 长度上界。
+        min_keys:
+          type: integer
+          description: 仅 map 键数量下界。
+        max_keys:
+          type: integer
+          description: 仅 map 键数量上界。
+        object_fields:
+          type: array
+          description: 仅 value_type=object 有意义。
+          items:
+            $ref: "#/components/schemas/ConfigObjectField"
       required: [key, group, value_type, description, owner, reload_mode, hot_whitelist, sensitive, required, deprecated]
 
     ConfigDeclaredKeyListData:
@@ -123,8 +188,7 @@ components:
           type: string
           description: 小写点分配置键（如 http.timeout）。
         value_type:
-          type: string
-          enum: [string, int, number, bool, duration, json]
+          $ref: "#/components/schemas/ConfigValueType"
         description:
           type: string
         owner:
@@ -161,9 +225,10 @@ components:
           type: string
           description: 当前版本值的 SHA-256。详情含敏感项也返回；列表仅 include_value=true 的非敏感项返回。
         value:
-          type: string
+          description: |
+            仅非敏感项返回当前值（任意 JSON）。列表还要求 include_value=true。
+            敏感项不出现该字段。
           nullable: true
-          description: 仅非敏感项返回当前值。列表还要求 include_value=true。敏感项不出现该字段。
       required:
         - id
         - env
@@ -207,9 +272,8 @@ components:
           type: string
           description: 必须已在代码 key spec 声明；未声明返回 40000。
         value:
-          type: string
+          description: 可选初始值（任意 JSON）；提供时同时写入版本 1。
           nullable: true
-          description: 可选初始值；提供时同时写入版本 1。
         description:
           type: string
         owner:
@@ -230,8 +294,7 @@ components:
       required: [value]
       properties:
         value:
-          type: string
-          description: 只追加新版本，不原地修改。
+          description: 只追加新版本，不原地修改；任意 JSON。
         change_summary:
           type: string
         expected_version:
@@ -281,9 +344,8 @@ components:
           type: string
           format: date-time
         value:
-          type: string
+          description: 列表与单版本都返回（任意 JSON）。仅非敏感项出现；敏感项不出现该字段。
           nullable: true
-          description: 列表与单版本都返回。仅非敏感项出现；敏感项不出现该字段。
       required: [id, item_id, version, value_hash, created_by, created_at]
 
     ConfigItemVersionListData:

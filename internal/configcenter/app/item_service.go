@@ -1,11 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,7 +57,7 @@ type CreateItemInput struct {
 	Env           string
 	Namespace     string
 	Key           string
-	Value         *string
+	Value         *json.RawMessage
 	Description   string
 	Owner         string
 	Status        domain.ItemStatus
@@ -84,14 +84,10 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 	if in.Value != nil && keySpec.Sensitive {
 		return domain.Item{}, apperr.BadRequest("sensitive key values are managed by config_secret (M2)")
 	}
-	nextValue := ""
+	var nextValue json.RawMessage
 	if in.Value != nil {
-		nextValue = *in.Value
-		raw, err := keySpec.LegacyTextJSON(nextValue)
-		if err != nil {
-			return domain.Item{}, apperr.BadRequest(err.Error())
-		}
-		if err := keySpec.ValidateValue(raw); err != nil {
+		nextValue = append(json.RawMessage(nil), (*in.Value)...)
+		if err := keySpec.ValidateValue(nextValue); err != nil {
 			return domain.Item{}, apperr.BadRequest(err.Error())
 		}
 	}
@@ -150,11 +146,7 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 		"current_version": fmt.Sprintf("%d", item.CurrentVersion),
 	}
 	if in.Value != nil {
-		raw, rawErr := keySpec.LegacyTextJSON(*in.Value)
-		if rawErr != nil {
-			return domain.Item{}, apperr.BadRequest(rawErr.Error())
-		}
-		version, err := buildVersion(s.ids, item, 1, raw, in.ChangeSummary, in.Actor.SubjectID, now)
+		version, err := buildVersion(s.ids, item, 1, nextValue, in.ChangeSummary, in.Actor.SubjectID, now)
 		if err != nil {
 			return domain.Item{}, err
 		}
@@ -176,7 +168,7 @@ type UpdateValueInput struct {
 	Env             string
 	Namespace       string
 	Key             string
-	Value           string
+	Value           json.RawMessage
 	ChangeSummary   string
 	ExpectedVersion *int64
 	Actor           Actor
@@ -204,14 +196,11 @@ func (s *ItemService) UpdateValue(ctx context.Context, in UpdateValueInput) (dom
 	if item.Status == domain.ItemStatusArchived {
 		return domain.Item{}, apperr.Conflict("archived item is terminal and cannot accept new values")
 	}
-	raw, err := keySpec.LegacyTextJSON(in.Value)
-	if err != nil {
-		return domain.Item{}, apperr.BadRequest(err.Error())
-	}
+	raw := append(json.RawMessage(nil), in.Value...)
 	if err := keySpec.ValidateValue(raw); err != nil {
 		return domain.Item{}, apperr.BadRequest(err.Error())
 	}
-	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, in.Value); err != nil {
+	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, raw); err != nil {
 		return domain.Item{}, err
 	}
 
@@ -355,8 +344,8 @@ const ListKeywordMaxRunes = 64
 
 // ItemCurrentValue 是列表在 include_value 时附带的当前值。
 type ItemCurrentValue struct {
-	Text string
-	Hash string
+	Value json.RawMessage
+	Hash  string
 }
 
 // List 按环境、命名空间、状态与关键字列出配置键。
@@ -403,17 +392,12 @@ func (s *ItemService) CurrentValues(ctx context.Context, items []domain.Item) (m
 	if err != nil {
 		return nil, translate(err)
 	}
-	types := make(map[int64]domain.ValueType, len(items))
-	for _, item := range items {
-		types[item.ID] = item.ValueType
-	}
 	out := make(map[int64]ItemCurrentValue, len(loaded))
 	for id, version := range loaded {
-		text, textErr := domain.LegacyDisplayText(types[id], version.ValueJSON)
-		if textErr != nil {
-			return nil, apperr.Internal("decode current value failed", textErr)
+		out[id] = ItemCurrentValue{
+			Value: append(json.RawMessage(nil), version.ValueJSON...),
+			Hash:  version.ValueHash,
 		}
-		out[id] = ItemCurrentValue{Text: text, Hash: version.ValueHash}
 	}
 	return out, nil
 }
@@ -430,7 +414,7 @@ func (s *ItemService) ListVersions(ctx context.Context, itemID int64, limit, off
 // ensureRelatedValues 保证开关为 true 时，其关联键在同一环境与命名空间下非空。
 //
 // 两条路径都要拦：把开关写成 true，或在开关已为 true 时把关联键写成空。
-func (s *ItemService) ensureRelatedValues(ctx context.Context, env, namespace, key, nextValue string) error {
+func (s *ItemService) ensureRelatedValues(ctx context.Context, env, namespace, key string, nextValue json.RawMessage) error {
 	keySpec, ok := s.specs.Lookup(namespace, key)
 	if !ok {
 		return nil
@@ -441,12 +425,11 @@ func (s *ItemService) ensureRelatedValues(ctx context.Context, env, namespace, k
 	return s.ensureRelatedKeyStaysFilled(ctx, env, namespace, key, nextValue)
 }
 
-func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace string, keySpec domain.KeySpec, nextValue string) error {
+func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace string, keySpec domain.KeySpec, nextValue json.RawMessage) error {
 	if keySpec.ValueType != domain.ValueTypeBool || len(keySpec.RelatedKeys) == 0 {
 		return nil
 	}
-	on, err := strconv.ParseBool(nextValue)
-	if err != nil || !on {
+	if !jsonBoolTrue(nextValue) {
 		return nil
 	}
 	var missing []string
@@ -455,7 +438,7 @@ func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace 
 		if valueErr != nil {
 			return valueErr
 		}
-		if strings.TrimSpace(value) == "" {
+		if jsonValueEmpty(value) {
 			missing = append(missing, related)
 		}
 	}
@@ -466,8 +449,8 @@ func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace 
 		"switch %q requires non-empty related keys: %s", keySpec.Key, strings.Join(missing, ", ")))
 }
 
-func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, namespace, key, nextValue string) error {
-	if strings.TrimSpace(nextValue) != "" {
+func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, namespace, key string, nextValue json.RawMessage) error {
+	if !jsonValueEmpty(nextValue) {
 		return nil
 	}
 	var blocking []string
@@ -479,8 +462,7 @@ func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, name
 		if err != nil {
 			return err
 		}
-		on, parseErr := strconv.ParseBool(value)
-		if parseErr != nil || !on {
+		if !jsonBoolTrue(value) {
 			continue
 		}
 		blocking = append(blocking, keySpec.Key)
@@ -492,29 +474,47 @@ func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, name
 		"related key %q cannot be empty while switches are true: %s", key, strings.Join(blocking, ", ")))
 }
 
-func (s *ItemService) currentValue(ctx context.Context, env, namespace, key string) (string, error) {
+func (s *ItemService) currentValue(ctx context.Context, env, namespace, key string) (json.RawMessage, error) {
 	item, err := s.items.GetByKey(ctx, env, namespace, key)
 	if errors.Is(err, domain.ErrNotFound) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", translate(err)
+		return nil, translate(err)
 	}
 	if item.CurrentVersion <= 0 {
-		return "", nil
+		return nil, nil
 	}
 	version, err := s.items.GetVersion(ctx, item.ID, item.CurrentVersion)
 	if errors.Is(err, domain.ErrNotFound) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", translate(err)
+		return nil, translate(err)
 	}
-	text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
-	if textErr != nil {
-		return "", apperr.Internal("decode current value failed", textErr)
+	return append(json.RawMessage(nil), version.ValueJSON...), nil
+}
+
+// jsonValueEmpty 判断原生 JSON 值是否视为「空」（缺省、null、或空白字符串）。
+func jsonValueEmpty(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
 	}
-	return text, nil
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err == nil {
+		return strings.TrimSpace(s) == ""
+	}
+	return false
+}
+
+// jsonBoolTrue 判断 JSON 布尔值是否为 true。
+func jsonBoolTrue(raw json.RawMessage) bool {
+	var on bool
+	if err := json.Unmarshal(raw, &on); err != nil {
+		return false
+	}
+	return on
 }
 
 func containsString(values []string, want string) bool {

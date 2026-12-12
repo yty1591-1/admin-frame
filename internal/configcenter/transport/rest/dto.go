@@ -27,20 +27,40 @@ type overviewResponse struct {
 	PendingReleases int `json:"pending_releases"`
 }
 
+type objectFieldView struct {
+	Name      string   `json:"name"`
+	ValueType string   `json:"value_type"`
+	Required  bool     `json:"required,omitempty"`
+	Enum      []string `json:"enum,omitempty"`
+	MinInt    *int64   `json:"min_int,omitempty"`
+	MaxInt    *int64   `json:"max_int,omitempty"`
+	MinNumber *float64 `json:"min_number,omitempty"`
+	MaxNumber *float64 `json:"max_number,omitempty"`
+	Pattern   string   `json:"pattern,omitempty"`
+}
+
 type declaredKeyView struct {
-	Key          string   `json:"key"`
-	Group        string   `json:"group"`
-	ValueType    string   `json:"value_type"`
-	Default      string   `json:"default,omitempty"`
-	Description  string   `json:"description"`
-	Owner        string   `json:"owner"`
-	ReloadMode   string   `json:"reload_mode"`
-	HotWhitelist bool     `json:"hot_whitelist"`
-	Sensitive    bool     `json:"sensitive"`
-	Required     bool     `json:"required"`
-	Deprecated   bool     `json:"deprecated"`
-	Enum         []string `json:"enum,omitempty"`
-	RelatedKeys  []string `json:"related_keys,omitempty"`
+	Key          string            `json:"key"`
+	Group        string            `json:"group"`
+	ValueType    string            `json:"value_type"`
+	Default      json.RawMessage   `json:"default,omitempty"`
+	Description  string            `json:"description"`
+	Owner        string            `json:"owner"`
+	ReloadMode   string            `json:"reload_mode"`
+	HotWhitelist bool              `json:"hot_whitelist"`
+	Sensitive    bool              `json:"sensitive"`
+	Required     bool              `json:"required"`
+	Deprecated   bool              `json:"deprecated"`
+	Enum         []string          `json:"enum,omitempty"`
+	RelatedKeys  []string          `json:"related_keys,omitempty"`
+	ElementType  string            `json:"element_type,omitempty"`
+	MapValueType string            `json:"map_value_type,omitempty"`
+	UniqueItems  bool              `json:"unique_items,omitempty"`
+	MinItems     *int              `json:"min_items,omitempty"`
+	MaxItems     *int              `json:"max_items,omitempty"`
+	MinKeys      *int              `json:"min_keys,omitempty"`
+	MaxKeys      *int              `json:"max_keys,omitempty"`
+	ObjectFields []objectFieldView `json:"object_fields,omitempty"`
 }
 
 type declaredKeyListResponse struct {
@@ -68,8 +88,8 @@ type itemResponse struct {
 	UpdatedBy      string  `json:"updated_by"`
 	CreatedAt      string  `json:"created_at"`
 	UpdatedAt      string  `json:"updated_at"`
-	ValueHash      string  `json:"value_hash,omitempty"`
-	Value          *string `json:"value,omitempty"`
+	ValueHash      string          `json:"value_hash,omitempty"`
+	Value          json.RawMessage `json:"value,omitempty"`
 }
 
 type itemListResponse struct {
@@ -80,21 +100,21 @@ type itemListResponse struct {
 }
 
 type createItemRequest struct {
-	Env           string     `json:"env"`
-	Namespace     string     `json:"namespace"`
-	Key           string     `json:"key"`
-	Value         *string    `json:"value"`
-	Description   string     `json:"description"`
-	Owner         string     `json:"owner"`
-	Status        string     `json:"status"`
-	ExpiresAt     *time.Time `json:"expires_at"`
-	ChangeSummary string     `json:"change_summary"`
+	Env           string          `json:"env"`
+	Namespace     string          `json:"namespace"`
+	Key           string          `json:"key"`
+	Value         json.RawMessage `json:"value"`
+	Description   string          `json:"description"`
+	Owner         string          `json:"owner"`
+	Status        string          `json:"status"`
+	ExpiresAt     *time.Time      `json:"expires_at"`
+	ChangeSummary string          `json:"change_summary"`
 }
 
 type updateValueRequest struct {
-	Value           *string `json:"value"`
-	ChangeSummary   string  `json:"change_summary"`
-	ExpectedVersion *int64  `json:"expected_version"`
+	Value           json.RawMessage `json:"value"`
+	ChangeSummary   string          `json:"change_summary"`
+	ExpectedVersion *int64          `json:"expected_version"`
 }
 
 type transitionItemRequest struct {
@@ -104,14 +124,14 @@ type transitionItemRequest struct {
 }
 
 type itemVersionResponse struct {
-	ID            string  `json:"id"`
-	ItemID        string  `json:"item_id"`
-	Version       int64   `json:"version"`
-	ValueHash     string  `json:"value_hash"`
-	ChangeSummary string  `json:"change_summary"`
-	CreatedBy     string  `json:"created_by"`
-	CreatedAt     string  `json:"created_at"`
-	Value         *string `json:"value,omitempty"`
+	ID            string          `json:"id"`
+	ItemID        string          `json:"item_id"`
+	Version       int64           `json:"version"`
+	ValueHash     string          `json:"value_hash"`
+	ChangeSummary string          `json:"change_summary"`
+	CreatedBy     string          `json:"created_by"`
+	CreatedAt     string          `json:"created_at"`
+	Value         json.RawMessage `json:"value,omitempty"`
 }
 
 type versionListResponse struct {

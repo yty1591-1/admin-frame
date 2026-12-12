@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Config API (internal)
-  version: 2.0.0
+  version: 3.0.0
   description: |
     配置中心内部服务（ADR-0014 / ADR-0016 / ADR-0017 / ADR-0018）。仅集群内 mTLS 可达；
     不承载管理面。破坏性变更须提升 major。
+    3.0.0：命名空间快照响应增加必填 `schema_version`（当前为 2）；
+    `values` 由 `additionalProperties: string` 改为任意 JSON。
     2.0.0：命名空间快照响应的 `release_id` 改为 JSON 字符串；`release_no` /
     `pointer_version` 仍为 integer。
     1.0.0：新增 `POST /internal/v1/configs/secrets/resolve`。
