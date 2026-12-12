@@ -1,9 +1,12 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/admin-frame/admin-frame/pkg/configjson"
 )
 
 var testNow = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
@@ -264,5 +267,26 @@ func TestHashValue(t *testing.T) {
 	}
 	if HashValue("a") == HashValue("b") {
 		t.Fatal("different values must not collide")
+	}
+}
+
+func TestHashValueJSON(t *testing.T) {
+	raw := json.RawMessage(`{"b":1,"a":2}`)
+	want, err := configjson.Hash(json.RawMessage(`{"a":2,"b":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := HashValueJSON(raw)
+	if got != want {
+		t.Fatalf("HashValueJSON = %q, want %q", got, want)
+	}
+	if !ValidSHA256(got) {
+		t.Fatalf("hash must be 64 lowercase hex, got %q", got)
+	}
+	if HashValueJSON(json.RawMessage(`{not-json}`)) != "" {
+		t.Fatal("invalid JSON must return empty hash")
+	}
+	if HashValueJSON(json.RawMessage(`{"z":true,"a":1}`)) != HashValueJSON(json.RawMessage(`{"a":1,"z":true}`)) {
+		t.Fatal("reordered object keys must yield same hash")
 	}
 }
