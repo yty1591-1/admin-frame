@@ -11,6 +11,8 @@ paths = [
   '''(^|/)\.github/PULL_REQUEST_TEMPLATE\.md$''',
   '''(^|/)\.gitee/PULL_REQUEST_TEMPLATE\.md$''',
   '''(^|/)docs/SECURITY_STANDARDS\.md$''',
+  # OpenPencil / pen.dev 设计稿：UUID 与节点 id 会被 generic-api-key 误判。
+  '''(^|/)designs/.*\.pen$''',
 ]
 regexes = [
   '''Bearer (admin|biz|c)\.[A-Za-z0-9._-]+''',
@@ -50,4 +52,10 @@ regexes = [
   # internal/identity/config/validate.go 的配置字段引用被 generic-api-key 误判
   # （标识符含 secret，actual 是 m2m.MaxSecretAge 字段名，非凭据）。
   '''^m2m\.MaxSecretAge$''',
+  # cmd/internal/configcenterruntime/console_bootstrap_test.go 单测夹具密钥，
+  # 非生产凭据；工作区已带 //nolint:gosec，gitleaks 仍扫历史命中。
+  '''^subject-key-32-bytes-abcdefghijk$''',
+  '''^mfa-secret-key-32-bytes-abcdefgh$''',
+  '''^hash-key-32-bytes-abcdefghijklmn$''',
+  '''^jwt-secret-at-least-32-bytes-long!!$''',
 ]

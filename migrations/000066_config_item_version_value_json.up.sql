@@ -1,5 +1,7 @@
 -- 000066 (up)：config_item_version.value_text → value_json（原生 JSON 值模型）。
 --
+-- CONTRACT: 代码路径已改读写 value_json（persistence/DTO 不再依赖 value_text）；
+-- 须与读写 value_json 的 config-api 同窗口上线后再删列。
 -- 背景：配置值改为 typed JSON 存储；string/duration 存 JSON 字符串，
 --       int/number 存 JSON 数字，bool 存 JSON 布尔，json 存解析后的文档。
 -- 变更：
@@ -7,7 +9,7 @@
 --   2) 非法 bool（非 true/false）或非法 json/数字文本使转写失败或留下 NULL，
 --      随后 MODIFY NOT NULL 使迁移整体失败回滚；
 --   3) 收紧 NOT NULL 后删除 value_text。
--- 影响：部署前必须执行；须与读写 value_json 的 config-api 同窗口上线。
+-- 影响：部署前必须执行。
 -- 回滚：见 down（标量去引号，复合写回 compact JSON 文本）。
 
 ALTER TABLE config_item_version

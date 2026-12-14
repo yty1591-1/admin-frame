@@ -87,7 +87,6 @@ func openAndMigrate(rawDSN string) (*sql.DB, error) {
 func reset(t *testing.T, sqlDB *sql.DB) {
 	t.Helper()
 	tables := []string{
-		"config_release_review",
 		"config_release_pointer",
 		"config_release_item",
 		"config_release",
