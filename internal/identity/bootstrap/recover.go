@@ -83,11 +83,10 @@ func RecoverRoot(ctx context.Context, sqlDB *sql.DB, opts RecoverOptions) (Recov
 	}
 	now = now.UTC()
 
-	accountID, status, lockedUntil, err := loadRootAccount(ctx, sqlDB)
+	accountID, _, _, err := loadRootAccount(ctx, sqlDB)
 	if err != nil {
 		return RecoverResult{}, err
 	}
-	reenabled := status != "active" || (lockedUntil.Valid && lockedUntil.Time.After(now))
 
 	plain, err := resolveRecoverPassword(opts.Password)
 	opts.Password = ""
@@ -112,6 +111,7 @@ func RecoverRoot(ctx context.Context, sqlDB *sql.DB, opts RecoverOptions) (Recov
 		txStatus      string
 		txLockedUntil sql.NullTime
 		txVersion     int64
+		reenabled     bool
 	)
 	if err := tx.QueryRowContext(ctx, `SELECT id, status, locked_until, version FROM identity_account
 		WHERE is_root = 1 AND deleted_at IS NULL LIMIT 1 FOR UPDATE`).
@@ -163,13 +163,8 @@ func RecoverRoot(ctx context.Context, sqlDB *sql.DB, opts RecoverOptions) (Recov
 	}, nil
 }
 
-func loadRootAccount(ctx context.Context, sqlDB *sql.DB) (int64, string, sql.NullTime, error) {
-	var (
-		id          int64
-		status      string
-		lockedUntil sql.NullTime
-	)
-	err := sqlDB.QueryRowContext(ctx, `SELECT id, status, locked_until FROM identity_account
+func loadRootAccount(ctx context.Context, sqlDB *sql.DB) (id int64, status string, lockedUntil sql.NullTime, err error) {
+	err = sqlDB.QueryRowContext(ctx, `SELECT id, status, locked_until FROM identity_account
 		WHERE is_root = 1 AND deleted_at IS NULL LIMIT 1`).Scan(&id, &status, &lockedUntil)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

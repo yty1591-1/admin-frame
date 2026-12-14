@@ -139,7 +139,9 @@ func run(ctx context.Context, opts options) error {
 	fmt.Fprintf(os.Stderr, "root-admin-recover: account_id=%d mfa_cleared=%t sessions_revoked=%d reenabled=%t\n",
 		result.AccountID, result.MFACleared, result.SessionsRevoked, result.Reenabled)
 	fmt.Fprintf(os.Stderr, "root-admin-recover: temporary password printed once on stdout; change it on first login\n")
-	fmt.Fprintln(os.Stdout, result.TemporaryPassword)
+	if _, err := fmt.Fprintln(os.Stdout, result.TemporaryPassword); err != nil {
+		return fmt.Errorf("root-admin-recover: write temporary password: %w", err)
+	}
 	return nil
 }
 

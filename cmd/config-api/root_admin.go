@@ -96,7 +96,7 @@ func ensureRootAdmin(deps *platform.Deps, boot *configcenterruntime.ConsoleBoots
 		Service:  deps.Config.Service,
 	})
 	// 尽快丢掉环境变量副本引用（字符串底层数据仍可能驻留，但避免继续持有）。
-	password = ""
+	defer func() { password = "" }()
 	if err != nil {
 		return fmt.Errorf("root admin bootstrap: %w", err)
 	}

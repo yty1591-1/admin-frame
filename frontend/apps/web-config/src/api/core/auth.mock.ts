@@ -39,7 +39,9 @@ export async function loginApi(data: {
   return { kind: 'token', tokens: mockTokens(data.username.trim()) };
 }
 
-export async function refreshTokenApi(_refreshToken: string): Promise<TokenPairVM> {
+export async function refreshTokenApi(
+  _refreshToken: string,
+): Promise<TokenPairVM> {
   await wait(80);
   return mockTokens();
 }
@@ -105,7 +107,10 @@ export async function confirmMfaBindingSessionApi(
   throw new Error('本应用未启用 MFA');
 }
 
-export async function disableMfaApi(_code: string, _accessToken?: null | string): Promise<void> {
+export async function disableMfaApi(
+  _code: string,
+  _accessToken?: null | string,
+): Promise<void> {
   throw new Error('本应用未启用 MFA');
 }
 
@@ -127,6 +132,8 @@ export async function revokeMySessionApi(
   await wait(50);
 }
 
-export async function revokeAllMySessionsApi(_config?: RequestClientConfig): Promise<void> {
+export async function revokeAllMySessionsApi(
+  _config?: RequestClientConfig,
+): Promise<void> {
   await wait(50);
 }

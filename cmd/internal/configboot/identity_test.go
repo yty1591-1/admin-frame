@@ -8,7 +8,7 @@ import (
 func TestWithProcessIdentity(t *testing.T) {
 	got := WithProcessIdentity(map[string]json.RawMessage{
 		"log.level": JSONString("info"),
-		"addr": JSONString(":8080"),
+		"addr":      JSONString(":8080"),
 	}, ProcessIdentity{Service: "admin-api", Channel: "admin", Env: "staging", Addr: ":8081"})
 	if string(got["service"]) != `"admin-api"` || string(got["channel"]) != `"admin"` {
 		t.Fatalf("identity = %+v", got)
@@ -50,8 +50,8 @@ func TestApplyChannelProcessDefaults(t *testing.T) {
 	}
 
 	c := map[string]json.RawMessage{
-		"identity.sms.enabled": JSONBool(false),
-		"identity.sms.driver": JSONString("memory"),
+		"identity.sms.enabled":      JSONBool(false),
+		"identity.sms.driver":       JSONString("memory"),
 		"identity.sms.daily_budget": json.RawMessage(`0`),
 	}
 	ApplyChannelProcessDefaults(c, "staging", "c")
@@ -103,9 +103,9 @@ func TestApplyChannelProcessDefaults(t *testing.T) {
 	}
 
 	existing := map[string]json.RawMessage{
-		"iam.mode": JSONString("shadow"),
+		"iam.mode":             JSONString("shadow"),
 		"iam.approval.enabled": JSONBool(false),
-		"iam.cache.driver": JSONString("memory"),
+		"iam.cache.driver":     JSONString("memory"),
 	}
 	ApplyChannelProcessDefaults(existing, "prod", "admin")
 	if string(existing["iam.mode"]) != `"enforce"` || string(existing["iam.approval.enabled"]) != `true` || string(existing["iam.cache.driver"]) != `"redis"` {

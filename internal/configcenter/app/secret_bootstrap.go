@@ -74,11 +74,12 @@ func (s *SecretService) EnsureAutoSecrets(ctx context.Context, env string, regis
 			}
 
 			var plaintext string
-			if policy == domain.SecretMissingPlaceholder {
+			switch {
+			case policy == domain.SecretMissingPlaceholder:
 				plaintext, err = keySpec.SecretRule.GenerateForBootstrap()
-			} else if keySpec.SecretRule.AutoGenerate {
+			case keySpec.SecretRule.AutoGenerate:
 				plaintext, err = keySpec.SecretRule.Generate()
-			} else {
+			default:
 				plaintext, err = keySpec.SecretRule.GenerateMaterial()
 			}
 			if err != nil {

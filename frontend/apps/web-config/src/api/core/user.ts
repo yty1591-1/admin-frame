@@ -39,7 +39,8 @@ export interface MeView {
  */
 export async function getMeApi(config?: RequestClientConfig): Promise<MeView> {
   if (useConfigMock()) {
-    return (await import('./user.mock')).getMeApi(config);
+    const api = await import('./user.mock');
+    return api.getMeApi(config);
   }
   return requestClient.get<MeView>('/me', config);
 }
@@ -54,7 +55,8 @@ export async function updateMyProfileApi(
   config?: RequestClientConfig,
 ): Promise<MeView> {
   if (useConfigMock()) {
-    return (await import('./user.mock')).updateMyProfileApi(data, config);
+    const api = await import('./user.mock');
+    return api.updateMyProfileApi(data, config);
   }
   return requestClient.request<MeView>('/me', {
     ...config,
@@ -65,7 +67,8 @@ export async function updateMyProfileApi(
 
 export async function getUserInfoApi(): Promise<UserInfo> {
   if (useConfigMock()) {
-    return (await import('./user.mock')).getUserInfoApi();
+    const api = await import('./user.mock');
+    return api.getUserInfoApi();
   }
   const me = await getMeApi();
   const name = me.display_name || me.subject;

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -30,10 +30,10 @@ import (
 // 以便断言进程身份证真的生效。
 func baseValues() map[string]json.RawMessage {
 	return map[string]json.RawMessage{
-		"auth.jwt.audience": json.RawMessage(`["admin","biz","c","worker","internal"]`),
-		"auth.jwt.issuer": configboot.JSONString("admin-frame"),
-		"redis.addr": configboot.JSONString("127.0.0.1:6379"),
-		"log.format": configboot.JSONString("json"),
+		"auth.jwt.audience":           json.RawMessage(`["admin","biz","c","worker","internal"]`),
+		"auth.jwt.issuer":             configboot.JSONString("admin-frame"),
+		"redis.addr":                  configboot.JSONString("127.0.0.1:6379"),
+		"log.format":                  configboot.JSONString("json"),
 		"robotgateway.tunnel.enabled": configboot.JSONBool(true),
 	}
 }

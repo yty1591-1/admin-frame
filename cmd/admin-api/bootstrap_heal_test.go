@@ -55,7 +55,7 @@ func (f *snapshotConfigAPI) handleSnapshot(w http.ResponseWriter, r *http.Reques
 		"data": map[string]any{
 			"env": "dev", "namespace": namespace,
 			"schema_version": 2,
-			"release_id": "1", "release_no": 1, "pointer_version": 1,
+			"release_id":     "1", "release_no": 1, "pointer_version": 1,
 			"release_key": "1:1", "values": values,
 		},
 	})

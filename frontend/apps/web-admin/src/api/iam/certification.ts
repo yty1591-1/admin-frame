@@ -1,6 +1,8 @@
+import type { PageQuery } from '../pagination';
+
 import { requestClient } from '#/api/request';
 
-import { type PageQuery, toPageQuery } from '../pagination';
+import { toPageQuery } from '../pagination';
 
 export type CertificationStatus = 'active' | 'closed' | 'draft';
 

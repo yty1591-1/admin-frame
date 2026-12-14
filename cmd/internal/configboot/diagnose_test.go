@@ -2,10 +2,11 @@ package configboot
 
 import (
 	"encoding/json"
-	"github.com/admin-frame/admin-frame/pkg/configclient"
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 )

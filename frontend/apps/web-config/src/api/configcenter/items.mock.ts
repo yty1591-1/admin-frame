@@ -80,7 +80,9 @@ export async function listConfigItemsApi(
   if (params.keyword?.trim()) {
     const kw = params.keyword.trim().toLowerCase();
     rows = rows.filter(
-      (row) => row.key.toLowerCase().includes(kw) || row.description.toLowerCase().includes(kw),
+      (row) =>
+        row.key.toLowerCase().includes(kw) ||
+        row.description.toLowerCase().includes(kw),
     );
   }
   const start = (page - 1) * pageSize;
@@ -99,14 +101,18 @@ export async function getConfigItemApi(id: string): Promise<ConfigItem> {
   return { ...item };
 }
 
-export async function createConfigItemApi(payload: ConfigItemCreatePayload): Promise<ConfigItem> {
+export async function createConfigItemApi(
+  payload: ConfigItemCreatePayload,
+): Promise<ConfigItem> {
   await mockDelay();
   if (payload.key.includes('password') || payload.key.includes('secret')) {
     throw new Error('敏感键请走密钥深度抽屉，不在此创建');
   }
   const exists = items.some(
     (row) =>
-      row.env === payload.env && row.namespace === payload.namespace && row.key === payload.key,
+      row.env === payload.env &&
+      row.namespace === payload.namespace &&
+      row.key === payload.key,
   );
   if (exists) throw new Error('同环境命名空间下配置键已存在');
   const value = payload.value ?? '';
@@ -126,7 +132,8 @@ export async function createConfigItemApi(payload: ConfigItemCreatePayload): Pro
     updated_by: 'config-ops',
     value,
     value_hash: valueHash(value),
-    value_type: declaredKeys.find((k) => k.key === payload.key)?.value_type ?? 'string',
+    value_type:
+      declaredKeys.find((k) => k.key === payload.key)?.value_type ?? 'string',
     version: 1,
   };
   items.unshift(item);
@@ -158,7 +165,10 @@ export async function updateConfigItemValueApi(
   await mockDelay();
   const item = items.find((row) => row.id === id);
   if (!item) throw new Error('配置项不存在');
-  if (payload.expected_version !== undefined && payload.expected_version !== item.version) {
+  if (
+    payload.expected_version !== undefined &&
+    payload.expected_version !== item.version
+  ) {
     const err = new Error('配置已被他人更新') as Error & { code?: string };
     err.code = 'conflict';
     throw err;
@@ -208,7 +218,10 @@ export async function listConfigItemVersionsApi(
   };
 }
 
-export async function archiveConfigItemApi(id: string, reason: string): Promise<ConfigItem> {
+export async function archiveConfigItemApi(
+  id: string,
+  reason: string,
+): Promise<ConfigItem> {
   await mockDelay();
   if (!reason.trim()) throw new Error('请填写原因后再提交');
   const item = items.find((row) => row.id === id);

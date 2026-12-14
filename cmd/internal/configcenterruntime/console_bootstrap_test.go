@@ -19,7 +19,7 @@ func TestValidateConsoleBootstrapNotReady(t *testing.T) {
 
 func TestValidateConsoleBootstrapReadyLocal(t *testing.T) {
 	t.Parallel()
-	boot := &ConsoleBootstrap{
+	boot := &ConsoleBootstrap{ //nolint:gosec // G101: 单测夹具密钥，非生产凭据。
 		Ready:              true,
 		Status:             domain.InstallReady,
 		JWTSecret:          "jwt-secret-at-least-32-bytes-long!!",
@@ -37,7 +37,7 @@ func TestValidateConsoleBootstrapReadyLocal(t *testing.T) {
 
 func TestValidateConsoleBootstrapReadyProd(t *testing.T) {
 	t.Parallel()
-	boot := &ConsoleBootstrap{
+	boot := &ConsoleBootstrap{ //nolint:gosec // G101: 单测夹具密钥，非生产凭据。
 		Ready:                true,
 		Status:               domain.InstallReady,
 		RedisAddr:            "redis:6379",

@@ -19,7 +19,7 @@ type allowMissingConfig struct {
 func TestLoaderAllowsMissingFileWithValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.yaml")
 	loader, err := config.NewLoader(config.Options[allowMissingConfig]{
-		Files:             []string{path},
+		Files: []string{path},
 		Values: func() (map[string]json.RawMessage, error) {
 			return map[string]json.RawMessage{"addr": json.RawMessage(`":9090"`)}, nil
 		},
@@ -45,7 +45,7 @@ func TestLoaderAppliesValueAliases(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 	loader, err := config.NewLoader(config.Options[allowMissingConfig]{
-		Files:        []string{path},
+		Files: []string{path},
 		Values: func() (map[string]json.RawMessage, error) {
 			return map[string]json.RawMessage{"server.addr": json.RawMessage(`":9090"`)}, nil
 		},

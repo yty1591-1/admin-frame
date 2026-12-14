@@ -65,12 +65,14 @@ func HotSpecs() ([]hotconfig.Spec, error) {
 			return nil, fmt.Errorf("configcenter: hot key %s: %w", key, err)
 		}
 		specs = append(specs, hotconfig.Spec{
-			Key:     keySpec.Key,
-			Type:    valueType,
-			Enum:    keySpec.Enum,
-			Pattern: pattern,
-			Min:     keySpec.MinInt,
-			Max:     keySpec.MaxInt,
+			Key:       keySpec.Key,
+			Type:      valueType,
+			Enum:      keySpec.Enum,
+			Pattern:   pattern,
+			Min:       keySpec.MinInt,
+			Max:       keySpec.MaxInt,
+			MinNumber: keySpec.MinNumber,
+			MaxNumber: keySpec.MaxNumber,
 		})
 	}
 	return specs, nil
@@ -116,12 +118,14 @@ func hotValueType(valueType domain.ValueType) (hotconfig.ValueType, error) {
 		return hotconfig.TypeString, nil
 	case domain.ValueTypeInt:
 		return hotconfig.TypeInt, nil
+	case domain.ValueTypeNumber:
+		return hotconfig.TypeNumber, nil
 	case domain.ValueTypeBool:
 		return hotconfig.TypeBool, nil
 	case domain.ValueTypeDuration:
 		return hotconfig.TypeDuration, nil
 	default:
-		// JSON 等结构化值不做热更：无法在构建期做廉价校验，且消费方通常需要重新装配。
+		// array/map/object 等结构化值不做热更：无法在构建期做廉价校验，且消费方通常需要重新装配。
 		return "", fmt.Errorf("value type %q is not supported for hot reload", valueType)
 	}
 }

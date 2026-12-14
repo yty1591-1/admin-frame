@@ -36,7 +36,8 @@ export async function listConfigNamespacesApi(): Promise<{
   total: number;
 }> {
   if (useConfigMock()) {
-    return (await mock()).listConfigNamespacesApi();
+    const api = await mock();
+    return api.listConfigNamespacesApi();
   }
   return configRequestClient.get('/namespaces');
 }
@@ -45,16 +46,20 @@ export async function listConfigDeclaredKeysApi(
   namespace: string,
 ): Promise<{ items: ConfigDeclaredKey[]; total: number }> {
   if (useConfigMock()) {
-    return (await mock()).listConfigDeclaredKeysApi(namespace);
+    const api = await mock();
+    return api.listConfigDeclaredKeysApi(namespace);
   }
-  return configRequestClient.get(`/namespaces/${encodeURIComponent(namespace)}/keys`);
+  return configRequestClient.get(
+    `/namespaces/${encodeURIComponent(namespace)}/keys`,
+  );
 }
 
 export async function listConfigItemsApi(
   params: ConfigItemListParams,
 ): Promise<ConfigItemListData> {
   if (useConfigMock()) {
-    return (await mock()).listConfigItemsApi(params);
+    const api = await mock();
+    return api.listConfigItemsApi(params);
   }
   const { all, include_value, ...pageParams } = params;
   return configRequestClient.get('/items', {
@@ -68,7 +73,8 @@ export async function listConfigItemsApi(
 
 export async function getConfigItemApi(id: string): Promise<ConfigItem> {
   if (useConfigMock()) {
-    return (await mock()).getConfigItemApi(id);
+    const api = await mock();
+    return api.getConfigItemApi(id);
   }
   return configRequestClient.get(`/items/${encodeURIComponent(id)}`);
 }
@@ -77,7 +83,8 @@ export async function createConfigItemApi(
   payload: ConfigItemCreatePayload,
 ): Promise<ConfigItem> {
   if (useConfigMock()) {
-    return (await mock()).createConfigItemApi(payload);
+    const api = await mock();
+    return api.createConfigItemApi(payload);
   }
   return configRequestClient.post('/items', payload);
 }
@@ -87,7 +94,8 @@ export async function updateConfigItemValueApi(
   payload: ConfigItemUpdatePayload,
 ): Promise<ConfigItem> {
   if (useConfigMock()) {
-    return (await mock()).updateConfigItemValueApi(id, payload);
+    const api = await mock();
+    return api.updateConfigItemValueApi(id, payload);
   }
   return configRequestClient.put(`/items/${encodeURIComponent(id)}`, payload);
 }
@@ -97,7 +105,8 @@ export async function listConfigItemVersionsApi(
   params: PageQuery = {},
 ): Promise<ConfigItemVersionListData> {
   if (useConfigMock()) {
-    return (await mock()).listConfigItemVersionsApi(id, params);
+    const api = await mock();
+    return api.listConfigItemVersionsApi(id, params);
   }
   return configRequestClient.get(`/items/${encodeURIComponent(id)}/versions`, {
     params: toPageQuery(params),
@@ -109,10 +118,14 @@ export async function archiveConfigItemApi(
   reason: string,
 ): Promise<ConfigItem> {
   if (useConfigMock()) {
-    return (await mock()).archiveConfigItemApi(id, reason);
+    const api = await mock();
+    return api.archiveConfigItemApi(id, reason);
   }
-  return configRequestClient.post(`/items/${encodeURIComponent(id)}/transition`, {
-    reason,
-    to: 'archived',
-  });
+  return configRequestClient.post(
+    `/items/${encodeURIComponent(id)}/transition`,
+    {
+      reason,
+      to: 'archived',
+    },
+  );
 }

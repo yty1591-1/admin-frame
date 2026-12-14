@@ -96,9 +96,7 @@ const rotateCopy = computed(() => {
   };
 });
 
-const isFileRotate = computed(
-  () => props.secret?.algorithm === 'fcm-sa-json',
-);
+const isFileRotate = computed(() => props.secret?.algorithm === 'fcm-sa-json');
 
 const rotateDisabled = computed(
   () =>
@@ -238,12 +236,7 @@ async function confirmRevoke() {
 </script>
 
 <template>
-  <Drawer
-    v-model:open="open"
-    :title="title"
-    destroy-on-close
-    width="480"
-  >
+  <Drawer v-model:open="open" :title="title" destroy-on-close width="480">
     <template v-if="secret">
       <Tabs v-model:active-key="tab">
         <TabPane key="overview" tab="概览">

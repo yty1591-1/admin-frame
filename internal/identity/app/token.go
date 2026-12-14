@@ -78,9 +78,9 @@ type TokenPair struct {
 //   - 令牌不携带 roles，避免 IAM 撤权滞后；
 //   - 刷新令牌只出现一次，库内只存 SHA-256 摘要。
 type TokenService struct {
-	signer     TokenSigner
-	parser     TokenParser
-	channel    domain.Channel
+	signer  TokenSigner
+	parser  TokenParser
+	channel domain.Channel
 	// accessAudience 覆盖访问令牌 aud；空则回退为 channel（配置台用 config-console）。
 	accessAudience []string
 	accessTTL      time.Duration

@@ -149,8 +149,8 @@ func TestLoadConfigAsyncSnapshotOverride(t *testing.T) {
 		"db:\n  driver: mysql\n  dsn: \"iam:iam@tcp(127.0.0.1:3306)/iam\"\n")
 	cfg, err := appconfig.LoadWithValues(path, func() (map[string]json.RawMessage, error) {
 		return map[string]json.RawMessage{
-			"async.enabled": json.RawMessage(`true`),
-			"async.outbox.batch_size": json.RawMessage(`50`),
+			"async.enabled":                json.RawMessage(`true`),
+			"async.outbox.batch_size":      json.RawMessage(`50`),
 			"async.consumer.retry_backoff": json.RawMessage(`"` + platformconfig.AsyncBackoffFixed + `"`),
 		}, nil
 	})

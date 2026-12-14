@@ -60,8 +60,8 @@ type apiResponse struct {
 }
 
 type itemDTO struct {
-	ID             string `json:"id"`
-	CurrentVersion int64  `json:"current_version"`
+	ID             string          `json:"id"`
+	CurrentVersion int64           `json:"current_version"`
 	Value          json.RawMessage `json:"value"`
 }
 

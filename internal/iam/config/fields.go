@@ -1,7 +1,6 @@
 package config
 
 import (
-
 	"github.com/admin-frame/admin-frame/pkg/configspec"
 )
 

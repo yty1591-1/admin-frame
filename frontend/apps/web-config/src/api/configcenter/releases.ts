@@ -29,7 +29,8 @@ export async function listConfigReleasesApi(
   params: ConfigReleaseListParams,
 ): Promise<ConfigReleaseListData> {
   if (useConfigMock()) {
-    return (await mock()).listConfigReleasesApi(params);
+    const api = await mock();
+    return api.listConfigReleasesApi(params);
   }
   return configRequestClient.get('/releases', {
     params: toPageQuery(params),
@@ -38,7 +39,8 @@ export async function listConfigReleasesApi(
 
 export async function getConfigReleaseApi(id: string): Promise<ConfigRelease> {
   if (useConfigMock()) {
-    return (await mock()).getConfigReleaseApi(id);
+    const api = await mock();
+    return api.getConfigReleaseApi(id);
   }
   return configRequestClient.get(`/releases/${encodeURIComponent(id)}`);
 }
@@ -47,7 +49,8 @@ export async function createConfigReleaseApi(
   payload: ConfigReleaseCreatePayload,
 ): Promise<ConfigRelease> {
   if (useConfigMock()) {
-    return (await mock()).createConfigReleaseApi(payload);
+    const api = await mock();
+    return api.createConfigReleaseApi(payload);
   }
   return configRequestClient.post('/releases', payload);
 }
@@ -57,7 +60,8 @@ export async function cancelConfigReleaseApi(
   payload: ConfigReleaseCancelPayload,
 ): Promise<ConfigRelease> {
   if (useConfigMock()) {
-    return (await mock()).cancelConfigReleaseApi(id, payload);
+    const api = await mock();
+    return api.cancelConfigReleaseApi(id, payload);
   }
   return configRequestClient.post(
     `/releases/${encodeURIComponent(id)}/cancel`,
@@ -65,11 +69,17 @@ export async function cancelConfigReleaseApi(
   );
 }
 
-export async function publishConfigReleaseApi(id: string): Promise<ConfigRelease> {
+export async function publishConfigReleaseApi(
+  id: string,
+): Promise<ConfigRelease> {
   if (useConfigMock()) {
-    return (await mock()).publishConfigReleaseApi(id);
+    const api = await mock();
+    return api.publishConfigReleaseApi(id);
   }
-  return configRequestClient.post(`/releases/${encodeURIComponent(id)}/publish`, {});
+  return configRequestClient.post(
+    `/releases/${encodeURIComponent(id)}/publish`,
+    {},
+  );
 }
 
 export async function rollbackConfigReleaseApi(
@@ -77,7 +87,8 @@ export async function rollbackConfigReleaseApi(
   payload: ConfigReleaseRollbackPayload,
 ): Promise<ConfigRelease> {
   if (useConfigMock()) {
-    return (await mock()).rollbackConfigReleaseApi(id, payload);
+    const api = await mock();
+    return api.rollbackConfigReleaseApi(id, payload);
   }
   return configRequestClient.post(
     `/releases/${encodeURIComponent(id)}/rollback`,

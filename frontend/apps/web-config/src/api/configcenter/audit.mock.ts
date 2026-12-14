@@ -8,7 +8,9 @@ export async function getConfigOverviewApi(): Promise<ConfigOverviewStats> {
   return getOverviewStats();
 }
 
-export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): Promise<{
+export async function listConfigAuditsApi(
+  params: ConfigAuditListParams = {},
+): Promise<{
   actions: string[];
   items: ConfigAuditRecord[];
   page: number;
@@ -18,7 +20,7 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
   await mockDelay();
   const page = params.page ?? 1;
   const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 100);
-  const actions = [...new Set(audits.map((row) => row.action))].sort();
+  const actions = [...new Set(audits.map((row) => row.action))].toSorted();
   let rows = [...audits];
 
   const fromMs = params.from ? Date.parse(params.from) : Number.NaN;

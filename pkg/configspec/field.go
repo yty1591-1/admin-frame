@@ -34,15 +34,15 @@ type SecretRule struct {
 
 // ObjectField 是 object 类型的子字段声明（本期不嵌套 array/map/object）。
 type ObjectField struct {
-	Name       string
-	ValueType  ValueType
-	Required   bool
-	Enum       []string
-	MinInt     *int64
-	MaxInt     *int64
-	MinNumber  *float64
-	MaxNumber  *float64
-	Pattern    string
+	Name      string
+	ValueType ValueType
+	Required  bool
+	Enum      []string
+	MinInt    *int64
+	MaxInt    *int64
+	MinNumber *float64
+	MaxNumber *float64
+	Pattern   string
 }
 
 // Field 是模块侧配置声明，独立于 configcenter。

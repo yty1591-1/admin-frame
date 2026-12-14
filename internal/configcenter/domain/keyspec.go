@@ -271,14 +271,14 @@ func (s KeySpec) validateCompositeDeclaration() error {
 }
 
 // validateNonNegCountBounds 校验可选计数闭区间：非负，且同时设置时 min <= max。
-func validateNonNegCountBounds(key, minName, maxName string, min, max *int) error {
-	if min != nil && *min < 0 {
+func validateNonNegCountBounds(key, minName, maxName string, minCount, maxCount *int) error {
+	if minCount != nil && *minCount < 0 {
 		return fmt.Errorf("configcenter: key spec %s %s must be non-negative", key, minName)
 	}
-	if max != nil && *max < 0 {
+	if maxCount != nil && *maxCount < 0 {
 		return fmt.Errorf("configcenter: key spec %s %s must be non-negative", key, maxName)
 	}
-	if min != nil && max != nil && *min > *max {
+	if minCount != nil && maxCount != nil && *minCount > *maxCount {
 		return fmt.Errorf("configcenter: key spec %s %s must not exceed %s", key, minName, maxName)
 	}
 	return nil

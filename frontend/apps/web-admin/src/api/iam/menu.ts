@@ -1,3 +1,4 @@
+import type { PageQuery } from '../pagination';
 import type {
   Channel,
   MenuAdmin,
@@ -9,7 +10,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { type PageQuery, toPageQuery } from '../pagination';
+import { toPageQuery } from '../pagination';
 
 export interface MenuListParams extends PageQuery {
   channel?: Channel;
@@ -18,13 +19,17 @@ export interface MenuListParams extends PageQuery {
   status?: RoleStatus;
 }
 
-export async function listMenusApi(params: MenuListParams = {}): Promise<MenuAdminListData> {
+export async function listMenusApi(
+  params: MenuListParams = {},
+): Promise<MenuAdminListData> {
   return requestClient.get<MenuAdminListData>('/iam/menus', {
     params: toPageQuery(params),
   });
 }
 
-export async function getMenuTreeApi(includeDisabled = true): Promise<MenuAdminTreeNode[]> {
+export async function getMenuTreeApi(
+  includeDisabled = true,
+): Promise<MenuAdminTreeNode[]> {
   return requestClient.get<MenuAdminTreeNode[]>('/iam/menus/tree', {
     params: { include_disabled: includeDisabled },
   });

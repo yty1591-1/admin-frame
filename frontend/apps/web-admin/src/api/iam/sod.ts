@@ -1,3 +1,4 @@
+import type { PageQuery } from '../pagination';
 import type {
   RoleStatus,
   SodGroup,
@@ -8,7 +9,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { type PageQuery, toPageQuery } from '../pagination';
+import { toPageQuery } from '../pagination';
 
 export interface SodListParams extends PageQuery {
   channel?: 'admin' | 'biz';
@@ -17,7 +18,9 @@ export interface SodListParams extends PageQuery {
   status?: RoleStatus;
 }
 
-export async function listSodGroupsApi(params: SodListParams = {}): Promise<SodGroupListData> {
+export async function listSodGroupsApi(
+  params: SodListParams = {},
+): Promise<SodGroupListData> {
   return requestClient.get<SodGroupListData>('/iam/sod-groups', {
     params: toPageQuery(params),
   });
@@ -27,7 +30,9 @@ export async function getSodGroupApi(id: string): Promise<SodGroup> {
   return requestClient.get<SodGroup>(`/iam/sod-groups/${id}`);
 }
 
-export async function createSodGroupApi(payload: SodGroupPayload): Promise<SodGroup> {
+export async function createSodGroupApi(
+  payload: SodGroupPayload,
+): Promise<SodGroup> {
   return requestClient.post<SodGroup>('/iam/sod-groups', payload);
 }
 
@@ -55,11 +60,20 @@ export async function preflightSodGroupApi(payload: {
   max_active_roles?: number;
   role_ids: string[];
 }): Promise<SodViolationListData> {
-  return requestClient.post<SodViolationListData>('/iam/sod-groups/preflight', payload);
+  return requestClient.post<SodViolationListData>(
+    '/iam/sod-groups/preflight',
+    payload,
+  );
 }
 
-export async function listSodViolationsApi(id: string, limit = 100): Promise<SodViolationListData> {
-  return requestClient.get<SodViolationListData>(`/iam/sod-groups/${id}/violations`, {
-    params: { limit },
-  });
+export async function listSodViolationsApi(
+  id: string,
+  limit = 100,
+): Promise<SodViolationListData> {
+  return requestClient.get<SodViolationListData>(
+    `/iam/sod-groups/${id}/violations`,
+    {
+      params: { limit },
+    },
+  );
 }

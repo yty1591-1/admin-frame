@@ -27,11 +27,11 @@ func PingConfigAPIReady(ctx context.Context, baseURL string, httpClient *http.Cl
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 5 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", http.NoBody) //nolint:gosec // G704: baseURL 来自受控环境变量 CONFIG_API_URL。
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", http.NoBody)
 	if err != nil {
 		return err
 	}
-	resp, err := httpClient.Do(req) //nolint:gosec // G704: 同上。
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}

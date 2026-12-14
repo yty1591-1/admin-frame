@@ -23,7 +23,12 @@ export type ConfigScalarValueType =
   | 'number'
   | 'string';
 
-export type ConfigReleaseStatus = 'active' | 'cancelled' | 'draft' | 'rolled_back' | 'superseded';
+export type ConfigReleaseStatus =
+  | 'active'
+  | 'cancelled'
+  | 'draft'
+  | 'rolled_back'
+  | 'superseded';
 
 export type ConfigReleaseStrategy = 'all';
 
@@ -32,7 +37,9 @@ export interface PageQuery {
   pageSize?: number;
 }
 
-export function toPageQuery<T extends PageQuery>(query: T): Record<string, unknown> {
+export function toPageQuery<T extends PageQuery>(
+  query: T,
+): Record<string, unknown> {
   const { page = 1, pageSize = 20 } = query;
   const rest: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(query)) {
@@ -203,7 +210,12 @@ export interface ConfigReleaseCancelPayload {
   reason: string;
 }
 
-export type ConfigSecretStatus = 'active' | 'cancelled' | 'destroyed' | 'draft' | 'revoked';
+export type ConfigSecretStatus =
+  | 'active'
+  | 'cancelled'
+  | 'destroyed'
+  | 'draft'
+  | 'revoked';
 
 export interface ConfigSecret {
   active_version?: null | number;

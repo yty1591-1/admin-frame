@@ -13,7 +13,7 @@ func validDurationSpec() KeySpec {
 		Namespace:   "platform",
 		Key:         "http.timeout",
 		ValueType:   ValueTypeDuration,
-		Default: json.RawMessage(`"10s"`),
+		Default:     json.RawMessage(`"10s"`),
 		Description: "HTTP 请求超时",
 		Owner:       "team-platform",
 		Reloadable:  true,

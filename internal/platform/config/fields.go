@@ -191,7 +191,6 @@ func applyOptions(field configspec.Field, opts []fieldOption) configspec.Field {
 	return field
 }
 
-
 func stringField(key, defaultValue, description string, reloadable bool, opts ...fieldOption) configspec.Field {
 	return applyOptions(configspec.Field{
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeString,

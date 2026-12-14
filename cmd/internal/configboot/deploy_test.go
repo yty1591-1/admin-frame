@@ -17,8 +17,8 @@ func TestApplyConfigAPIBootstrapValuesProd(t *testing.T) {
 		values := map[string]json.RawMessage{
 			"service": JSONString("config-api"),
 			"channel": JSONString("internal"),
-			"addr": JSONString(":8085"),
-			"env": JSONString("prod"),
+			"addr":    JSONString(":8085"),
+			"env":     JSONString("prod"),
 		}
 		ApplyConfigAPIBootstrapValues(values, "prod")
 		return values, nil
@@ -43,8 +43,8 @@ func TestApplyConfigAPIBootstrapValuesProdMissingNodeID(t *testing.T) {
 		values := map[string]json.RawMessage{
 			"service": JSONString("config-api"),
 			"channel": JSONString("internal"),
-			"addr": JSONString(":8085"),
-			"env": JSONString("prod"),
+			"addr":    JSONString(":8085"),
+			"env":     JSONString("prod"),
 		}
 		ApplyConfigAPIBootstrapValues(values, "prod")
 		return values, nil

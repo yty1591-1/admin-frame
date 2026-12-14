@@ -12,10 +12,10 @@ import (
 // TestValuesOverrideConfig 验证 Values 覆盖代码默认值（ADR-0016 拉取结果注入）。
 func TestValuesOverrideConfig(t *testing.T) {
 	values := map[string]json.RawMessage{
-		"service": configboot.JSONString("admin-api"),
-		"channel": configboot.JSONString("admin"),
-		"env": configboot.JSONString("dev"),
-		"server.addr": configboot.JSONString(":9090"),
+		"service":                       configboot.JSONString("admin-api"),
+		"channel":                       configboot.JSONString("admin"),
+		"env":                           configboot.JSONString("dev"),
+		"server.addr":                   configboot.JSONString(":9090"),
 		"identity.lockout.max_failures": json.RawMessage(`99`),
 	}
 	cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
@@ -35,9 +35,9 @@ func TestValuesOverrideConfig(t *testing.T) {
 // TestLoadWithoutConfigFile 验证无文件启动：业务键来自 Values。
 func TestLoadWithoutConfigFile(t *testing.T) {
 	values := map[string]json.RawMessage{
-		"service": configboot.JSONString("admin-api"),
-		"channel": configboot.JSONString("admin"),
-		"env": configboot.JSONString("dev"),
+		"service":     configboot.JSONString("admin-api"),
+		"channel":     configboot.JSONString("admin"),
+		"env":         configboot.JSONString("dev"),
 		"server.addr": configboot.JSONString(":9090"),
 	}
 
@@ -106,9 +106,9 @@ func TestProcessIdentityEnvVisibleToValidate(t *testing.T) {
 			t.Parallel()
 			_, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 				values := configboot.WithProcessIdentity(map[string]json.RawMessage{
-					"auth.mode": configboot.JSONString("demo"),
+					"auth.mode":        configboot.JSONString("demo"),
 					"identity.enabled": configboot.JSONBool(true),
-					"log.format": configboot.JSONString("json"),
+					"log.format":       configboot.JSONString("json"),
 				}, tc.id)
 				return values, nil
 			})
@@ -127,11 +127,11 @@ func TestConfigAPIEnvInjectedBeforeValidate(t *testing.T) {
 	t.Parallel()
 	_, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		return map[string]json.RawMessage{
-			"service": configboot.JSONString("config-api"),
-			"channel": configboot.JSONString("internal"),
-			"addr": configboot.JSONString(":8085"),
-			"env": configboot.JSONString("prod"),
-			"auth.mode": configboot.JSONString("demo"),
+			"service":    configboot.JSONString("config-api"),
+			"channel":    configboot.JSONString("internal"),
+			"addr":       configboot.JSONString(":8085"),
+			"env":        configboot.JSONString("prod"),
+			"auth.mode":  configboot.JSONString("demo"),
 			"log.format": configboot.JSONString("json"),
 		}, nil
 	})

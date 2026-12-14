@@ -31,10 +31,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <Page
-    description="配置项、密钥、发布单与审计的只读汇总。"
-    title="配置中心"
-  >
+  <Page description="配置项、密钥、发布单与审计的只读汇总。" title="配置中心">
     <Spin :spinning="loading">
       <Row :gutter="16">
         <Col :md="6" :sm="12" :xs="24">
@@ -47,7 +44,9 @@ onMounted(() => {
               title="配置总数"
               :value-style="{ color: 'hsl(var(--primary))' }"
             />
-            <div class="text-muted-foreground mt-2 text-xs">含各命名空间生效项</div>
+            <div class="text-muted-foreground mt-2 text-xs">
+              含各命名空间生效项
+            </div>
           </Card>
         </Col>
         <Col :md="6" :sm="12" :xs="24">

@@ -1,4 +1,8 @@
-import { defineOverridesPreferences, preferences, updatePreferences } from '@vben/preferences';
+import {
+  defineOverridesPreferences,
+  preferences,
+  updatePreferences,
+} from '@vben/preferences';
 
 /**
  * 品牌静态资源地址。
@@ -52,10 +56,12 @@ export const overridesPreferences = defineOverridesPreferences({
 export function migrateLegacyBrandAssets() {
   const currentLogo = preferences.logo.source ?? '';
   const currentAvatar = preferences.app.defaultAvatar ?? '';
-  const usesRemoteAsset = currentLogo.includes('unpkg.com') || currentAvatar.includes('unpkg.com');
+  const usesRemoteAsset =
+    currentLogo.includes('unpkg.com') || currentAvatar.includes('unpkg.com');
   const needsAccessModeFix = preferences.app.accessMode !== 'frontend';
   const needsRefreshTokenFix = preferences.app.enableRefreshToken !== true;
-  const needsHomeFix = preferences.app.defaultHomePath !== '/configcenter/overview';
+  const needsHomeFix =
+    preferences.app.defaultHomePath !== '/configcenter/overview';
   const needsHeaderTrim =
     preferences.app.enablePreferences !== false ||
     preferences.widget.globalSearch !== false ||
@@ -137,7 +143,9 @@ function isVbenMockAccessToken(token: string): boolean {
   }
   try {
     const json =
-      typeof atob === 'function' ? atob(parts[1].replaceAll('-', '+').replaceAll('_', '/')) : '';
+      typeof atob === 'function'
+        ? atob(parts[1].replaceAll('-', '+').replaceAll('_', '/'))
+        : '';
     const payload = JSON.parse(json) as {
       password?: string;
       username?: string;

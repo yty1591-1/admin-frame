@@ -1,4 +1,8 @@
-import type { BreakglassGrant, DecideChangeRequestPayload, SubjectType } from './types';
+import type {
+  BreakglassGrant,
+  DecideChangeRequestPayload,
+  SubjectType,
+} from './types';
 
 import { requestClient } from '#/api/request';
 
@@ -21,7 +25,10 @@ export async function approveBreakglassApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<BreakglassGrant> {
-  return requestClient.post<BreakglassGrant>(`/iam/breakglass/${id}/approve`, payload);
+  return requestClient.post<BreakglassGrant>(
+    `/iam/breakglass/${id}/approve`,
+    payload,
+  );
 }
 
 /** 提前撤销破玻璃授权；id 即审批单 ID。 */
@@ -29,5 +36,8 @@ export async function revokeBreakglassApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<BreakglassGrant> {
-  return requestClient.post<BreakglassGrant>(`/iam/breakglass/${id}/revoke`, payload);
+  return requestClient.post<BreakglassGrant>(
+    `/iam/breakglass/${id}/revoke`,
+    payload,
+  );
 }

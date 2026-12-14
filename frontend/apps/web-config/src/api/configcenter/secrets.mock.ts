@@ -53,12 +53,16 @@ export async function getConfigSecretApi(id: string): Promise<ConfigSecret> {
   return { ...secret };
 }
 
-export async function listConfigSecretVersionsApi(id: string): Promise<ConfigSecretVersion[]> {
+export async function listConfigSecretVersionsApi(
+  id: string,
+): Promise<ConfigSecretVersion[]> {
   await mockDelay();
   return [...(secretVersions[id] ?? [])];
 }
 
-export async function listConfigSecretGrantsApi(id: string): Promise<ConfigSecretGrant[]> {
+export async function listConfigSecretGrantsApi(
+  id: string,
+): Promise<ConfigSecretGrant[]> {
   await mockDelay();
   return secretGrants.filter((row) => row.secret_id === id && !row.revoked_at);
 }
@@ -142,9 +146,14 @@ export async function createConfigSecretGrantApi(
   return grant;
 }
 
-export async function revokeConfigSecretGrantApi(secretId: string, grantId: string): Promise<void> {
+export async function revokeConfigSecretGrantApi(
+  secretId: string,
+  grantId: string,
+): Promise<void> {
   await mockDelay();
-  const grant = secretGrants.find((row) => row.id === grantId && row.secret_id === secretId);
+  const grant = secretGrants.find(
+    (row) => row.id === grantId && row.secret_id === secretId,
+  );
   if (!grant) throw new Error('授权不存在');
   grant.revoked_at = isoNow();
 }

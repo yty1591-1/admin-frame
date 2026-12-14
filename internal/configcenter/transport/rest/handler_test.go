@@ -44,7 +44,6 @@ type quietEmitter struct{}
 
 func (quietEmitter) Emit(context.Context, audit.Event) error { return nil }
 
-
 // jsonSnowflakeID 从 JSON 解码后的 id 字段解析十进制雪花字符串。
 func jsonSnowflakeID(t *testing.T, raw any) int64 {
 	t.Helper()

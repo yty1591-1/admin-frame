@@ -745,14 +745,6 @@ func nullJSON(raw string) any {
 	return raw
 }
 
-// nullString 空串转 NULL（可空文本列）。
-func nullString(v string) any {
-	if strings.TrimSpace(v) == "" {
-		return nil
-	}
-	return v
-}
-
 // nullInt64 指针转可空值。
 func nullInt64(v *int64) any {
 	if v == nil {

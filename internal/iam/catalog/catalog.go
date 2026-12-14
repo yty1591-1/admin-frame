@@ -480,6 +480,14 @@ var entries = []Entry{
 		Description: "确认保留或驳回回收复核任务；驳回前二次校验绑定指纹，与 write 分离以落实职责分离。",
 	},
 	{
+		Code:        iam.PermConfigConsoleAccess,
+		Name:        "登录配置台",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        370,
+		Description: "登录配置台并签发 config-console 令牌；不含配置读写与密钥操作。",
+	},
+	{
 		Code:        iam.PermConfigPublish,
 		Name:        "发布配置",
 		Channel:     ChannelAdmin,

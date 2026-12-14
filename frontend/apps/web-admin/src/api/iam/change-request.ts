@@ -1,3 +1,4 @@
+import type { PageQuery } from '../pagination';
 import type {
   ChangeAction,
   ChangeRequest,
@@ -9,7 +10,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { type PageQuery, toPageQuery } from '../pagination';
+import { toPageQuery } from '../pagination';
 
 export interface ChangeListParams extends PageQuery {
   action?: ChangeAction;
@@ -35,26 +36,38 @@ export async function approveChangeRequestApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<ChangeRequest> {
-  return requestClient.post<ChangeRequest>(`/iam/change-requests/${id}/approve`, payload);
+  return requestClient.post<ChangeRequest>(
+    `/iam/change-requests/${id}/approve`,
+    payload,
+  );
 }
 
 export async function rejectChangeRequestApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<ChangeRequest> {
-  return requestClient.post<ChangeRequest>(`/iam/change-requests/${id}/reject`, payload);
+  return requestClient.post<ChangeRequest>(
+    `/iam/change-requests/${id}/reject`,
+    payload,
+  );
 }
 
 export async function cancelChangeRequestApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<ChangeRequest> {
-  return requestClient.post<ChangeRequest>(`/iam/change-requests/${id}/cancel`, payload);
+  return requestClient.post<ChangeRequest>(
+    `/iam/change-requests/${id}/cancel`,
+    payload,
+  );
 }
 
 export async function applyChangeRequestApi(
   id: string,
   payload: DecideChangeRequestPayload,
 ): Promise<ChangeRequest> {
-  return requestClient.post<ChangeRequest>(`/iam/change-requests/${id}/apply`, payload);
+  return requestClient.post<ChangeRequest>(
+    `/iam/change-requests/${id}/apply`,
+    payload,
+  );
 }

@@ -1,3 +1,4 @@
+import type { PageQuery } from '../pagination';
 import type {
   CreateRolePayload,
   ReplacePermissionsPayload,
@@ -10,7 +11,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { type PageQuery, toPageQuery } from '../pagination';
+import { toPageQuery } from '../pagination';
 
 export interface RoleListParams extends PageQuery {
   channel?: 'admin' | 'biz';
@@ -19,7 +20,9 @@ export interface RoleListParams extends PageQuery {
   status?: RoleStatus;
 }
 
-export async function listRolesApi(params: RoleListParams = {}): Promise<RoleListData> {
+export async function listRolesApi(
+  params: RoleListParams = {},
+): Promise<RoleListData> {
   return requestClient.get<RoleListData>('/iam/roles', {
     params: toPageQuery(params),
   });
@@ -33,7 +36,10 @@ export async function createRoleApi(payload: CreateRolePayload): Promise<Role> {
   return requestClient.post<Role>('/iam/roles', payload);
 }
 
-export async function updateRoleApi(id: string, payload: UpdateRolePayload): Promise<Role> {
+export async function updateRoleApi(
+  id: string,
+  payload: UpdateRolePayload,
+): Promise<Role> {
   return requestClient.request<Role>(`/iam/roles/${id}`, {
     data: payload,
     method: 'PATCH',
@@ -59,7 +65,9 @@ export async function replaceRolePermissionsApi(
   );
 }
 
-export async function getRoleConstraintsApi(id: string): Promise<RoleConstraint> {
+export async function getRoleConstraintsApi(
+  id: string,
+): Promise<RoleConstraint> {
   return requestClient.get<RoleConstraint>(`/iam/roles/${id}/constraints`);
 }
 
@@ -72,7 +80,10 @@ export async function putRoleConstraintsApi(
     version: number;
   },
 ): Promise<RoleConstraint> {
-  return requestClient.put<RoleConstraint>(`/iam/roles/${id}/constraints`, payload);
+  return requestClient.put<RoleConstraint>(
+    `/iam/roles/${id}/constraints`,
+    payload,
+  );
 }
 
 export async function cloneRoleApi(

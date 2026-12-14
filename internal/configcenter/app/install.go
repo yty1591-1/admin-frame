@@ -51,7 +51,7 @@ type InstallServiceConfig struct {
 	Emitter   audit.Emitter
 	IDs       id.Generator
 	Options   Options
-	Lease time.Duration
+	Lease     time.Duration
 }
 
 // NewInstallService 构造安装态用例（启动自举 / Gaps / 探测降级；HTTP 安装面已下线）。

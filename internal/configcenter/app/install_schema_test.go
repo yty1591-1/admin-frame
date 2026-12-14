@@ -1,8 +1,8 @@
-﻿package app_test
+package app_test
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -73,7 +73,7 @@ func newSchemaServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options:  options,
+		Options: options,
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

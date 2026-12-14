@@ -10,10 +10,10 @@
 package main
 
 import (
-	"encoding/json"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"

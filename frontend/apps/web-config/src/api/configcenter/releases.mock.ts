@@ -40,7 +40,9 @@ export async function listConfigReleasesApi(
   if (params.keyword?.trim()) {
     const kw = params.keyword.trim().toLowerCase();
     rows = rows.filter(
-      (row) => row.name.toLowerCase().includes(kw) || row.description.toLowerCase().includes(kw),
+      (row) =>
+        row.name.toLowerCase().includes(kw) ||
+        row.description.toLowerCase().includes(kw),
     );
   }
   const start = (page - 1) * pageSize;
@@ -63,7 +65,7 @@ export async function createConfigReleaseApi(
   payload: ConfigReleaseCreatePayload,
 ): Promise<ConfigRelease> {
   await mockDelay();
-  if (!payload.entries.length) throw new Error('请至少勾选一个配置键版本');
+  if (payload.entries.length === 0) throw new Error('请至少勾选一个配置键版本');
   const { id, release_no } = allocateReleaseIds();
   const releaseItems = payload.entries.map((entry) => {
     const item = items.find((row) => row.id === entry.item_id);
@@ -125,7 +127,9 @@ export async function cancelConfigReleaseApi(
   return { ...release };
 }
 
-export async function publishConfigReleaseApi(id: string): Promise<ConfigRelease> {
+export async function publishConfigReleaseApi(
+  id: string,
+): Promise<ConfigRelease> {
   await mockDelay();
   const release = releases.find((row) => row.id === id);
   if (!release) throw new Error('发布单不存在');

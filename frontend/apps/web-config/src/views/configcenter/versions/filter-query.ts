@@ -4,7 +4,9 @@ import type { ConfigEnv } from '#/api';
 
 /** 从路由 query 中取单个字符串参数。 */
 export function queryText(
-  query: LocationQuery | Record<string, LocationQueryValue | LocationQueryValue[]>,
+  query:
+    | LocationQuery
+    | Record<string, LocationQueryValue | LocationQueryValue[]>,
   key: string,
 ): string {
   const raw = query[key];
@@ -15,7 +17,9 @@ export function queryText(
 
 /** 解析环境筛选；非法值回退为 defaultEnv。 */
 export function resolveInitialEnv(
-  query: LocationQuery | Record<string, LocationQueryValue | LocationQueryValue[]>,
+  query:
+    | LocationQuery
+    | Record<string, LocationQueryValue | LocationQueryValue[]>,
   envValues: ReadonlySet<string>,
   defaultEnv: ConfigEnv = 'dev',
 ): ConfigEnv {
@@ -25,7 +29,9 @@ export function resolveInitialEnv(
 
 /** 解析命名空间筛选；缺省回退为 defaultNamespace。 */
 export function resolveInitialNamespace(
-  query: LocationQuery | Record<string, LocationQueryValue | LocationQueryValue[]>,
+  query:
+    | LocationQuery
+    | Record<string, LocationQueryValue | LocationQueryValue[]>,
   defaultNamespace = 'platform',
 ): string {
   return queryText(query, 'namespace') || defaultNamespace;
@@ -50,7 +56,9 @@ export function resolveNamespaceOrFallback(
  * 无配置项时移除 id，避免残留无效书签。
  */
 export function buildVersionsFilterQuery(
-  currentQuery: LocationQuery | Record<string, LocationQueryValue | LocationQueryValue[]>,
+  currentQuery:
+    | LocationQuery
+    | Record<string, LocationQueryValue | LocationQueryValue[]>,
   filters: {
     env: ConfigEnv;
     itemId?: string;
@@ -72,7 +80,9 @@ export function buildVersionsFilterQuery(
 
 /** 判断筛选 query 是否已与当前状态一致，避免重复 replace。 */
 export function isVersionsFilterQuerySame(
-  query: LocationQuery | Record<string, LocationQueryValue | LocationQueryValue[]>,
+  query:
+    | LocationQuery
+    | Record<string, LocationQueryValue | LocationQueryValue[]>,
   filters: {
     env: ConfigEnv;
     itemId?: string;

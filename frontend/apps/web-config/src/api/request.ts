@@ -16,17 +16,15 @@ const configApiURL = configuredConfigApiURL?.trim() || '/config/v1';
 /**
  * 鉴权 / IAM / 审计客户端（baseURL = /admin/v1）。
  */
-const {
-  baseRequestClient,
-  requestClient: adminRequestClient,
-} = createAppRequestClient({
-  apiURL,
-  ensureIdempotencyHeader,
-  getAuthStore: () => useAuthStore(),
-  // 延迟解析，避免 api/request 与 api/core/auth 的模块环
-  refreshTokenApi: (refreshToken: string) =>
-    import('./core/auth').then((m) => m.refreshTokenApi(refreshToken)),
-});
+const { baseRequestClient, requestClient: adminRequestClient } =
+  createAppRequestClient({
+    apiURL,
+    ensureIdempotencyHeader,
+    getAuthStore: () => useAuthStore(),
+    // 延迟解析，避免 api/request 与 api/core/auth 的模块环
+    refreshTokenApi: (refreshToken: string) =>
+      import('./core/auth').then((m) => m.refreshTokenApi(refreshToken)),
+  });
 
 /**
  * 配置中心业务客户端（baseURL = /config/v1）。

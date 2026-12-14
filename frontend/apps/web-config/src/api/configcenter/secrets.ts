@@ -44,7 +44,8 @@ export async function listConfigSecretsApi(params: {
   pageSize?: number;
 }): Promise<ConfigSecretListResult> {
   if (useConfigMock()) {
-    return (await mock()).listConfigSecretsApi(params);
+    const api = await mock();
+    return api.listConfigSecretsApi(params);
   }
   const { all, ...pageParams } = params;
   return configRequestClient.get('/secrets', {
@@ -57,7 +58,8 @@ export async function listConfigSecretsApi(params: {
 
 export async function getConfigSecretApi(id: string): Promise<ConfigSecret> {
   if (useConfigMock()) {
-    return (await mock()).getConfigSecretApi(id);
+    const api = await mock();
+    return api.getConfigSecretApi(id);
   }
   return configRequestClient.get(`/secrets/${encodeURIComponent(id)}`);
 }
@@ -66,7 +68,8 @@ export async function listConfigSecretVersionsApi(
   id: string,
 ): Promise<ConfigSecretVersion[]> {
   if (useConfigMock()) {
-    return (await mock()).listConfigSecretVersionsApi(id);
+    const api = await mock();
+    return api.listConfigSecretVersionsApi(id);
   }
   const data = await configRequestClient.get<{
     items: ConfigSecretVersion[];
@@ -79,7 +82,8 @@ export async function listConfigSecretGrantsApi(
   id: string,
 ): Promise<ConfigSecretGrant[]> {
   if (useConfigMock()) {
-    return (await mock()).listConfigSecretGrantsApi(id);
+    const api = await mock();
+    return api.listConfigSecretGrantsApi(id);
   }
   const data = await configRequestClient.get<{
     items: ConfigSecretGrant[];
@@ -93,7 +97,8 @@ export async function listConfigSecretAccessesApi(
   params: PageQuery = {},
 ): Promise<ConfigSecretAccess[]> {
   if (useConfigMock()) {
-    return (await mock()).listConfigSecretAccessesApi(id, params);
+    const api = await mock();
+    return api.listConfigSecretAccessesApi(id, params);
   }
   const data = await configRequestClient.get<{
     items: ConfigSecretAccess[];
@@ -109,7 +114,8 @@ export async function rotateConfigSecretApi(
   payload: ConfigSecretRotatePayload,
 ): Promise<ConfigSecret> {
   if (useConfigMock()) {
-    return (await mock()).rotateConfigSecretApi(id, { reason: payload.reason });
+    const api = await mock();
+    return api.rotateConfigSecretApi(id, { reason: payload.reason });
   }
   const path = `/secrets/${encodeURIComponent(id)}/rotate`;
   if (payload.file) {
@@ -131,7 +137,8 @@ export async function createConfigSecretGrantApi(
   payload: { reason: string; service_identity: string },
 ): Promise<ConfigSecretGrant> {
   if (useConfigMock()) {
-    return (await mock()).createConfigSecretGrantApi(id, payload);
+    const api = await mock();
+    return api.createConfigSecretGrantApi(id, payload);
   }
   return configRequestClient.post(
     `/secrets/${encodeURIComponent(id)}/grants`,
@@ -142,13 +149,15 @@ export async function createConfigSecretGrantApi(
 export async function revokeConfigSecretGrantApi(
   secretId: string,
   grantId: string,
-  payload: { reason: string } = { reason: 'revoke grant' },
+  payload?: { reason: string },
 ): Promise<void> {
+  const body = payload ?? { reason: 'revoke grant' };
   if (useConfigMock()) {
-    return (await mock()).revokeConfigSecretGrantApi(secretId, grantId);
+    const api = await mock();
+    return api.revokeConfigSecretGrantApi(secretId, grantId);
   }
   await configRequestClient.post(
     `/secrets/${encodeURIComponent(secretId)}/grants/${encodeURIComponent(grantId)}/revoke`,
-    payload,
+    body,
   );
 }

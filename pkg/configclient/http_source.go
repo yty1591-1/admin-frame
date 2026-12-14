@@ -51,7 +51,7 @@ func NewHTTPSource(cfg HTTPSourceConfig) (*HTTPSource, error) {
 type pullEnvelope struct {
 	Code int `json:"code"`
 	Data struct {
-		SchemaVersion int `json:"schema_version"`
+		SchemaVersion int    `json:"schema_version"`
 		Env           string `json:"env"`
 		Namespace     string `json:"namespace"`
 		// ReleaseID 为十进制字符串（internal API 2.0.0）；Snapshot 域内仍用 int64。

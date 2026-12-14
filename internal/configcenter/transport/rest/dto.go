@@ -72,22 +72,22 @@ type declaredKeyListResponse struct {
 // 非敏感场景出现，敏感项不得输出 value。
 // 雪花主键 id 以十进制字符串传输（§7 #17），与 iam 等域一致。
 type itemResponse struct {
-	ID             string  `json:"id"`
-	Env            string  `json:"env"`
-	Namespace      string  `json:"namespace"`
-	Key            string  `json:"key"`
-	ValueType      string  `json:"value_type"`
-	Description    string  `json:"description"`
-	Owner          string  `json:"owner"`
-	Status         string  `json:"status"`
-	CurrentVersion int64   `json:"current_version"`
-	Version        int64   `json:"version"`
-	Sensitive      bool    `json:"sensitive"`
-	ExpiresAt      *string `json:"expires_at"`
-	CreatedBy      string  `json:"created_by"`
-	UpdatedBy      string  `json:"updated_by"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
+	ID             string          `json:"id"`
+	Env            string          `json:"env"`
+	Namespace      string          `json:"namespace"`
+	Key            string          `json:"key"`
+	ValueType      string          `json:"value_type"`
+	Description    string          `json:"description"`
+	Owner          string          `json:"owner"`
+	Status         string          `json:"status"`
+	CurrentVersion int64           `json:"current_version"`
+	Version        int64           `json:"version"`
+	Sensitive      bool            `json:"sensitive"`
+	ExpiresAt      *string         `json:"expires_at"`
+	CreatedBy      string          `json:"created_by"`
+	UpdatedBy      string          `json:"updated_by"`
+	CreatedAt      string          `json:"created_at"`
+	UpdatedAt      string          `json:"updated_at"`
 	ValueHash      string          `json:"value_hash,omitempty"`
 	Value          json.RawMessage `json:"value,omitempty"`
 }

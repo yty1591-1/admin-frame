@@ -1,4 +1,8 @@
-import type { ConfigAuditRecord, ConfigOverviewStats, PageQuery } from './types';
+import type {
+  ConfigAuditRecord,
+  ConfigOverviewStats,
+  PageQuery,
+} from './types';
 
 import { adminRequestClient, configRequestClient } from '#/api/request';
 
@@ -13,7 +17,8 @@ export async function getConfigOverviewApi(
   env = 'dev',
 ): Promise<ConfigOverviewStats> {
   if (useConfigMock()) {
-    return (await mock()).getConfigOverviewApi();
+    const api = await mock();
+    return api.getConfigOverviewApi();
   }
   return configRequestClient.get('/overview', {
     params: { env },
@@ -84,14 +89,17 @@ function mapEvent(row: AuditEvent): ConfigAuditRecord {
     actor_name: actorName || undefined,
     id: row.event_id,
     occurred_at: row.occurred_at,
-    result: row.outcome === 'success' || row.outcome === 'ok' ? 'success' : 'failed',
+    result:
+      row.outcome === 'success' || row.outcome === 'ok' ? 'success' : 'failed',
     summary: row.reason?.trim() || row.action,
     target,
     trace_id: row.trace_id,
   };
 }
 
-export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): Promise<{
+export async function listConfigAuditsApi(
+  params: ConfigAuditListParams = {},
+): Promise<{
   actions: string[];
   items: ConfigAuditRecord[];
   page: number;
@@ -99,7 +107,8 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
   total: number;
 }> {
   if (useConfigMock()) {
-    return (await mock()).listConfigAuditsApi(params);
+    const api = await mock();
+    return api.listConfigAuditsApi(params);
   }
 
   const page = params.page ?? 1;
@@ -123,13 +132,16 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
     query.resource_keyword = params.resource.trim();
   }
 
-  const data = await adminRequestClient.get<AuditEventListData>('/audit/events', {
-    params: query,
-  });
+  const data = await adminRequestClient.get<AuditEventListData>(
+    '/audit/events',
+    {
+      params: query,
+    },
+  );
 
   return {
     actions: DEFAULT_ACTIONS,
-    items: (data.items ?? []).map(mapEvent),
+    items: (data.items ?? []).map((row) => mapEvent(row)),
     page,
     page_size: pageSize,
     total: data.total ?? 0,

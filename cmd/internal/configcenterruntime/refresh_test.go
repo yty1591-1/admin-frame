@@ -86,7 +86,7 @@ func TestNewRefreshClientWithoutSource(t *testing.T) {
 func TestRefreshClientLoadsSnapshot(t *testing.T) {
 	snapshot := configclient.Snapshot{
 		SchemaVersion: configclient.RequiredSchemaVersion,
-		Env: "dev", Namespace: "platform", ReleaseID: 1, ReleaseNo: 1,
+		Env:           "dev", Namespace: "platform", ReleaseID: 1, ReleaseNo: 1,
 		Values: jsonStringValues(map[string]string{"server.addr": ":9000"}),
 	}
 	client, err := NewRefreshClient(RefreshConfig{
@@ -107,7 +107,7 @@ func TestRefreshClientLoadsSnapshot(t *testing.T) {
 func TestRunRefreshStopsOnContextCancel(t *testing.T) {
 	snapshot := configclient.Snapshot{
 		SchemaVersion: configclient.RequiredSchemaVersion,
-		Env: "dev", Namespace: "platform", ReleaseID: 1,
+		Env:           "dev", Namespace: "platform", ReleaseID: 1,
 		Values: jsonStringValues(map[string]string{"server.addr": ":9000"}),
 	}
 	client, err := NewRefreshClient(RefreshConfig{

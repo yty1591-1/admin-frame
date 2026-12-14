@@ -1,14 +1,29 @@
 <script lang="ts" setup>
 import type { TableColumnsType, TablePaginationConfig } from 'ant-design-vue';
 
-import type { ConfigEnv, ConfigItem, ConfigItemVersion, ConfigNamespace } from '#/api';
+import type {
+  ConfigEnv,
+  ConfigItem,
+  ConfigItemVersion,
+  ConfigNamespace,
+} from '#/api';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 
-import { Alert, Button, Input, message, Modal, Select, Space, Table, Tag } from 'ant-design-vue';
+import {
+  Alert,
+  Button,
+  Input,
+  message,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+} from 'ant-design-vue';
 
 import {
   archiveConfigItemApi,
@@ -71,7 +86,9 @@ const columns: TableColumnsType<ConfigItemVersion> = [
   { dataIndex: 'created_at', title: '时间', width: 180 },
 ];
 
-const title = computed(() => (currentItem.value ? currentItem.value.key : '配置版本'));
+const title = computed(() =>
+  currentItem.value ? currentItem.value.key : '配置版本',
+);
 
 function shortTraceId() {
   return `tr-${Math.random().toString(16).slice(2, 8)}`;
@@ -100,8 +117,7 @@ async function loadItems() {
     label: item.key,
     value: item.id,
   }));
-  const queryId =
-    typeof route.query.id === 'string' ? route.query.id : '';
+  const queryId = typeof route.query.id === 'string' ? route.query.id : '';
   itemId.value = pickItemId(
     queryId,
     data.items.map((item) => item.id),
@@ -140,10 +156,7 @@ async function onRetry() {
     namespacesLoading.value = true;
     const data = await listConfigNamespacesApi();
     namespaces.value = data.items;
-    namespace.value = resolveNamespaceOrFallback(
-      namespace.value,
-      data.items,
-    );
+    namespace.value = resolveNamespaceOrFallback(namespace.value, data.items);
     await loadItems();
     await loadVersions();
   } catch {
@@ -207,10 +220,7 @@ onMounted(async () => {
   try {
     const data = await listConfigNamespacesApi();
     namespaces.value = data.items;
-    namespace.value = resolveNamespaceOrFallback(
-      namespace.value,
-      data.items,
-    );
+    namespace.value = resolveNamespaceOrFallback(namespace.value, data.items);
     await loadItems();
     await loadVersions();
   } catch {
@@ -224,13 +234,25 @@ onMounted(async () => {
 </script>
 
 <template>
-  <Page description="查看配置项历史版本；归档需填写原因（审计）。" :title="title">
+  <Page
+    description="查看配置项历史版本；归档需填写原因（审计）。"
+    :title="title"
+  >
     <div class="bg-card mb-4 rounded-lg border p-4">
       <Space wrap>
-        <Select v-model:value="env" :options="CONFIG_ENV_OPTIONS" class="w-[140px]" />
+        <Select
+          v-model:value="env"
+          :options="CONFIG_ENV_OPTIONS"
+          class="w-[140px]"
+        />
         <Select
           v-model:value="namespace"
-          :options="namespaces.map((item) => ({ label: item.title, value: item.namespace }))"
+          :options="
+            namespaces.map((item) => ({
+              label: item.title,
+              value: item.namespace,
+            }))
+          "
           class="w-[180px]"
           :loading="namespacesLoading"
         />
@@ -260,7 +282,13 @@ onMounted(async () => {
     </div>
 
     <div class="bg-card rounded-lg border p-4">
-      <Alert v-if="loadError" class="mb-3" show-icon type="error" :message="loadError">
+      <Alert
+        v-if="loadError"
+        class="mb-3"
+        show-icon
+        type="error"
+        :message="loadError"
+      >
         <template #action>
           <Button size="small" type="link" @click="onRetry">重试</Button>
         </template>
@@ -301,7 +329,11 @@ onMounted(async () => {
       <p class="text-muted-foreground mb-3 text-sm">
         归档后不再出现在默认可编辑列表；历史版本保留。请填写归档原因，该原因将写入审计记录。
       </p>
-      <Input.TextArea v-model:value="archiveReason" :rows="3" placeholder="请填写原因" />
+      <Input.TextArea
+        v-model:value="archiveReason"
+        :rows="3"
+        placeholder="请填写原因"
+      />
     </Modal>
   </Page>
 </template>

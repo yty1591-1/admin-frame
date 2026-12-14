@@ -25,7 +25,7 @@ func TestLoadRequiresEveryNamespaceFromRemoteOrCache(t *testing.T) {
 			if cached {
 				err = cache.SaveNamespace(context.Background(), configclient.Snapshot{
 					SchemaVersion: configclient.RequiredSchemaVersion,
-					Env: "dev", Namespace: "identity",
+					Env:           "dev", Namespace: "identity",
 					Values: map[string]json.RawMessage{"identity.enabled": json.RawMessage(`true`)},
 				})
 				if err != nil {

@@ -1,4 +1,4 @@
-﻿package app_test
+package app_test
 
 import (
 	"context"
@@ -25,7 +25,7 @@ func TestInstallStateMachine(t *testing.T) {
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options:  app.Options{Service: "config-api", Now: func() time.Time { return testNow }},
+		Options: app.Options{Service: "config-api", Now: func() time.Time { return testNow }},
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

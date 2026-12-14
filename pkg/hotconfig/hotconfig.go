@@ -29,6 +29,8 @@ const (
 	TypeString ValueType = "string"
 	// TypeInt 整数。
 	TypeInt ValueType = "int"
+	// TypeNumber 浮点十进制（JSON number / 十进制文本）。
+	TypeNumber ValueType = "number"
 	// TypeBool 布尔（true/false/1/0）。
 	TypeBool ValueType = "bool"
 	// TypeDuration Go duration 文本（如 5s、1m30s）。
@@ -51,6 +53,9 @@ type Spec struct {
 	// Min / Max 是整数取值的闭区间边界；nil 表示不限制。
 	Min *int64
 	Max *int64
+	// MinNumber / MaxNumber 是 number 取值的闭区间边界；nil 表示不限制。
+	MinNumber *float64
+	MaxNumber *float64
 }
 
 // View 是构建完成后不可变的热更视图。
@@ -175,6 +180,19 @@ func (v *View) Int(key string, defaultValue int64) int64 {
 	return parsed
 }
 
+// Number 读取浮点键；缺失或解析失败返回 defaultValue。
+func (v *View) Number(key string, defaultValue float64) float64 {
+	raw, ok := v.Lookup(key)
+	if !ok {
+		return defaultValue
+	}
+	parsed, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return defaultValue
+	}
+	return parsed
+}
+
 // Duration 读取时长键；缺失或解析失败返回 defaultValue。
 func (v *View) Duration(key string, defaultValue time.Duration) time.Duration {
 	raw, ok := v.Lookup(key)
@@ -251,7 +269,7 @@ func validateSpec(spec Spec) error {
 		return fmt.Errorf("hotconfig: key is required")
 	}
 	switch spec.Type {
-	case TypeString, TypeInt, TypeBool, TypeDuration:
+	case TypeString, TypeInt, TypeNumber, TypeBool, TypeDuration:
 	default:
 		return fmt.Errorf("hotconfig: key %s has unsupported type %q", spec.Key, spec.Type)
 	}
@@ -281,6 +299,18 @@ func normalize(spec Spec, raw string) (string, error) {
 			return "", fmt.Errorf("hotconfig: key %s value %d is above maximum %d", spec.Key, parsed, *spec.Max)
 		}
 		return strconv.FormatInt(parsed, 10), nil
+	case TypeNumber:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if err != nil {
+			return "", fmt.Errorf("hotconfig: key %s is not a number: %w", spec.Key, err)
+		}
+		if spec.MinNumber != nil && parsed < *spec.MinNumber {
+			return "", fmt.Errorf("hotconfig: key %s value %g is below minimum %g", spec.Key, parsed, *spec.MinNumber)
+		}
+		if spec.MaxNumber != nil && parsed > *spec.MaxNumber {
+			return "", fmt.Errorf("hotconfig: key %s value %g is above maximum %g", spec.Key, parsed, *spec.MaxNumber)
+		}
+		return strconv.FormatFloat(parsed, 'f', -1, 64), nil
 	case TypeBool:
 		parsed, err := strconv.ParseBool(strings.TrimSpace(raw))
 		if err != nil {

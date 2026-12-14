@@ -49,6 +49,7 @@
 | `file:write` | both | 是 | 已弃用 | 历史遗留权限；保留既有授权，禁止新授 |
 | `audit:read` | admin | 是 | 活跃 | 查询审计事件；敏感字段脱敏，批量导出需额外 `data:export` |
 | `data:export` | both | 是 | 活跃 | 批量导出业务数据；必须限流并记录导出审计 |
+| `config:console:access` | admin | 否 | 活跃 | 登录配置台并签发 config-console 令牌；不含配置读写与密钥操作 |
 | `config:read` | admin | 否 | 活跃 | 查看配置中心普通配置；敏感项脱敏，不返回密钥元数据与明文 |
 | `config:write` | admin | 否 | 活跃 | 创建 / 修改配置草稿；须审计，不包含发布、审批与密钥操作 |
 | `config:publish` | admin | 否 | 活跃 | 发布配置 Release 与回滚；与审批分离，须审计 |
