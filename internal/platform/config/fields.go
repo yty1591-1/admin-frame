@@ -87,8 +87,8 @@ func FieldSpecs() []configspec.Field {
 			configspec.LocalRandomRule(32, 64, "base64url")),
 		stringField("tracing.exporter", "none", "追踪导出器", false,
 			enumValues("none", "otlp", "stdout", "noop")),
-		stringField("tracing.sample_ratio", "1", "追踪采样率（0～1）", false,
-			pattern(`^(0(\.[0-9]+)?|1(\.0+)?)$`)),
+		numberField("tracing.sample_ratio", 1, "追踪采样率（0～1）", false,
+			float64Ptr(0), float64Ptr(1)),
 		stringField("tracing.endpoint", "", "OTLP/HTTP 端点；exporter=otlp 时必填", false,
 			noDefault("条件必填（exporter=otlp），无统一推荐")),
 		boolField("tracing.insecure", "false", "OTLP 明文传输", false),
@@ -116,8 +116,8 @@ func FieldSpecs() []configspec.Field {
 			enumValues("channel", "channel_user", "channel_tenant_user", "client")),
 		stringField("rate_limit.failure_mode", "fail_open", "Redis 故障策略", false,
 			enumValues("fail_open", "fail_closed")),
-		stringField("rate_limit.rps", "0", "每秒补充令牌数", true,
-			pattern(`^[0-9]+(\.[0-9]+)?$`)),
+		numberField("rate_limit.rps", 0, "每秒补充令牌数", true,
+			float64Ptr(0), nil),
 		intField("rate_limit.burst", 0, "令牌桶容量", true, int64Ptr(0), nil),
 		durationField("rate_limit.idle_ttl", "10m", "空闲限流桶回收频率", true),
 		boolField("rate_limit.degrade_on_failure", "false", "连续故障后是否进入宽松降级", true),
@@ -167,10 +167,6 @@ func enumValues(values ...string) fieldOption {
 	return func(field *configspec.Field) { field.Enum = values }
 }
 
-func pattern(value string) fieldOption {
-	return func(field *configspec.Field) { field.Pattern = value }
-}
-
 func envDefaults(defaults map[string]string) fieldOption {
 	return func(field *configspec.Field) {
 		out := make(map[string]json.RawMessage, len(defaults))
@@ -209,6 +205,15 @@ func intField(key string, defaultValue int64, description string, reloadable boo
 		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeInt,
 		Default: configspec.IntDefault(defaultValue), Description: description, Owner: configOwner,
 		Reloadable: reloadable, MinInt: minValue, MaxInt: maxValue,
+	}, opts)
+}
+
+func numberField(key string, defaultValue float64, description string, reloadable bool,
+	minValue, maxValue *float64, opts ...fieldOption) configspec.Field {
+	return applyOptions(configspec.Field{
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeNumber,
+		Default: configspec.NumberDefault(defaultValue), Description: description, Owner: configOwner,
+		Reloadable: reloadable, MinNumber: minValue, MaxNumber: maxValue,
 	}, opts)
 }
 
@@ -254,3 +259,5 @@ func requiredArrayField(key string, elementType configspec.ValueType, uniqueItem
 }
 
 func int64Ptr(value int64) *int64 { return &value }
+
+func float64Ptr(value float64) *float64 { return &value }

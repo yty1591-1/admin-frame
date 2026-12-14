@@ -54,8 +54,10 @@ func TestFieldSpecsCoverIdentityKeys(t *testing.T) {
 	if provider.Pattern == "" || provider.NoDefaultReason == "" {
 		t.Fatalf("scim.provider must keep pattern and no-default reason, got %+v", provider)
 	}
-	if byKey["identity.login_rate_limit.rps"].Pattern == "" {
-		t.Fatal("login_rate_limit.rps must keep float pattern")
+	loginRPS := byKey["identity.login_rate_limit.rps"]
+	if loginRPS.ValueType != configspec.ValueTypeNumber || loginRPS.MinNumber == nil || *loginRPS.MinNumber != 0 {
+		t.Fatalf("login_rate_limit.rps must be number with min=0, got type=%s min=%v",
+			loginRPS.ValueType, loginRPS.MinNumber)
 	}
 	scopes := byKey["identity.m2m.allowed_scopes"]
 	if scopes.ValueType != configspec.ValueTypeArray ||

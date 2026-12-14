@@ -59,6 +59,12 @@ func TestFieldSpecsCoverExpectedPlatformKeys(t *testing.T) {
 		t.Fatalf("auth.jwt.audience must be array<string> unique, got type=%s element=%s unique=%v",
 			audience.ValueType, audience.ElementType, audience.UniqueItems)
 	}
+	if byKey["tracing.sample_ratio"].ValueType != configspec.ValueTypeNumber {
+		t.Fatalf("tracing.sample_ratio type=%s, want number", byKey["tracing.sample_ratio"].ValueType)
+	}
+	if byKey["rate_limit.rps"].ValueType != configspec.ValueTypeNumber {
+		t.Fatalf("rate_limit.rps type=%s, want number", byKey["rate_limit.rps"].ValueType)
+	}
 	if string(byKey["redis.addr"].EnvDefaults["non-prod"]) != `"redis:6379"` {
 		t.Fatalf("redis.addr non-prod default=%s", byKey["redis.addr"].EnvDefaults["non-prod"])
 	}

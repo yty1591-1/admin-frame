@@ -37,6 +37,11 @@ func IntDefault(value int64) json.RawMessage {
 	return json.RawMessage(strconv.FormatInt(value, 10))
 }
 
+// NumberDefault 将有限小数编码为 JSON 数字字面量（不使用科学计数法）。
+func NumberDefault(value float64) json.RawMessage {
+	return json.RawMessage(strconv.FormatFloat(value, 'f', -1, 64))
+}
+
 // BoolDefault 将布尔值编码为 JSON true/false。
 func BoolDefault(value bool) json.RawMessage {
 	if value {

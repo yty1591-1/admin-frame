@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"strconv"
 
 	"github.com/admin-frame/admin-frame/pkg/configspec"
 )
@@ -191,7 +192,15 @@ func stringField(key, defaultValue, description string, opts ...fieldOption) con
 }
 
 func rateField(key, defaultValue, description string) configspec.Field {
-	return stringField(key, defaultValue, description, pattern(`^[0-9]+(\.[0-9]+)?$`))
+	parsed, err := strconv.ParseFloat(defaultValue, 64)
+	if err != nil {
+		parsed = 0
+	}
+	return configspec.Field{
+		Namespace: configNamespace, Key: key, ValueType: configspec.ValueTypeNumber,
+		Default: configspec.NumberDefault(parsed), Description: description, Owner: configOwner,
+		MinNumber: float64Ptr(0),
+	}
 }
 
 func durationField(key, defaultValue, description string) configspec.Field {
@@ -248,3 +257,5 @@ func sensitiveField(key, description string, rule *configspec.SecretRule) config
 }
 
 func int64Ptr(value int64) *int64 { return &value }
+
+func float64Ptr(value float64) *float64 { return &value }
