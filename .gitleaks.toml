@@ -7,6 +7,8 @@ useDefault = true
 description = "文档与演示令牌说明，不是真实密钥"
 paths = [
   '''(^|/)docs/''',
+  # designs/*.pen 的 fileToken 是设计稿资产元数据，非运行时密钥。
+  '''(^|/)designs/.*\.pen$''',
   '''(^|/)README\.md$''',
   '''(^|/)\.github/PULL_REQUEST_TEMPLATE\.md$''',
   '''(^|/)\.gitee/PULL_REQUEST_TEMPLATE\.md$''',
@@ -58,4 +60,6 @@ regexes = [
   '''^mfa-secret-key-32-bytes-abcdefgh$''',
   '''^hash-key-32-bytes-abcdefghijklmn$''',
   '''^jwt-secret-at-least-32-bytes-long!!$''',
+  # designs 历史提交中的 pen fileToken UUID；gitleaks 扫 git 历史。
+  '''^e8ae114a-d248-4595-bd03-73b81b7e229a$''',
 ]
