@@ -7,6 +7,8 @@ useDefault = true
 description = "文档与演示令牌说明，不是真实密钥"
 paths = [
   '''(^|/)docs/''',
+  # designs/*.pen 的 fileToken 是设计稿资产元数据，非运行时密钥。
+  '''(^|/)designs/.*\.pen$''',
   '''(^|/)README\.md$''',
   '''(^|/)\.github/PULL_REQUEST_TEMPLATE\.md$''',
   '''(^|/)\.gitee/PULL_REQUEST_TEMPLATE\.md$''',
@@ -50,4 +52,9 @@ regexes = [
   # internal/identity/config/validate.go 的配置字段引用被 generic-api-key 误判
   # （标识符含 secret，actual 是 m2m.MaxSecretAge 字段名，非凭据）。
   '''^m2m\.MaxSecretAge$''',
+  # console_bootstrap_test / designs 历史提交中的假密钥与 pen fileToken；
+  # gitleaks 扫 git 历史，工作区删除不能消除既有 commit 命中。
+  '''^e8ae114a\-d248\-4595\-bd03\-73b81b7e229a$''',
+  '''^mfa\-secret\-key\-32\-bytes\-abcdefgh$''',
+  '''^subject\-key\-32\-bytes\-abcdefghijk$''',
 ]

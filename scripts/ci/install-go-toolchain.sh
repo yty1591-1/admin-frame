@@ -72,6 +72,69 @@ WORK_DIR="$(mktemp -d)"
 cleanup() { rm -rf "${WORK_DIR}"; }
 trap cleanup EXIT INT TERM
 
+# ---- 下载工具 ----
+# CI 镜像/before_script 偶发未装上 curl 时，脚本会把「command not found」误报成镜像失败。
+# 这里先确保 curl 或 wget 可用；优先 curl（支持 -C 断点续传与 retry）。
+ensure_downloader() {
+  if command -v curl >/dev/null 2>&1; then
+    DOWNLOAD_TOOL=curl
+    return 0
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    DOWNLOAD_TOOL=wget
+    return 0
+  fi
+
+  echo "warning: curl/wget 均未找到，尝试通过包管理器安装 curl" >&2
+  if command -v apt-get >/dev/null 2>&1; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -qq || true
+    apt-get install -y -qq curl ca-certificates >/dev/null || true
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache curl ca-certificates >/dev/null || true
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y curl ca-certificates >/dev/null || true
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y curl ca-certificates >/dev/null || true
+  fi
+
+  if command -v curl >/dev/null 2>&1; then
+    DOWNLOAD_TOOL=curl
+    return 0
+  fi
+  if command -v wget >/dev/null 2>&1; then
+    DOWNLOAD_TOOL=wget
+    return 0
+  fi
+
+  echo "::error::缺少 curl/wget，无法下载 Go 工具链。请在 CI before_script 安装 curl。" >&2
+  exit 1
+}
+
+# 小文件拉取（sha256 / JSON）：失败返回非 0，不退出脚本。
+http_get() {
+  local url="$1" dest="$2"
+  if [ "${DOWNLOAD_TOOL}" = curl ]; then
+    curl -fsSL --connect-timeout 8 --max-time 25 -o "${dest}" "${url}"
+  else
+    wget -q --timeout=25 -O "${dest}" "${url}"
+  fi
+}
+
+# 大文件下载：curl 优先（断点续传 + retry）；wget 作兜底。
+http_download() {
+  local url="$1" dest="$2"
+  if [ "${DOWNLOAD_TOOL}" = curl ]; then
+    curl -fSL --retry 3 --retry-delay 2 --retry-all-errors \
+      --connect-timeout 15 --max-time 600 -C - -o "${dest}" "${url}"
+  else
+    wget --tries=3 --timeout=15 --read-timeout=600 -O "${dest}" "${url}"
+  fi
+}
+
+ensure_downloader
+echo "==> 下载工具: ${DOWNLOAD_TOOL} ($(command -v "${DOWNLOAD_TOOL}"))"
+
 # ---- 取权威 sha256 ----
 # 首选 dl.google.com 的旁挂 .sha256（约 64 字节，不受 2.2MB 索引拖累）。
 # 2026-11-27 实测：该地址直连 200，内容与官方 JSON 索引中的 sha256 完全一致。
@@ -79,7 +142,7 @@ EXPECTED_SHA=""
 for sha_url in \
   "https://dl.google.com/go/${FILENAME}.sha256" \
   "https://golang.google.cn/dl/${FILENAME}.sha256"; do
-  if curl -fsSL --connect-timeout 8 --max-time 15 -o "${WORK_DIR}/sha.txt" "${sha_url}" 2>/dev/null; then
+  if http_get "${sha_url}" "${WORK_DIR}/sha.txt" 2>/dev/null; then
     candidate="$(tr -d '[:space:]' <"${WORK_DIR}/sha.txt")"
     # sha256 一定是 64 位十六进制；长度不对说明拿到的是错误页面（镜像 404 页）。
     if [ "${#candidate}" -eq 64 ]; then
@@ -94,7 +157,7 @@ done
 # 2.2MB，实测 25s 都下不完；不带时只有 22KB，秒回。
 if [ -z "${EXPECTED_SHA}" ] && command -v python3 >/dev/null 2>&1; then
   for meta_url in "https://golang.google.cn/dl/?mode=json" "https://go.dev/dl/?mode=json"; do
-    if curl -fsSL --connect-timeout 8 --max-time 25 -o "${WORK_DIR}/meta.json" "${meta_url}" 2>/dev/null; then
+    if http_get "${meta_url}" "${WORK_DIR}/meta.json" 2>/dev/null; then
       cat >"${WORK_DIR}/parse.py" <<'PY'
 import json, sys
 path, version, filename = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -146,9 +209,9 @@ for mirror in "${MIRRORS[@]}"; do
   dest="${WORK_DIR}/${FILENAME}"
   echo "==> 尝试 ${url}"
 
-  # --retry* 处理瞬时断流；--max-time 600 防止挂死；-C - 续传救回半途中断。
-  if ! curl -fSL --retry 3 --retry-delay 2 --retry-all-errors \
-    --connect-timeout 15 --max-time 600 -C - -o "${dest}" "${url}"; then
+  # curl：--retry* 处理瞬时断流；--max-time 600 防止挂死；-C - 续传。
+  # wget：无等价断点续传时整包重试。
+  if ! http_download "${url}" "${dest}"; then
     echo "warning: ${mirror} 下载失败，换下一个源" >&2
     add_failure "${mirror}: 下载失败"
     rm -f "${dest}"
