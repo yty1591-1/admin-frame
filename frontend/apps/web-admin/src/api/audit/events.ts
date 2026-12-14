@@ -2,7 +2,7 @@ import type { AuditEventListData, AuditEventListParams } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from '../configcenter/types';
+import { toPageQuery } from '../pagination';
 
 /** 查询审计事件；from/to 为 RFC3339 且时间窗必填，分页上限 100。 */
 export async function listAuditEventsApi(

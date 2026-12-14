@@ -1,6 +1,7 @@
 package appconfig_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -10,14 +11,14 @@ import (
 
 // TestValuesOverrideConfig 验证 Values 覆盖代码默认值（ADR-0016 拉取结果注入）。
 func TestValuesOverrideConfig(t *testing.T) {
-	values := map[string]string{
-		"service":                       "admin-api",
-		"channel":                       "admin",
-		"env":                           "dev",
-		"server.addr":                   ":9090",
-		"identity.lockout.max_failures": "99",
+	values := map[string]json.RawMessage{
+		"service":                       configboot.JSONString("admin-api"),
+		"channel":                       configboot.JSONString("admin"),
+		"env":                           configboot.JSONString("dev"),
+		"server.addr":                   configboot.JSONString(":9090"),
+		"identity.lockout.max_failures": json.RawMessage(`99`),
 	}
-	cfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		return values, nil
 	})
 	if err != nil {
@@ -33,14 +34,14 @@ func TestValuesOverrideConfig(t *testing.T) {
 
 // TestLoadWithoutConfigFile 验证无文件启动：业务键来自 Values。
 func TestLoadWithoutConfigFile(t *testing.T) {
-	values := map[string]string{
-		"service":     "admin-api",
-		"channel":     "admin",
-		"env":         "dev",
-		"server.addr": ":9090",
+	values := map[string]json.RawMessage{
+		"service":     configboot.JSONString("admin-api"),
+		"channel":     configboot.JSONString("admin"),
+		"env":         configboot.JSONString("dev"),
+		"server.addr": configboot.JSONString(":9090"),
 	}
 
-	cfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	cfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		return values, nil
 	})
 	if err != nil {
@@ -103,11 +104,11 @@ func TestProcessIdentityEnvVisibleToValidate(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-				values := configboot.WithProcessIdentity(map[string]string{
-					"auth.mode":        "demo",
-					"identity.enabled": "true",
-					"log.format":       "json",
+			_, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+				values := configboot.WithProcessIdentity(map[string]json.RawMessage{
+					"auth.mode":        configboot.JSONString("demo"),
+					"identity.enabled": configboot.JSONBool(true),
+					"log.format":       configboot.JSONString("json"),
 				}, tc.id)
 				return values, nil
 			})
@@ -124,14 +125,14 @@ func TestProcessIdentityEnvVisibleToValidate(t *testing.T) {
 // TestConfigAPIEnvInjectedBeforeValidate 覆盖 config-api 自举路径的 CC-R-01。
 func TestConfigAPIEnvInjectedBeforeValidate(t *testing.T) {
 	t.Parallel()
-	_, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-		return map[string]string{
-			"service":    "config-api",
-			"channel":    "internal",
-			"addr":       ":8085",
-			"env":        "prod",
-			"auth.mode":  "demo",
-			"log.format": "json",
+	_, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+		return map[string]json.RawMessage{
+			"service":    configboot.JSONString("config-api"),
+			"channel":    configboot.JSONString("internal"),
+			"addr":       configboot.JSONString(":8085"),
+			"env":        configboot.JSONString("prod"),
+			"auth.mode":  configboot.JSONString("demo"),
+			"log.format": configboot.JSONString("json"),
 		}, nil
 	})
 	if err == nil || !strings.Contains(err.Error(), "auth.mode=demo is forbidden when env=prod") {

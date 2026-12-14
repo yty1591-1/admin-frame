@@ -11,6 +11,7 @@ export {
 } from './items';
 export type { ConfigItemListParams } from './items';
 export {
+  cancelConfigReleaseApi,
   createConfigReleaseApi,
   getConfigReleaseApi,
   listConfigReleasesApi,
@@ -39,7 +40,6 @@ export {
   CONFIG_ENV_OPTIONS,
   CONFIG_ITEM_STATUS_OPTIONS,
   CONFIG_RELEASE_STATUS_OPTIONS,
-  NAMESPACE_OPTIONS,
 } from './types';
 export type {
   ConfigAuditRecord,
@@ -53,11 +53,14 @@ export type {
   ConfigItemVersion,
   ConfigItemVersionListData,
   ConfigNamespace,
+  ConfigObjectField,
   ConfigOverviewStats,
   ConfigRelease,
+  ConfigReleaseCancelPayload,
   ConfigReleaseCreatePayload,
   ConfigReleaseListData,
   ConfigReleaseRollbackPayload,
   ConfigReleaseStatus,
+  ConfigScalarValueType,
   ConfigValueType,
 } from './types';

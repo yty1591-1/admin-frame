@@ -285,3 +285,15 @@ InstallSchemaResponse:
                         type: integer
                       prefix:
                         type: string
+                      allowed_sources:
+                        type: array
+                        description: 控制台允许的材料来源（generate/plaintext/file/ref）
+                        items:
+                          type: string
+                          enum: [generate, plaintext, file, ref]
+                      env_missing:
+                        type: object
+                        description: 环境或缺项组到缺项策略（generate/placeholder/require/skip）
+                        additionalProperties:
+                          type: string
+                          enum: [generate, placeholder, require, skip]

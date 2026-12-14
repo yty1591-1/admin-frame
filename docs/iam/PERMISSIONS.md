@@ -1,6 +1,6 @@
 # IAM 权限点目录（PERMISSIONS）
 
-> **状态**：生效中（66 条：62 条活跃 + 4 条已弃用）
+> **状态**：生效中（64 条：60 条活跃 + 4 条已弃用）
 > **唯一真相**：`internal/iam/catalog/catalog.go` 的 `entries`；本文件、`internal/iam/perm.go` 与 `migrations/*_seed_*.up.sql` 由 Go 测试强制一致
 > **门禁**：`go test ./internal/iam/catalog/...`（已纳入 `make test-ci` → `make ci`）
 > **关联**：[`docs/design/iam/rbac-iam.md`](../design/iam/rbac-iam.md) §4.3 / §5.3.1、[`docs/adr/0004-rbac-iam-domain.md`](../adr/0004-rbac-iam-domain.md)
@@ -49,13 +49,12 @@
 | `file:write` | both | 是 | 已弃用 | 历史遗留权限；保留既有授权，禁止新授 |
 | `audit:read` | admin | 是 | 活跃 | 查询审计事件；敏感字段脱敏，批量导出需额外 `data:export` |
 | `data:export` | both | 是 | 活跃 | 批量导出业务数据；必须限流并记录导出审计 |
+| `config:console:access` | admin | 否 | 活跃 | 登录配置台并签发 config-console 令牌；不含配置读写与密钥操作 |
 | `config:read` | admin | 否 | 活跃 | 查看配置中心普通配置；敏感项脱敏，不返回密钥元数据与明文 |
 | `config:write` | admin | 否 | 活跃 | 创建 / 修改配置草稿；须审计，不包含发布、审批与密钥操作 |
 | `config:publish` | admin | 否 | 活跃 | 发布配置 Release 与回滚；与审批分离，须审计 |
-| `config:approve` | admin | 否 | 活跃 | 审批配置发布；申请人不得自审 |
 | `config:secret:read` | admin | 否 | 活跃 | 查看业务密钥列表、版本与授权元数据；不返回明文、密文或 wrapped DEK |
-| `config:secret:write` | admin | 否 | 活跃 | 创建、轮换、吊销业务密钥并提交审批；明文一次性输入，永不回显 |
-| `config:secret:approve` | admin | 否 | 活跃 | 审批密钥创建、轮换、吊销与授权；提交人不得自审 |
+| `config:secret:write` | admin | 否 | 活跃 | 创建、轮换、吊销业务密钥并授予服务解析权限；明文一次性输入，永不回显 |
 | `iam:change:request` | biz | 否 | 活跃 | 发起本商户变更申请，并查看本商户待办列表；`merchant_id` 只能来自 Principal |
 | `iam:change:review` | biz | 否 | 活跃 | 审批本商户变更申请；申请人不得自审（SoD） |
 | `iam:menu:read` | admin | 否 | 活跃 | 查看菜单 / 路由资源管理列表；不改变前端可见性 |

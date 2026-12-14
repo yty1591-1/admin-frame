@@ -31,6 +31,8 @@ engineStrict: true
 overrides:
   '@ast-grep/napi': 'catalog:'
   '@ctrl/tinycolor': 'catalog:'
+  # TipTap 全家桶必须同版本，否则 @tiptap/core 双实例会导致 vue-tsc 类型互不兼容。
+  '@tiptap/core': 3.35.2
   # 统一 @vue/compiler-sfc 版本，避免 workspace 内出现两个 peer 变体
   # 导致 vue-router 被链接成两份、进而出现 RouteRecordRaw 类型不兼容。
   '@vue/compiler-sfc': 3.5.46
@@ -82,16 +84,16 @@ catalog:
   '@tanstack/store': ^0.11.3
   '@tanstack/vue-form': ^1.33.5
   '@tanstack/vue-store': ^0.11.2
-  '@tiptap/core': ^3.35.1
-  '@tiptap/extension-highlight': ^3.32.0
-  '@tiptap/extension-image': ^3.32.0
-  '@tiptap/extension-link': ^3.32.0
-  '@tiptap/extension-placeholder': ^3.32.0
-  '@tiptap/extension-text-align': ^3.32.0
-  '@tiptap/extension-text-style': ^3.32.0
-  '@tiptap/pm': ^3.32.0
-  '@tiptap/starter-kit': ^3.32.0
-  '@tiptap/vue-3': ^3.32.0
+  '@tiptap/core': 3.35.2
+  '@tiptap/extension-highlight': 3.35.2
+  '@tiptap/extension-image': 3.35.2
+  '@tiptap/extension-link': 3.35.2
+  '@tiptap/extension-placeholder': 3.35.2
+  '@tiptap/extension-text-align': 3.35.2
+  '@tiptap/extension-text-style': 3.35.2
+  '@tiptap/pm': 3.35.2
+  '@tiptap/starter-kit': 3.35.2
+  '@tiptap/vue-3': 3.35.2
   '@tsdown/css': ^0.23.8
   '@types/archiver': ^8.0.0
   '@types/html-minifier-terser': ^7.0.2

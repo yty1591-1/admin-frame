@@ -156,6 +156,9 @@ func (s *RoleConstraintService) Update(
 	if err != nil {
 		return nil, err
 	}
+	if isSystemAdminRole(role) {
+		return nil, denySystemAdminRoleWrite(ctx, s.recorder, s.audit, role, cmd.Actor, "update_constraints", cmd.Reason)
+	}
 	if role.Type == domain.RoleTypeBreakglass {
 		return nil, apperr.Forbidden("breakglass role constraints are managed by the approval workflow")
 	}

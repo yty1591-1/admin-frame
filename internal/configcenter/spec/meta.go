@@ -95,6 +95,10 @@ func NamespaceTitle(namespace string) (title string, order int) {
 		return "租户", 50
 	case "notification":
 		return "通知通道", 60
+	case "filestore":
+		return "文件中心", 70
+	case "robotgateway":
+		return "机器人网关", 80
 	default:
 		return namespace, 900
 	}
@@ -126,7 +130,7 @@ func WidgetFor(keySpec domain.KeySpec) string {
 	switch keySpec.ValueType {
 	case domain.ValueTypeBool:
 		return "switch"
-	case domain.ValueTypeInt:
+	case domain.ValueTypeInt, domain.ValueTypeNumber:
 		return "number"
 	case domain.ValueTypeDuration:
 		return "duration"

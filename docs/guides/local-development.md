@@ -87,14 +87,14 @@ admin/biz 进程现在会在 dev 也补 `iam.mode=enforce`；若你手工把它�
 
 **`biz-api` 的 `/readyz` 报 `robotgateway_signing_key` 失败。** 说明签名私钥没进密钥子域，
 `/biz/v1/robots/token` 因此未注册。先确认 `make local-certs` 已生成 `var/local-tunnel/signing-private-key.pem`，
-再 `make local-install` 重跑向导（已 ready 时不会重新 apply，需要清库或走 repair）。
+确认 `CONFIG_BOOTSTRAP_ADMIN_*` 已注入；config-api 会在空库时创建根账号（已有根则忽略变量）。
 
 **登录一直提示 `invalid credentials`，但密码没记错。** 先看是不是锁定，而不是口令问题：
 
 | 项 | 值 |
 |---|---|
-| 引导账号 | `admin@example.com` |
-| 引导口令 | `Admin#Bootstrap2026`（首次登录强制改密，返回 `password_change_ticket`） |
+| 引导账号 | `CONFIG_BOOTSTRAP_ADMIN_SUBJECT`（本地默认 `admin@example.com`） |
+| 引导口令 | `CONFIG_BOOTSTRAP_ADMIN_PASSWORD`（本地默认 `Admin#Bootstrap2026`；首次登录强制改密） |
 | 锁定策略 | 15 分钟内失败 5 次 → 锁 15 分钟（`identity.lockout.*`） |
 
 锁定期间登录**仍然返回 `401 / 40100 invalid credentials`**，与口令错误共用同一响应（避免账号枚举）。
@@ -134,8 +134,7 @@ export $(grep -v '^#' deploy/compose/local.env | xargs)
 export ADMIN_FRAME_DB_DSN='root:root@tcp(127.0.0.1:3306)/admin_frame_test?parseTime=true&loc=UTC&charset=utf8mb4'
 export CONFIG_API_URL=http://127.0.0.1:8085
 
-make run-config    # 终端 1；等待 /readyz
-make local-install # 或手工 POST /internal/v1/install/{begin,apply,complete}
+make run-config    # 终端 1；等待 /readyz（启动自举后应直接 ready）
 
 export CONFIG_SERVICE_IDENTITY=admin-api && make run-admin
 ```
@@ -165,7 +164,8 @@ curl -s -X POST http://127.0.0.1:8081/admin/v1/auth/login \
 | `CONFIGCENTER_ENV` | 配置环境，本地默认 `dev` |
 | `CONFIGCENTER_CACHE_DIR` | 容器内缓存，默认 `/tmp/configcenter-cache` |
 | `CONFIGCENTER_KEK_DRIVER` / `CONFIGCENTER_LOCAL_KEK_HEX` | 仅本地 LocalKEK；prod 必须 Vault |
-| `CONFIG_INSTALL_SETUP_TOKEN` | 安装向导凭据（所有环境必填） |
+| `CONFIG_BOOTSTRAP_ADMIN_SUBJECT` / `CONFIG_BOOTSTRAP_ADMIN_PASSWORD` | 无根账号时的 config-api 引导输入；已有根则忽略 |
+| `CONFIG_API_CONSOLE_ADDR` | 配置台监听，默认 `:8086` |
 
 禁止在 `.env` 中放 JWT 明文或业务配置覆盖（CFG-04）。
 

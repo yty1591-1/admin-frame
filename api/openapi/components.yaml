@@ -464,7 +464,7 @@ components:
     AccountSummary:
       type: object
       required:
-        [id, subject, channel, status, token_version, created_at, updated_at]
+        [id, subject, channel, status, token_version, is_root, created_at, updated_at]
       additionalProperties: false
       description: 账号摘要；软删账号同样返回，并附带 deleted_at。
       properties:
@@ -484,6 +484,9 @@ components:
         token_version:
           type: integer
           format: int64
+        is_root:
+          type: boolean
+          description: 全库唯一根账号标记；为 true 时禁止禁用/锁定/删除/管理员重置凭据与会话
         locked_until:
           type: string
           format: date-time

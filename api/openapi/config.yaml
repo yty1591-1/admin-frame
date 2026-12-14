@@ -1,0 +1,95 @@
+openapi: 3.0.3
+info:
+  title: Config API (console)
+  version: 6.0.0
+  description: |
+    配置台管理接口（`/config/v1`），由 config-api 控制台面承载，不挂在 admin-api。
+    破坏性变更须提升本文件 `info.version` 的 **major**。
+    6.0.0：配置项 `value` / 声明键 `default` 改为任意 JSON（不再是展示文本 string）；
+    `value_type` 枚举扩展 `array`/`map`/`object`；声明键增加
+    `element_type`/`map_value_type`/`object_fields`/`unique_items` 等复合约束字段。
+    调用方须按原生 JSON 读写（如 duration 传 `"10s"`、bool 传 `true`、array 传 `[]`）。
+    5.0.0：整密钥吊销 `POST /secrets/{id}/revoke` 改为必填 `reason`（1～500 字符），
+    不再接受 `comment`；空 body 或仅传 comment 返回 40000。
+    4.0.0：雪花主键（item / release / secret / grant / version 行 id、
+    item_id、based_on_release_id 及对应 path 参数）改为 JSON 字符串；
+    乐观锁 version、release_no、item_version、指针版本等计数仍为 integer。
+    调用方与前端须把 ID 从 number 改为 string。
+    3.6.0：新增 GET /config/v1/overview，按环境返回配置项、命名空间、生效密钥与草稿发布单数量。
+    3.5.0：密钥返回 algorithm 与 last_rotated_at；轮换按 source 接收生成、明文或文件；
+    发布单返回 item_count；授权列表只含未吊销授权。
+    3.4.0：bool 开关改为 true 时关联键当前值必须非空；
+    开关已为 true 时清空关联键返回 40000。
+    3.3.0：命名空间返回 title；声明键返回 group 与 related_keys。
+    未声明 group 时取键名最后一个点之前的部分。
+    3.2.0：配置项版本列表返回非敏感项的 value。敏感项仍只返回 value_hash。
+    3.1.0：配置项列表支持 keyword、include_value 与 all=true；
+    密钥列表支持 all=true。all=true 忽略分页，超过 5000 条返回 40000。
+    3.0.0：回滚、轮换、授权、吊销授权、归档的 reason 必填（1～500 字符）。
+    这些请求不再接受 comment。调用方改为传 reason。
+    2.0.0：密钥无审批。移除 `/secrets/{id}/submit` 与 `/approve`；
+    创建、轮换、吊销、授权立即生效。存量 `pending_review` / `rejected` 转为 `cancelled`。
+    1.0.0：从 Admin API 拆出。路径前缀 `/config/v1`；发布单无审批，
+    `publish` 仅接受 `draft`；回滚必填 `reason`，可指向任意曾发布快照。
+servers:
+  - url: http://localhost:8086
+    description: 本地 config-api 控制台面
+tags:
+  - name: config
+    description: |
+      配置中心管理面。配置键只能追加版本、不可原地修改；发布单是不可变快照，
+      生效只切换释放指针。读、写、发布三权分离
+      （`config:read` / `config:write` / `config:publish`）；草稿可直接发布。
+      敏感项（`sensitive=true`）不返回明文，只返回 `value_hash`。
+      指针与版本冲突返回 40900。
+paths:
+  /config/v1/overview:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-overview'
+  /config/v1/namespaces:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-namespaces'
+  /config/v1/namespaces/{namespace}/keys:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-namespaces-by-namespace-keys'
+  /config/v1/items:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-items'
+  /config/v1/items/{id}:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-items-by-id'
+  /config/v1/items/{id}/transition:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-items-by-id-transition'
+  /config/v1/items/{id}/versions:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-items-by-id-versions'
+  /config/v1/items/{id}/versions/{version}:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-items-by-id-versions-by-version'
+  /config/v1/releases:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-releases'
+  /config/v1/releases/{id}:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-releases-by-id'
+  /config/v1/releases/{id}/publish:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-releases-by-id-publish'
+  /config/v1/releases/{id}/rollback:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-releases-by-id-rollback'
+  /config/v1/releases/{id}/cancel:
+    $ref: './paths/config/configcenter.yaml#/admin-v1-configs-releases-by-id-cancel'
+  /config/v1/secrets:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets'
+  /config/v1/secrets/{id}:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id'
+  /config/v1/secrets/{id}/rotate:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-rotate'
+  /config/v1/secrets/{id}/revoke:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-revoke'
+  /config/v1/secrets/{id}/versions:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-versions'
+  /config/v1/secrets/{id}/versions/{version}/activate:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-versions-by-version-activate'
+  /config/v1/secrets/{id}/grants:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-grants'
+  /config/v1/secrets/{id}/grants/{grant_id}/revoke:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-grants-by-grant-id-revoke'
+  /config/v1/secrets/{id}/accesses:
+    $ref: './paths/config/secrets.yaml#/admin-v1-configs-secrets-by-id-accesses'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "配置台 JWT（Bearer，audience=config-console）。权限与主体以 IAM 快照为准。"

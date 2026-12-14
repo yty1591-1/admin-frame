@@ -9,21 +9,20 @@ import (
 // SecretStatus 是业务密钥治理状态（ADR-0014 / 计划 §6.5）。
 type SecretStatus string
 
-// 密钥治理状态枚举。
+// 密钥治理状态枚举。cancelled 只承接历史审批残留迁移，不再由写路径产生。
 const (
-	SecretStatusDraft         SecretStatus = "draft"
-	SecretStatusPendingReview SecretStatus = "pending_review"
-	SecretStatusActive        SecretStatus = "active"
-	SecretStatusRejected      SecretStatus = "rejected"
-	SecretStatusRevoked       SecretStatus = "revoked"
-	SecretStatusDestroyed     SecretStatus = "destroyed"
+	SecretStatusDraft     SecretStatus = "draft"
+	SecretStatusActive    SecretStatus = "active"
+	SecretStatusRevoked   SecretStatus = "revoked"
+	SecretStatusDestroyed SecretStatus = "destroyed"
+	SecretStatusCancelled SecretStatus = "cancelled"
 )
 
 // Valid 判断密钥状态枚举合法性。
 func (s SecretStatus) Valid() bool {
 	switch s {
-	case SecretStatusDraft, SecretStatusPendingReview, SecretStatusActive,
-		SecretStatusRejected, SecretStatusRevoked, SecretStatusDestroyed:
+	case SecretStatusDraft, SecretStatusActive, SecretStatusRevoked,
+		SecretStatusDestroyed, SecretStatusCancelled:
 		return true
 	default:
 		return false
@@ -35,7 +34,6 @@ type SecretVersionStatus string
 
 // 版本状态枚举。
 const (
-	SecretVersionPending   SecretVersionStatus = "pending" // 待审批轮换版本；解析不使用
 	SecretVersionActive    SecretVersionStatus = "active"
 	SecretVersionGrace     SecretVersionStatus = "grace"
 	SecretVersionRevoked   SecretVersionStatus = "revoked"
@@ -45,32 +43,12 @@ const (
 // Valid 判断版本状态合法性。
 func (s SecretVersionStatus) Valid() bool {
 	switch s {
-	case SecretVersionPending, SecretVersionActive, SecretVersionGrace,
-		SecretVersionRevoked, SecretVersionDestroyed:
+	case SecretVersionActive, SecretVersionGrace, SecretVersionRevoked, SecretVersionDestroyed:
 		return true
 	default:
 		return false
 	}
 }
-
-// 待审批变更动作（落在 Secret.PendingAction；active 期间解析不受影响）。
-const (
-	PendingActionRotate = "rotate"
-	PendingActionRevoke = "revoke"
-	PendingActionGrant  = "grant"
-)
-
-// SecretReviewAction 是密钥审批动作。
-type SecretReviewAction string
-
-// 审批动作枚举。
-const (
-	SecretReviewCreate   SecretReviewAction = "create"
-	SecretReviewRotate   SecretReviewAction = "rotate"
-	SecretReviewRevoke   SecretReviewAction = "revoke"
-	SecretReviewGrant    SecretReviewAction = "grant"
-	SecretReviewActivate SecretReviewAction = "activate"
-)
 
 // Secret 是业务密钥元数据；不含明文 / 密文。
 type Secret struct {
@@ -85,18 +63,15 @@ type Secret struct {
 	Version            int64
 	RotateIntervalDays int
 	DualVersion        bool
-	SubmittedBy        string
-	// PendingAction 非空表示 active 密钥上有待审批变更（rotate/revoke/grant）。
-	PendingAction string
-	// PendingPayload 承载待审附属数据（如 grant 的 service_identity）。
-	PendingPayload string
-	ExpiresAt      *time.Time
-	CreatedBy      string
-	UpdatedBy      string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ExpiresAt          *time.Time
+	CreatedBy          string
+	UpdatedBy          string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 	// Fingerprint 是当前 active 版本指纹；仓储列表可不填。
 	Fingerprint string
+	// LastRotatedAt 是最近一次轮换时间。版本 1 是初次写入，不算轮换。不落库。
+	LastRotatedAt *time.Time
 }
 
 // Validate 校验密钥元数据一致性。
@@ -192,10 +167,8 @@ func (g SecretGrant) Validate() error {
 	if len(id) > 256 {
 		return fmt.Errorf("configcenter: service_identity too long")
 	}
-	switch g.Permission {
-	case "resolve", "pending":
-	default:
-		return fmt.Errorf("configcenter: grant permission must be resolve or pending")
+	if g.Permission != "resolve" {
+		return fmt.Errorf("configcenter: grant permission must be resolve")
 	}
 	if g.SecretID == 0 {
 		return fmt.Errorf("configcenter: grant secret_id required")
@@ -214,17 +187,6 @@ func (g SecretGrant) Active(now time.Time) bool {
 	return true
 }
 
-// SecretReview 是密钥审批记录。
-type SecretReview struct {
-	ID        int64
-	SecretID  int64
-	Action    SecretReviewAction
-	Reviewer  string
-	Decision  ReviewDecision
-	Comment   string
-	CreatedAt time.Time
-}
-
 // SecretAccess 是解析访问审计摘要（可来自 audit 查询投影）。
 type SecretAccess struct {
 	OccurredAt      time.Time
@@ -235,27 +197,17 @@ type SecretAccess struct {
 	TraceID         string
 }
 
-// CanSubmit 判断是否可送审。
-func (s Secret) CanSubmit() bool {
-	return s.Status == SecretStatusDraft || s.Status == SecretStatusRejected
-}
-
-// CanApprove 判断是否可审批（创建送审或 active 上的待审变更）。
-func (s Secret) CanApprove() bool {
-	return s.Status == SecretStatusPendingReview || s.PendingAction != ""
-}
-
-// CanRotate 判断是否可提交轮换。
+// CanRotate 判断是否可轮换。
 func (s Secret) CanRotate() bool {
-	return s.Status == SecretStatusActive && s.PendingAction == ""
+	return s.Status == SecretStatusActive
 }
 
-// CanRevoke 判断是否可提交吊销。
+// CanRevoke 判断是否可吊销。
 func (s Secret) CanRevoke() bool {
-	return s.Status == SecretStatusActive && s.PendingAction == ""
+	return s.Status == SecretStatusActive
 }
 
-// CanGrant 判断是否可提交授权。
+// CanGrant 判断是否可授权。
 func (s Secret) CanGrant() bool {
-	return s.Status == SecretStatusActive && s.PendingAction == ""
+	return s.Status == SecretStatusActive
 }

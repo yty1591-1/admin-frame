@@ -1,10 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
@@ -42,7 +46,7 @@ func NewItemService(items domain.ItemRepository, specs *spec.Registry,
 	return &ItemService{
 		items: items,
 		specs: specs,
-		audit: auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit: newAuditContext(emitter, ids, opts, now),
 		ids:   ids,
 		now:   now,
 	}, nil
@@ -53,7 +57,7 @@ type CreateItemInput struct {
 	Env           string
 	Namespace     string
 	Key           string
-	Value         *string
+	Value         *json.RawMessage
 	Description   string
 	Owner         string
 	Status        domain.ItemStatus
@@ -80,10 +84,15 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 	if in.Value != nil && keySpec.Sensitive {
 		return domain.Item{}, apperr.BadRequest("sensitive key values are managed by config_secret (M2)")
 	}
+	var nextValue json.RawMessage
 	if in.Value != nil {
-		if err := keySpec.ValidateValue(*in.Value); err != nil {
+		nextValue = append(json.RawMessage(nil), (*in.Value)...)
+		if err := keySpec.ValidateValue(nextValue); err != nil {
 			return domain.Item{}, apperr.BadRequest(err.Error())
 		}
+	}
+	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, nextValue); err != nil {
+		return domain.Item{}, err
 	}
 
 	status := in.Status
@@ -137,7 +146,7 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 		"current_version": fmt.Sprintf("%d", item.CurrentVersion),
 	}
 	if in.Value != nil {
-		version, err := buildVersion(s.ids, item, 1, *in.Value, in.ChangeSummary, in.Actor.SubjectID, now)
+		version, err := buildVersion(s.ids, item, 1, nextValue, in.ChangeSummary, in.Actor.SubjectID, now)
 		if err != nil {
 			return domain.Item{}, err
 		}
@@ -147,7 +156,7 @@ func (s *ItemService) CreateItem(ctx context.Context, in CreateItemInput) (domai
 		attrs["value_hash"] = version.ValueHash
 	}
 
-	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeItem,
+	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigItemCreate, ResourceTypeItem,
 		itemResourceID(item), audit.OutcomeSuccess, "create", attrs); err != nil {
 		return domain.Item{}, apperr.Internal("emit config audit failed", err)
 	}
@@ -159,7 +168,7 @@ type UpdateValueInput struct {
 	Env             string
 	Namespace       string
 	Key             string
-	Value           string
+	Value           json.RawMessage
 	ChangeSummary   string
 	ExpectedVersion *int64
 	Actor           Actor
@@ -187,13 +196,17 @@ func (s *ItemService) UpdateValue(ctx context.Context, in UpdateValueInput) (dom
 	if item.Status == domain.ItemStatusArchived {
 		return domain.Item{}, apperr.Conflict("archived item is terminal and cannot accept new values")
 	}
-	if err := keySpec.ValidateValue(in.Value); err != nil {
+	raw := append(json.RawMessage(nil), in.Value...)
+	if err := keySpec.ValidateValue(raw); err != nil {
 		return domain.Item{}, apperr.BadRequest(err.Error())
+	}
+	if err := s.ensureRelatedValues(ctx, in.Env, in.Namespace, in.Key, raw); err != nil {
+		return domain.Item{}, err
 	}
 
 	now := s.now().UTC()
 	nextVersion := item.CurrentVersion + 1
-	version, err := buildVersion(s.ids, item, nextVersion, in.Value, in.ChangeSummary, in.Actor.SubjectID, now)
+	version, err := buildVersion(s.ids, item, nextVersion, raw, in.ChangeSummary, in.Actor.SubjectID, now)
 	if err != nil {
 		return domain.Item{}, err
 	}
@@ -235,6 +248,7 @@ type TransitionInput struct {
 	Key             string
 	To              domain.ItemStatus
 	ExpectedVersion *int64
+	Reason          string
 	Actor           Actor
 }
 
@@ -253,6 +267,13 @@ func (s *ItemService) Transition(ctx context.Context, in TransitionInput) (domai
 	if !item.Status.CanTransitionTo(in.To) {
 		return domain.Item{}, apperr.Conflict(
 			fmt.Sprintf("cannot transition item from %s to %s", item.Status, in.To))
+	}
+	auditReason := "transition"
+	if in.To == domain.ItemStatusArchived {
+		auditReason, err = normalizeAuditReason(in.Reason)
+		if err != nil {
+			return domain.Item{}, err
+		}
 	}
 
 	expected := item.Version
@@ -275,8 +296,12 @@ func (s *ItemService) Transition(ctx context.Context, in TransitionInput) (domai
 		"from":      string(item.Status),
 		"to":        string(updated.Status),
 	}
-	if err := s.audit.emit(ctx, in.Actor, audit.ActionConfigChange, ResourceTypeItem,
-		itemResourceID(updated), audit.OutcomeSuccess, "transition", attrs); err != nil {
+	action := audit.ActionConfigChange
+	if updated.Status == domain.ItemStatusArchived {
+		action = audit.ActionConfigItemArchive
+	}
+	if err := s.audit.emit(ctx, in.Actor, action, ResourceTypeItem,
+		itemResourceID(updated), audit.OutcomeSuccess, auditReason, attrs); err != nil {
 		return domain.Item{}, apperr.Internal("emit config audit failed", err)
 	}
 	return updated, nil
@@ -311,20 +336,70 @@ func (s *ItemService) GetVersion(ctx context.Context, itemID, version int64) (do
 	return itemVersion, nil
 }
 
-// List 按状态过滤列出配置键。
-func (s *ItemService) List(ctx context.Context, env, namespace string,
-	status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
-	if !domain.ValidEnv(env) || !domain.ValidNamespace(namespace) {
+// ListAllCap 是 all=true 一次返回的硬上限（admin-console-api §2.2）。
+const ListAllCap = 5000
+
+// ListKeywordMaxRunes 是列表 keyword 的字符上限。
+const ListKeywordMaxRunes = 64
+
+// ItemCurrentValue 是列表在 include_value 时附带的当前值。
+type ItemCurrentValue struct {
+	Value json.RawMessage
+	Hash  string
+}
+
+// List 按环境、命名空间、状态与关键字列出配置键。
+func (s *ItemService) List(ctx context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
+	if !domain.ValidEnv(filter.Env) || !domain.ValidNamespace(filter.Namespace) {
 		return nil, 0, apperr.BadRequest("invalid env or namespace")
 	}
-	if status != "" && !status.Valid() {
-		return nil, 0, apperr.BadRequest(fmt.Sprintf("invalid item status %q", status))
+	if filter.Status != "" && !filter.Status.Valid() {
+		return nil, 0, apperr.BadRequest(fmt.Sprintf("invalid item status %q", filter.Status))
 	}
-	items, total, err := s.items.List(ctx, env, namespace, status, limit, offset)
+	filter.Keyword = strings.TrimSpace(filter.Keyword)
+	if utf8.RuneCountInString(filter.Keyword) > ListKeywordMaxRunes {
+		return nil, 0, apperr.BadRequest("keyword must be at most 64 characters")
+	}
+	items, total, err := s.items.List(ctx, filter, limit, offset)
 	if err != nil {
 		return nil, 0, translate(err)
 	}
 	return items, total, nil
+}
+
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (s *ItemService) CountByEnv(ctx context.Context, env string) (int, error) {
+	if !domain.ValidEnv(env) {
+		return 0, apperr.BadRequest("invalid env")
+	}
+	total, err := s.items.CountByEnv(ctx, env)
+	if err != nil {
+		return 0, translate(err)
+	}
+	return total, nil
+}
+
+// CurrentValues 读取非敏感项的当前版本值。敏感项与尚无版本的项不出现在结果中。
+func (s *ItemService) CurrentValues(ctx context.Context, items []domain.Item) (map[int64]ItemCurrentValue, error) {
+	refs := make([]domain.VersionRef, 0, len(items))
+	for _, item := range items {
+		if item.Sensitive || item.CurrentVersion <= 0 {
+			continue
+		}
+		refs = append(refs, domain.VersionRef{ItemID: item.ID, Version: item.CurrentVersion})
+	}
+	loaded, err := s.items.CurrentValues(ctx, refs)
+	if err != nil {
+		return nil, translate(err)
+	}
+	out := make(map[int64]ItemCurrentValue, len(loaded))
+	for id, version := range loaded {
+		out[id] = ItemCurrentValue{
+			Value: append(json.RawMessage(nil), version.ValueJSON...),
+			Hash:  version.ValueHash,
+		}
+	}
+	return out, nil
 }
 
 // ListVersions 列出版本（版本升序）。
@@ -334,6 +409,121 @@ func (s *ItemService) ListVersions(ctx context.Context, itemID int64, limit, off
 		return nil, 0, translate(err)
 	}
 	return versions, total, nil
+}
+
+// ensureRelatedValues 保证开关为 true 时，其关联键在同一环境与命名空间下非空。
+//
+// 两条路径都要拦：把开关写成 true，或在开关已为 true 时把关联键写成空。
+func (s *ItemService) ensureRelatedValues(ctx context.Context, env, namespace, key string, nextValue json.RawMessage) error {
+	keySpec, ok := s.specs.Lookup(namespace, key)
+	if !ok {
+		return nil
+	}
+	if err := s.ensureSwitchCanTurnOn(ctx, env, namespace, keySpec, nextValue); err != nil {
+		return err
+	}
+	return s.ensureRelatedKeyStaysFilled(ctx, env, namespace, key, nextValue)
+}
+
+func (s *ItemService) ensureSwitchCanTurnOn(ctx context.Context, env, namespace string, keySpec domain.KeySpec, nextValue json.RawMessage) error {
+	if keySpec.ValueType != domain.ValueTypeBool || len(keySpec.RelatedKeys) == 0 {
+		return nil
+	}
+	if !jsonBoolTrue(nextValue) {
+		return nil
+	}
+	var missing []string
+	for _, related := range keySpec.RelatedKeys {
+		value, valueErr := s.currentValue(ctx, env, namespace, related)
+		if valueErr != nil {
+			return valueErr
+		}
+		if jsonValueEmpty(value) {
+			missing = append(missing, related)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return apperr.BadRequest(fmt.Sprintf(
+		"switch %q requires non-empty related keys: %s", keySpec.Key, strings.Join(missing, ", ")))
+}
+
+func (s *ItemService) ensureRelatedKeyStaysFilled(ctx context.Context, env, namespace, key string, nextValue json.RawMessage) error {
+	if !jsonValueEmpty(nextValue) {
+		return nil
+	}
+	var blocking []string
+	for _, keySpec := range s.specs.List(namespace) {
+		if keySpec.ValueType != domain.ValueTypeBool || !containsString(keySpec.RelatedKeys, key) {
+			continue
+		}
+		value, err := s.currentValue(ctx, env, namespace, keySpec.Key)
+		if err != nil {
+			return err
+		}
+		if !jsonBoolTrue(value) {
+			continue
+		}
+		blocking = append(blocking, keySpec.Key)
+	}
+	if len(blocking) == 0 {
+		return nil
+	}
+	return apperr.BadRequest(fmt.Sprintf(
+		"related key %q cannot be empty while switches are true: %s", key, strings.Join(blocking, ", ")))
+}
+
+func (s *ItemService) currentValue(ctx context.Context, env, namespace, key string) (json.RawMessage, error) {
+	item, err := s.items.GetByKey(ctx, env, namespace, key)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, translate(err)
+	}
+	if item.CurrentVersion <= 0 {
+		return nil, nil
+	}
+	version, err := s.items.GetVersion(ctx, item.ID, item.CurrentVersion)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, translate(err)
+	}
+	return append(json.RawMessage(nil), version.ValueJSON...), nil
+}
+
+// jsonValueEmpty 判断原生 JSON 值是否视为「空」（缺省、null、或空白字符串）。
+func jsonValueEmpty(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err == nil {
+		return strings.TrimSpace(s) == ""
+	}
+	return false
+}
+
+// jsonBoolTrue 判断 JSON 布尔值是否为 true。
+func jsonBoolTrue(raw json.RawMessage) bool {
+	var on bool
+	if err := json.Unmarshal(raw, &on); err != nil {
+		return false
+	}
+	return on
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 // get 读取并校验作用域。
@@ -349,8 +539,8 @@ func (s *ItemService) get(ctx context.Context, env, namespace, key string) (doma
 }
 
 // buildVersion 构造并校验一条不可变版本。
-func buildVersion(ids id.Generator, item domain.Item, versionNo int64, value, summary, actorID string,
-	now time.Time) (domain.ItemVersion, error) {
+func buildVersion(ids id.Generator, item domain.Item, versionNo int64, valueJSON json.RawMessage,
+	summary, actorID string, now time.Time) (domain.ItemVersion, error) {
 	versionID, err := ids.Next()
 	if err != nil {
 		return domain.ItemVersion{}, apperr.Internal("generate version id failed", err)
@@ -359,8 +549,8 @@ func buildVersion(ids id.Generator, item domain.Item, versionNo int64, value, su
 		ID:            versionID,
 		ItemID:        item.ID,
 		Version:       versionNo,
-		ValueText:     value,
-		ValueHash:     domain.HashValue(value),
+		ValueJSON:     valueJSON,
+		ValueHash:     domain.HashValueJSON(valueJSON),
 		ChangeSummary: summary,
 		CreatedBy:     actorID,
 		CreatedAt:     now,

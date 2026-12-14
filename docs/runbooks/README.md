@@ -17,6 +17,7 @@
 | [backup-restore.md](./backup-restore.md) | 备份失败、全量/PITR 恢复与季度演练 |
 | [tracing-pipeline.md](./tracing-pipeline.md) | OTel Collector / Tempo / Jaeger 断链处置 |
 | [identity-auth-failure.md](./identity-auth-failure.md) | 身份域认证类告警（令牌重放 / 锁定 / 撤销存储 / 清理） |
+| [root-admin-recover.md](./root-admin-recover.md) | 根账号离线恢复（口令 / MFA 丢失） |
 | [identity-sms-balance.md](./identity-sms-balance.md) | 短信供应商余额与熔断 |
 | [identity-federation-onboarding.md](./identity-federation-onboarding.md) | 企业身份接入（OIDC / SAML / SCIM / M2M） |
 | [key-rotation.md](./key-rotation.md) | JWT 密钥环与摘要密钥的计划内轮换 |

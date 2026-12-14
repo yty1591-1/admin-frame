@@ -1,54 +1,84 @@
 package spec_test
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
 )
 
-func TestResolveDefaultProdLikeOverlay(t *testing.T) {
-	key := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "db.driver",
-		ValueType: domain.ValueTypeString,
-		Default:   "memory",
-	}
-	value, source := spec.ResolveDefault(domain.EnvProd, key)
-	if value != "mysql" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod db.driver=%q/%q", value, source)
-	}
-	value, source = spec.ResolveDefault(domain.EnvStaging, key)
-	if value != "mysql" || source != spec.DefaultSourceProd {
-		t.Fatalf("staging db.driver=%q/%q", value, source)
-	}
+func rawEq(got json.RawMessage, want string) bool {
+	return bytes.Equal(bytes.TrimSpace(got), []byte(want))
 }
 
-func TestResolveDefaultNonProdOverlay(t *testing.T) {
-	authMode := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "auth.mode",
-		ValueType: domain.ValueTypeString,
-		Default:   "",
+func TestResolveDefaultPlatformEnvDefaults(t *testing.T) {
+	registry, err := spec.Platform()
+	if err != nil {
+		t.Fatalf("platform registry: %v", err)
 	}
-	value, source := spec.ResolveDefault(domain.EnvDev, authMode)
-	if value != "demo" || source != spec.DefaultSourceDev {
-		t.Fatalf("dev auth.mode=%q/%q", value, source)
+	dbDriver, ok := registry.Lookup(spec.NamespacePlatform, "db.driver")
+	if !ok {
+		t.Fatal("db.driver missing")
+	}
+	value, source := spec.ResolveDefault(domain.EnvProd, dbDriver)
+	if !rawEq(value, `"mysql"`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod db.driver=%s/%q", value, source)
+	}
+	value, source = spec.ResolveDefault(domain.EnvDev, dbDriver)
+	if !rawEq(value, `"memory"`) || source != spec.DefaultSourceDev {
+		t.Fatalf("dev db.driver=%s/%q", value, source)
 	}
 
-	logLevel := domain.KeySpec{
-		Namespace: spec.NamespacePlatform,
-		Key:       "log.level",
-		ValueType: domain.ValueTypeString,
-		Default:   "info",
+	authMode, ok := registry.Lookup(spec.NamespacePlatform, "auth.mode")
+	if !ok {
+		t.Fatal("auth.mode missing")
+	}
+	value, source = spec.ResolveDefault(domain.EnvDev, authMode)
+	if !rawEq(value, `"demo"`) || source != spec.DefaultSourceDev {
+		t.Fatalf("dev auth.mode=%s/%q", value, source)
+	}
+
+	logLevel, ok := registry.Lookup(spec.NamespacePlatform, "log.level")
+	if !ok {
+		t.Fatal("log.level missing")
 	}
 	value, source = spec.ResolveDefault(domain.EnvLocal, logLevel)
-	if value != "debug" || source != spec.DefaultSourceDev {
-		t.Fatalf("local log.level=%q/%q", value, source)
+	if !rawEq(value, `"debug"`) || source != spec.DefaultSourceDev {
+		t.Fatalf("local log.level=%s/%q", value, source)
 	}
 	value, source = spec.ResolveDefault(domain.EnvProd, logLevel)
-	if value != "info" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod log.level should use prod overlay, got %q/%q", value, source)
+	if !rawEq(value, `"info"`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod log.level=%s/%q", value, source)
+	}
+
+	issuer, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.issuer")
+	if !ok {
+		t.Fatal("auth.jwt.issuer missing")
+	}
+	if !issuer.Required {
+		t.Fatal("auth.jwt.issuer must remain required until EnvDefaults can combine with Required")
+	}
+	value, source = spec.ResolveDefault(domain.EnvProd, issuer)
+	if !rawEq(value, `"admin-frame"`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod issuer=%s/%q", value, source)
+	}
+	value, source = spec.ResolveDefault(domain.EnvDev, issuer)
+	if !rawEq(value, `"admin-frame"`) || source != spec.DefaultSourceDev {
+		t.Fatalf("dev issuer=%s/%q", value, source)
+	}
+
+	audience, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.audience")
+	if !ok {
+		t.Fatal("auth.jwt.audience missing")
+	}
+	value, source = spec.ResolveDefault(domain.EnvProd, audience)
+	if !rawEq(value, `["admin","biz","c","worker","internal"]`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod audience=%s/%q", value, source)
+	}
+	if err := audience.ValidateValue(value); err != nil {
+		t.Fatalf("prod audience overlay invalid: %v", err)
 	}
 }
 
@@ -57,11 +87,11 @@ func TestResolveDefaultFallsBackToCodeDefault(t *testing.T) {
 		Namespace: spec.NamespacePlatform,
 		Key:       "server.addr",
 		ValueType: domain.ValueTypeString,
-		Default:   ":8080",
+		Default:   json.RawMessage(`":8080"`),
 	}
 	value, source := spec.ResolveDefault(domain.EnvDev, key)
-	if value != ":8080" || source != spec.DefaultSourceCode {
-		t.Fatalf("dev server.addr=%q/%q", value, source)
+	if !rawEq(value, `":8080"`) || source != spec.DefaultSourceCode {
+		t.Fatalf("dev server.addr=%s/%q", value, source)
 	}
 }
 
@@ -71,15 +101,15 @@ func TestResolveDefaultSkipsSensitive(t *testing.T) {
 		Key:       "redis.password",
 		ValueType: domain.ValueTypeString,
 		Sensitive: true,
-		Default:   "must-not-leak",
+		Default:   json.RawMessage(`"must-not-leak"`),
 	}
 	value, source := spec.ResolveDefault(domain.EnvProd, key)
-	if value != "" || source != spec.DefaultSourceNone {
-		t.Fatalf("sensitive default leaked: %q/%q", value, source)
+	if len(value) != 0 || source != spec.DefaultSourceNone {
+		t.Fatalf("sensitive default leaked: %s/%q", value, source)
 	}
 }
 
-func TestResolveDefaultRequiredKeyFromOverlay(t *testing.T) {
+func TestResolveDefaultRemainingCenterOverlay(t *testing.T) {
 	key := domain.KeySpec{
 		Namespace: spec.NamespacePlatform,
 		Key:       "auth.jwt.issuer",
@@ -87,21 +117,36 @@ func TestResolveDefaultRequiredKeyFromOverlay(t *testing.T) {
 		Required:  true,
 	}
 	value, source := spec.ResolveDefault(domain.EnvProd, key)
-	if value != "admin-frame" || source != spec.DefaultSourceProd {
-		t.Fatalf("prod issuer=%q/%q", value, source)
+	if !rawEq(value, `"admin-frame"`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod auth.jwt.issuer=%s/%q", value, source)
+	}
+}
+
+func TestResolveDefaultModuleEnvironmentOverlay(t *testing.T) {
+	key := domain.KeySpec{
+		Namespace:   spec.NamespacePlatform,
+		Key:         "audit.store",
+		ValueType:   domain.ValueTypeString,
+		Default:     json.RawMessage(`"auto"`),
+		EnvDefaults: map[string]json.RawMessage{"prod-like": json.RawMessage(`"db"`), "non-prod": json.RawMessage(`""`)},
+		Enum:        []string{"auto", "db", "log"},
+	}
+	value, source := spec.ResolveDefault(domain.EnvProd, key)
+	if !rawEq(value, `"db"`) || source != spec.DefaultSourceProd {
+		t.Fatalf("prod module default=%s/%q", value, source)
 	}
 	value, source = spec.ResolveDefault(domain.EnvDev, key)
-	if value != "admin-frame" || source != spec.DefaultSourceDev {
-		t.Fatalf("dev issuer=%q/%q", value, source)
+	if !rawEq(value, `""`) || source != spec.DefaultSourceDev {
+		t.Fatalf("dev explicit empty default=%s/%q", value, source)
 	}
 }
 
 func TestEnvDefaultsCopies(t *testing.T) {
 	prod := spec.EnvDefaults(domain.EnvProd)
-	prod["db.driver"] = "tampered"
+	prod["db.driver"] = json.RawMessage(`"tampered"`)
 	again := spec.EnvDefaults(domain.EnvProd)
-	if again["db.driver"] != "mysql" {
-		t.Fatalf("EnvDefaults must return a copy, got %q", again["db.driver"])
+	if !rawEq(again["db.driver"], `"mysql"`) {
+		t.Fatalf("EnvDefaults must return a copy, got %s", again["db.driver"])
 	}
 	if len(spec.EnvDefaults("unknown")) != 0 {
 		t.Fatal("unknown env must yield empty overlay")

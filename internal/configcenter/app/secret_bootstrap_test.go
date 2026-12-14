@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/pem"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +14,7 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/envelope"
 )
 
-func TestEnsureAutoSecretsProdGeneratesPlaceholders(t *testing.T) {
+func TestEnsureAutoSecretsRespectsMissingPolicy(t *testing.T) {
 	t.Setenv("CONFIG_BOOTSTRAP_GRANT_IDENTITY", "admin-api,biz-api")
 
 	repos := memory.NewSecrets()
@@ -41,21 +40,14 @@ func TestEnsureAutoSecretsProdGeneratesPlaceholders(t *testing.T) {
 		t.Fatalf("EnsureAutoSecrets prod: %v", err)
 	}
 
-	smtp, err := repos.Secrets.GetByName(context.Background(), domain.EnvProd,
-		spec.NamespaceNotification, "notification.smtp.password")
-	if err != nil {
-		t.Fatalf("smtp placeholder missing: %v", err)
-	}
-	if smtp.Status != domain.SecretStatusActive {
-		t.Fatalf("smtp status=%s", smtp.Status)
-	}
-	if !strings.Contains(smtp.Description, "placeholder=true") {
-		t.Fatalf("smtp description must mark placeholder: %q", smtp.Description)
+	if _, err := repos.Secrets.GetByName(context.Background(), domain.EnvProd,
+		spec.NamespaceNotification, "notification.smtp.password"); err == nil {
+		t.Fatal("prod must not seed third-party smtp password placeholders")
 	}
 
 	if _, err := repos.Secrets.GetByName(context.Background(), domain.EnvProd,
 		spec.NamespaceIdentity, "identity.saml.private_key"); err != nil {
-		t.Fatalf("saml placeholder missing: %v", err)
+		t.Fatalf("saml local PEM must be generated: %v", err)
 	}
 	items, err := svc.Resolve(context.Background(), app.ResolveInput{
 		Env: domain.EnvProd, Namespace: spec.NamespaceIdentity,
@@ -66,13 +58,12 @@ func TestEnsureAutoSecretsProdGeneratesPlaceholders(t *testing.T) {
 	}
 	block, _ := pem.Decode([]byte(items[0].Value))
 	if block == nil {
-		t.Fatal("saml placeholder must be PEM")
+		t.Fatal("saml material must be PEM")
 	}
 	if _, err := x509.ParsePKCS8PrivateKey(block.Bytes); err != nil {
 		t.Fatalf("saml PEM parse: %v", err)
 	}
 
-	// 非 prod-like 不得为 AutoGenerate=false 生成。
 	devRepos := memory.NewSecrets()
 	devSvc, err := app.NewSecretService(devRepos.Secrets, devRepos.Grants, devRepos.Access, kek,
 		&fakeEmitter{}, newIDs(), app.Options{
@@ -87,6 +78,10 @@ func TestEnsureAutoSecretsProdGeneratesPlaceholders(t *testing.T) {
 	}
 	if _, err := devRepos.Secrets.GetByName(context.Background(), domain.EnvDev,
 		spec.NamespaceNotification, "notification.smtp.password"); err == nil {
-		t.Fatal("dev must not auto-generate AutoGenerate=false secrets")
+		t.Fatal("dev must not auto-generate external secrets")
+	}
+	if _, err := devRepos.Secrets.GetByName(context.Background(), domain.EnvDev,
+		spec.NamespaceIdentity, "identity.saml.private_key"); err != nil {
+		t.Fatalf("dev must generate local PEM secrets: %v", err)
 	}
 }

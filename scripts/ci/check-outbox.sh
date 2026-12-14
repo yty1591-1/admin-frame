@@ -84,8 +84,8 @@ if [[ -f "${DOWN}" ]]; then
 fi
 
 echo "==> ENT-03: async config keys must be declared in platform key spec"
-# M3：configs/ 样例已删除；契约改查代码 key spec（CFG-07）。
-SPEC="internal/configcenter/spec/platform.go"
+# M3：configs/ 样例已删除；平台字段声明归属 platform/config（CFG-07）。
+SPEC="internal/platform/config/fields.go"
 if [[ ! -f "${SPEC}" ]]; then
   echo "ERROR: missing ${SPEC} (ENT-03)" >&2
   FAIL=1

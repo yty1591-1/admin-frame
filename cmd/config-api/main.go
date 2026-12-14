@@ -1,7 +1,9 @@
+// Package main 是 config-api 进程入口：内部 mTLS 拉配置面 + 控制台管理面。
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -44,12 +46,12 @@ func run() error {
 	if addr == "" {
 		addr = ":8085"
 	}
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
-		values := map[string]string{
-			"service": "config-api",
-			"channel": "internal",
-			"addr":    addr,
-			"env":     env,
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
+		values := map[string]json.RawMessage{
+			"service": configboot.JSONString("config-api"),
+			"channel": configboot.JSONString("internal"),
+			"addr":    configboot.JSONString(addr),
+			"env":     configboot.JSONString(env),
 		}
 		configboot.ApplyConfigAPIBootstrapValues(values, env)
 		return values, nil
@@ -67,9 +69,10 @@ func run() error {
 		return fmt.Errorf("load tls: %w", err)
 	}
 
+	build := httpserver.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime}
 	return platform.Run(context.Background(), platform.Options{
 		Config:    &appCfg.Config,
-		Build:     httpserver.BuildInfo{Version: version, Commit: commit, BuildTime: buildTime},
+		Build:     build,
 		TLSConfig: tlsCfg,
 		Register: func(deps *platform.Deps, mux *http.ServeMux) error {
 			rt, err := configcenterruntime.NewConfigAPI(deps, configcenterruntime.Options{Service: "config-api"})
@@ -85,23 +88,23 @@ func run() error {
 				http.HandlerFunc(rt.Internal.Notifications))
 			mux.Handle("POST /internal/v1/configs/secrets/resolve",
 				http.HandlerFunc(rt.Internal.ResolveSecrets))
-			if rt.Install != nil {
-				mux.Handle("GET /internal/v1/install/status",
-					http.HandlerFunc(rt.Install.Status))
-				mux.Handle("GET /internal/v1/install/schema",
-					http.HandlerFunc(rt.Install.Schema))
-				mux.Handle("POST /internal/v1/install/begin",
-					http.HandlerFunc(rt.Install.Begin))
-				mux.Handle("POST /internal/v1/install/apply",
-					http.HandlerFunc(rt.Install.Apply))
-				mux.Handle("POST /internal/v1/install/import",
-					http.HandlerFunc(rt.Install.Import))
-				mux.Handle("POST /internal/v1/install/complete",
-					http.HandlerFunc(rt.Install.Complete))
-			}
 			if rt.ResetDefaults != nil {
 				mux.Handle("POST /internal/v1/configs/repair/reset-defaults",
 					http.HandlerFunc(rt.ResetDefaults.ResetDefaults))
+			}
+			// 控制台面：本地库加载身份密钥与 Redis（§7 #12），再挂 :8086 管理路由（§7 #11）。
+			boot, berr := configcenterruntime.LoadConsoleBootstrap(context.Background(), deps.Config.Env, rt)
+			if berr != nil {
+				return fmt.Errorf("config console bootstrap: %w", berr)
+			}
+			if err := configcenterruntime.ApplyConsoleRedis(context.Background(), deps, boot); err != nil {
+				return fmt.Errorf("config console redis: %w", err)
+			}
+			if err := ensureRootAdmin(deps, boot); err != nil {
+				return fmt.Errorf("config root admin: %w", err)
+			}
+			if err := startConsoleFace(deps, rt, build, boot); err != nil {
+				return fmt.Errorf("config console: %w", err)
 			}
 			return nil
 		},

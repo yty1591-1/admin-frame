@@ -2,8 +2,8 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +18,6 @@ import (
 // newRepairServices 构造带必填键的安装用例，并暴露注册表以便中途新增声明键。
 func newRepairServices(t *testing.T) (*app.InstallService, *memory.Repositories, *spec.Registry) {
 	t.Helper()
-	t.Setenv("CONFIG_INSTALL_SETUP_TOKEN", "test-setup-token-32chars-xxxxxx")
 	repos := memory.New()
 	registry := spec.NewRegistry()
 	registry.MustRegister(
@@ -28,7 +27,7 @@ func newRepairServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 		},
 	)
 	emitter := &fakeEmitter{}
@@ -42,8 +41,7 @@ func newRepairServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options:  options,
-		SetupTok: os.Getenv("CONFIG_INSTALL_SETUP_TOKEN"),
+		Options: options,
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

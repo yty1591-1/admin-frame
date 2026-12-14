@@ -89,8 +89,12 @@ func assertSeededValue(t *testing.T, repos *memory.Repositories, env, key, want 
 	if err != nil {
 		t.Fatalf("version %s: %v", key, err)
 	}
-	if version.ValueText != want {
-		t.Fatalf("%s = %q, want %q", key, version.ValueText, want)
+	got, err := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+	if err != nil {
+		t.Fatalf("%s decode: %v", key, err)
+	}
+	if got != want {
+		t.Fatalf("%s = %q, want %q", key, got, want)
 	}
 }
 

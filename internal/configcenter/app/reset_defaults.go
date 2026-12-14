@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -119,12 +120,12 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "sensitive_key"})
 			continue
 		}
-		value, source := resetDefaultFor(in.Env, keySpec)
-		if value == "" {
+		raw, source := resetDefaultFor(in.Env, keySpec)
+		if len(raw) == 0 || source == spec.DefaultSourceNone {
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "no_default"})
 			continue
 		}
-		if verr := keySpec.ValidateValue(value); verr != nil {
+		if verr := keySpec.ValidateValue(raw); verr != nil {
 			result.Skipped = append(result.Skipped, ResetSkip{Ref: ref, Reason: "default_invalid"})
 			continue
 		}
@@ -141,7 +142,7 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 			continue
 		}
 		nextVersion := item.CurrentVersion + 1
-		version, berr := buildVersion(s.ids, item, nextVersion, value, "reset-to-default", in.Actor.SubjectID, now)
+		version, berr := buildVersion(s.ids, item, nextVersion, raw, "reset-to-default", in.Actor.SubjectID, now)
 		if berr != nil {
 			return berr
 		}
@@ -156,9 +157,13 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 		if uerr := s.items.UpdateCAS(ctx, updated, item.Version); uerr != nil {
 			return translate(uerr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return hashErr
+		}
 		entries[key] = domain.ReleaseItem{
 			ItemID: item.ID, ItemVersion: nextVersion,
-			ConfigKey: key, ValueHash: version.ValueHash,
+			ConfigKey: key, ValueHash: hash,
 		}
 		reset++
 		result.Reset = append(result.Reset, ResetEntry{Namespace: namespace, Key: key, DefaultSource: source})
@@ -171,6 +176,11 @@ func (s *BootstrapService) resetNamespace(ctx context.Context, in ResetInput, na
 	for _, key := range sortedRefKeys(entries) {
 		merged = append(merged, entries[key])
 	}
+	aligned, alignErr := realignReleaseItemHashes(ctx, s.items, merged)
+	if alignErr != nil {
+		return alignErr
+	}
+	merged = aligned
 	release, err := s.buildSeedRelease(ctx, bootstrap, merged, now, resetReleaseName, resetReleaseDescription)
 	if err != nil {
 		return err
@@ -219,7 +229,7 @@ func (s *BootstrapService) emitResetAudit(ctx context.Context, in ResetInput, bo
 }
 
 // resetDefaultFor 解析重置取值（与播种 / 向导同源：spec.ResolveDefault）。
-func resetDefaultFor(env string, keySpec domain.KeySpec) (value, source string) {
+func resetDefaultFor(env string, keySpec domain.KeySpec) (value json.RawMessage, source string) {
 	return spec.ResolveDefault(env, keySpec)
 }
 

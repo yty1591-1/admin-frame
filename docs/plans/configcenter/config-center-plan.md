@@ -1,12 +1,14 @@
 # 自研配置中心规划与评审（Config Center Plan & Review）
 
-> **版本**：v0.4（M1 范围收敛为「仅全量发布」，灰度降级 P1，2026-11-13）
-> **状态**：评审通过（Accepted）；8 个前置条件已满足，**M1 / M2 / M3 已出口**（M3：删除剩余样例、CI 零跟踪、无文件/KEK/故障/签名灾备演练，见 2026-11-16 M3 进度注）
-> **日期**：2026-11-12（v0.1 初稿；v0.2 扩大为全量接管 + 密钥托管；v0.3 收敛 CFG-04 为「配置中心 > 代码默认值」，取消引导配置清单与导入清单，新增首次启动初始化；v0.4 把 M1 灰度能力收敛为仅全量发布，灰度选择器保留为 P1 契约占位）
-> **适用范围**：新增 `internal/configcenter` 域、`pkg/configclient` 客户端、`cmd/config-api`（M2 内部密钥解析服务）、`frontend/apps/web-admin` 管控页面、`migrations/`、`api/openapi/admin.yaml`、`deploy/` 与相关门禁；`configs/` 目录按 M1（非密钥）/ M2（密钥）/ M3（收口）分批删除
+> **版本**：v0.5（2026-12-11：按 [admin-console-api](../../design/configcenter/admin-console-api.md) §7 去掉配置/密钥审批流；管控端迁至 `frontend/apps/web-config`）
+> **状态**：评审通过（Accepted）；8 个前置条件已满足，**M1 / M2 / M3 已出口**；契约以 OpenAPI + admin-console-api 为准
+> **日期**：2026-11-12（v0.1 初稿；v0.2 扩大为全量接管 + 密钥托管；v0.3 收敛 CFG-04；v0.4 灰度降级 P1；v0.5 去审批 + 配置台独立应用）
+> **适用范围**：`internal/configcenter`、`pkg/configclient`、`cmd/config-api`（内部 mTLS + 控制台 :8086）、`frontend/apps/web-config`、`migrations/`、`api/openapi/config.yaml`、`deploy/` 与相关门禁
 > **读者**：技术负责人、后端 / 前端工程师、SRE、安全与合规 Reviewer、产品负责人
-> **关联**：[ADR-0013](../../adr/0013-config-center-in-process-snapshot.md)（配置中心架构）、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)（业务密钥信封加密）、[ARCHITECTURE.md](../../architecture/overview.md) §4.4 / §5.6 / §17、[CONFIG_STANDARDS.md](../../standards/config-standards.md)（CFG-01 / CFG-02 / CFG-04 / CFG-07）、[ADR-0009](../../adr/0009-featureflag-inprocess-evaluation.md)（featureflag 边界）、[AUDIT_STANDARDS.md](../../standards/audit-standards.md)、[RELIABILITY_STANDARDS.md](../../standards/reliability-standards.md)、[OBSERVABILITY_STANDARDS.md](../../standards/observability-standards.md)、[PERFORMANCE_STANDARDS.md](../../standards/performance-standards.md)、[SECURITY_STANDARDS.md](../../standards/security-standards.md)、[API_STANDARDS.md](../../standards/api-standards.md)、[DATA_STANDARDS.md](../../standards/data-standards.md)、[TESTING_STANDARDS.md](../../standards/testing-standards.md)
-> **变更方式**：评审结论、里程碑与范围变更须架构 Owner 确认；ADR-0013 / ADR-0014 已转「已接受」（2026-11-12），规范回写已完成；后续契约或范围变更须重新评审并同步 `CONFIG_STANDARDS.md` / `ARCHITECTURE.md` / `SECURITY_STANDARDS.md` 与门禁脚本；里程碑关闭须回写 §8.1 状态表
+> **关联**：[ADR-0013](../../adr/0013-config-center-in-process-snapshot.md)、[ADR-0014](../../adr/0014-secret-management-envelope-encryption.md)、[admin-console-api](../../design/configcenter/admin-console-api.md)（配置台契约与去审批拍板）、[ARCHITECTURE.md](../../architecture/overview.md)、[CONFIG_STANDARDS.md](../../standards/config-standards.md)
+> **变更方式**：评审结论、里程碑与范围变更须架构 Owner 确认；与 admin-console-api §7 冲突时以该设计文档与现行 OpenAPI 为准并回写本节
+
+> **v0.5 契约修订（去审批）**：产品已拍板「配置相关不设审批」。发布单 `draft → publish → active`；密钥轮换 / 授权立即生效。已下线 `submit` / `approve`、`config:approve` / `config:secret:approve`、`pending_review` / `approved` / `rejected` 业务态，以及回滚 `break_glass`。职责分离改为 **权限分离 + 审计**（`config:write` ≠ `config:publish`；密钥读写独立）。下文凡仍出现「双人审批 / approve 权限点」的历史表述，一律以本注与 [admin-console-api §7](../../design/configcenter/admin-console-api.md) 为准。
 
 ---
 
@@ -41,7 +43,7 @@
 | 5 | M0 冻结数据模型、OpenAPI、权限点、审计事件、错误码与密钥密文格式 | 附录 A（表结构）、§6.7（API 契约）、迁移 `000030_seed_configcenter_permissions.*`、[PERMISSIONS.md](../../iam/PERMISSIONS.md)、[EVENTS.md](../../audit/EVENTS.md)、附录 B（错误码）、ADR-0014（密文格式） | 已满足 |
 | 6 | 读路径默认「本地签名快照 + 失败继续服务」 | ADR-0013 决策 4 / 10 + CONFIG_STANDARDS CFG-12 | 已满足 |
 | 7 | 密钥解析默认「服务端解密 + mTLS / SPIFFE + 授权 + 短租约」 | ADR-0014 决策 4～7 + CONFIG_STANDARDS CFG-11 | 已满足 |
-| 8 | 灰度、回滚、审批、审计、轮换演练纳入 MVP 验收 | §5.8 AC-CC 与 §8.1 M1 / M2 验收项；生产双人复核、密钥强制双人 | 已满足（v0.4：M1 灰度收敛为仅全量发布，灰度演练顺延至 P1，见 §10.5） |
+| 8 | 灰度、回滚、审计、轮换演练纳入 MVP 验收 | §5.8 AC-CC 与 §8.1 M1 / M2 验收项；生产靠权限分离 + 审计（v0.5 去掉审批） | 已满足（v0.4：M1 灰度收敛为仅全量发布；v0.5：去审批） |
 
 > 说明：第 5 项为 **M0 契约级冻结**；OpenAPI YAML、数据迁移与代码在 M1 / M2 按冻结契约实现，不得边写边改。任何契约变更须重新走评审。
 
@@ -58,12 +60,12 @@
 | D7 | **全量接管** `./configs` 下运行时静态配置；不保留引导配置清单与导入清单 | 用户明确要求删除静态配置文件；配置优先级只保留「配置中心 > 代码默认值」；启动装配键仍由中心提供，但只在启动期读取，变更需重启 |
 | D8 | 与 featureflag 分治：布尔开关归 featureflag，结构化值与版本发布归配置中心 | 避免两套开关语义互相污染 |
 | D9 | 管控端复用 Vben Admin（`frontend/apps/web-admin`） | 复用登录、权限、菜单、请求封装与错误信封；不新建控制台 |
-| D10 | 写、发布、审批三权分离：`config:write` / `config:publish` / `config:approve` | 满足企业级职责分离与双人复核；紧急变更走 break-glass 并强制事后审计 |
+| D10 | 写、发布分离：`config:write` / `config:publish` | 配置相关不设审批；留审计与权限分离 |
 | D11 | **业务密钥由配置中心托管密文**：每版本独立 DEK，AES-256-GCM 信封加密，KEK 放外部 KMS / Vault / HSM | 用户要求密钥纳入配置中心；明文与根密钥不入库；KEK 与密文分离，降低库泄露影响 |
 | D12 | **密钥解析新增 `cmd/config-api` 内部服务**：mTLS / SPIFFE + 服务授权 + 短租约 + 服务端解密 | 业务进程不接触 KEK；避免 `admin-api` 与 B/C 端 HTTP 互调（ARCH §4.4）；密钥访问收敛到单一工作负载 |
 | D13 | **签名快照**：Ed25519 签名、客户端内嵌公钥校验，用于冷启动与灾备兜底 | 删除 `configs` 后必须有离线兜底；快照不含密钥明文；签名失败拒绝使用 |
 | D14 | **全量迁移与删除 `configs`**：盘点 → 双读对比 → 切换 → 删除文件 → CI 禁止回退 | 避免「删了文件但漏迁配置」；保留 Git 历史，不保留运行时文件 |
-| D15 | 密钥权限独立于普通配置：`config:secret:read/write/approve` + 服务身份 `config:secret:resolve` | 普通 `config:read` 不得查看密钥；人不可调用解析接口；服务授权默认拒绝 |
+| D15 | 密钥权限独立于普通配置：`config:secret:read/write` + 服务身份 `config:secret:resolve`（v0.5 去掉 `approve`） | 普通 `config:read` 不得查看密钥；人不可调用解析接口；服务授权默认拒绝；轮换/授权立即生效并写审计 |
 | D16 | **首次初始化（ADR-0017，被 ADR-0018 修订）**：所有环境统一经安装态 + setup token 向导播种（dev 由本地脚本自动驱动向导）；`secret_rule` 密钥按规则生成或占位 | 取消「一律无引导」；需人确认业务基线；dev 一键可启由脚本提供；幂等、不覆盖、强制审计 |
 | D17 | **重配置态（repair）与启动降级（ADR-0018）**：阻塞判定只看缺键；缺键时仅 admin-api 降级为 setup-only 并保留向导；`ready` 后允许 `begin(repair)` 且只能改冻结的阻塞键；敏感项默认自动生成、可选覆盖；dev/test 与 prod 共用同一安装路径 | 消除「缺键 → 全进程退出 → 向导打不开」死锁；避免向导沦为日常配置渠道；两套播种逻辑合一，dev 即可验证向导链路 |
 
@@ -111,7 +113,7 @@
 | 存储 | MySQL 8.0（`database/sql` + sqlx 风格）、Redis 7 | 事实源用 MySQL；Redis 仅缓存与失效广播 |
 | 异步 | `async_outbox` + `pkg/outbox` + `cmd/worker` | 发布 / 回滚事件复用 Outbox，不新建 MQ |
 | 审计 | `audit_event` 追加写、查询 / 导出 / 保留 ≥180 天 | 配置变更审计复用现有链路与查询端点 |
-| 权限 | IAM 权限点 + 审批 + 数据范围 | 新增 `config:publish` / `config:approve`，复用中间件 |
+| 权限 | IAM 权限点 + 数据范围 | 新增 `config:publish`，复用中间件 |
 | 可观测 | OTel + Prometheus + 结构化日志 | 新域按 OBS 专文补指标 / 日志 / 追踪 |
 | 部署 | Helm Chart、三端独立 Deployment、HPA/PDB/NetworkPolicy | M1 不新增工作负载；M2 新增 `config-api` Deployment / Service / NetworkPolicy / 证书 |
 | 前端 | Vue 3 + Vben Admin 5.7（`frontend/apps/web-admin`） | 复用现有控制台与权限体系 |
@@ -135,7 +137,7 @@
 | REL-01/03/05/06 | 外部 I/O 带 deadline、重试有上限、42900、降级可观测 | SDK 拉取带 3s 超时；版本轮询退避 + 抖动；降级指标 |
 | OBS-01～09 | 日志 / 指标 / 追踪 / 健康检查 / 告警 | §5.6 指标与告警清单；runbook 同步 |
 | AUD-01～09 | 关键操作必审计、追加写、可查询、保留期 | `config.*` 事件登记 `docs/audit/EVENTS.md` |
-| SEC-01～14 | 默认拒绝、最小权限、密钥不入库、输入校验、TLS | v0.3 解释为「**密钥明文不入库**」；业务密钥密文入库须信封加密 + KEK 外部 + 双人审批 + 访问审计（ADR-0014）；根密钥 / 基础设施口令仍不入库 |
+| SEC-01～14 | 默认拒绝、最小权限、密钥不入库、输入校验、TLS | v0.3 解释为「**密钥明文不入库**」；业务密钥密文入库须信封加密 + KEK 外部 + 访问审计（ADR-0014；v0.5 去掉双人审批）；根密钥 / 基础设施口令仍不入库 |
 | PERF-01～07 | 容量模型、分页、连接池、基准登记 | §5.2 容量模型；`docs/perf/LOAD_BASELINES.md` 登记 |
 | TEST-01～08 | domain 单测 ≥70%、集成 / E2E、越权用例 | §附录 D 测试矩阵 |
 | GIT-01～08 | Conventional Commits、单一 scope、原子提交 | §9.3 MR 拆分；`configcenter` scope 已加入白名单 |
@@ -187,7 +189,7 @@
 │ 配置列表 / 编辑 / 发布 / 回滚          │
 │ 密钥列表 / 轮换 / 授权 / 审批（M2）    │
 └──────────────────┬───────────────────┘
-                   │ HTTPS  /admin/v1/configs/*
+                   │ HTTPS  /config/v1/*
                    v
 ┌──────────────────────────────────────────────────┐
 │ admin-api                                        │
@@ -312,7 +314,7 @@
 | 页面（M1） | 配置列表、配置编辑、版本历史、发布 / 回滚确认 | 4 个页面闭环；diff 先只读文本，结构化 diff 放 P1 |
 | 页面（M2） | 密钥列表（脱敏）、创建 / 轮换 / 吊销、服务授权、审批、访问审计 | 明文永不回显；创建时只允许一次性输入，提交后不可再查看 |
 | 页面（P1） | 审批收件箱、灰度 explain、导入 / 导出、审计跳转、密钥到期提醒 | 复用 IAM 审批与审计页面组件 |
-| 权限 | 菜单 + 按钮权限点 `config:read/write/publish/approve` 与 `config:secret:read/write/approve` | 前端只做展示控制，最终以服务端鉴权为准；`config:secret:resolve` 不绑定任何人类角色 |
+| 权限 | 菜单 + 按钮权限点 `config:read/write/publish` 与 `config:secret:read/write`（另需 `config:console:access` 登录配置台） | 前端只做展示控制，最终以服务端鉴权为准；`config:secret:resolve` 不绑定任何人类角色；无 `approve` 权限点 |
 | 兼容性 | 现有 Vben 路由 / 菜单 / 权限指令 / 请求封装 | 不引入新 UI 库；不改变现有构建链 |
 | 风险 | 前端范围蔓延、diff 编辑器复杂、密钥误展示 | MVP 范围冻结；密钥页面统一走脱敏组件；Code Review + E2E 断言无明文 |
 
@@ -385,19 +387,17 @@ Item:     draft ──► active（已有发布版本）──► deprecated ─
             │
             └── 每次保存生成不可变 ItemVersion（1..N）
 
-Release:  draft ──► pending_review ──► approved ──► active
-                        │                 │           │
-                        │                 │           ├──► superseded（新 Release 生效）
-                        │                 │           └──► rolled_back（回滚）
-                        │                 └──► cancelled
-                        └──► rejected
+Release:  draft ──► active ──► superseded（新 Release 生效）
+            │          │
+            │          └──► rolled_back（回滚）
+            └──► cancelled
 ```
 
 规则：
 
 - Item 不物理删除；删除 = `archived`，历史版本永久保留。
-- Release 一旦 `pending_review` 不可修改；只能撤回后新建。
-- 回滚 = 以历史 Release 快照为基准创建**新 Release**，不修改历史记录。
+- Release 草稿可直接发布；发布后不可改内容，只能取消草稿或被新发布替换。
+- 回滚 = 以历史 Release 快照为基准创建**新 Release**，不修改历史记录；可回滚到任意曾发布快照。
 - 同一 `env + namespace` 同时只有一个 `active` Release；指针 CAS 保证原子切换。
 
 ### 4.2 功能需求清单
@@ -425,7 +425,7 @@ Release:  draft ──► pending_review ──► approved ──► active
 | ID | 需求 | 生产痛点 / 场景 | 优先级 | 结论 | 边界与验收要点 |
 |----|------|------------------|--------|------|----------------|
 | CC-F-11 | 创建发布单（选择 item 版本） | 多个配置需一起生效，避免撕裂 | P0 | 保留 | 一个 Release 只属于一个 env + namespace；空 Release 拒绝 |
-| CC-F-12 | 提交 / 审批 / 驳回（双人复核） | 单人误操作直接影响生产 | P0 | 保留 | 提交人与审批人不得相同；生产默认开启；驳回需理由 |
+| CC-F-12 | 提交 / 审批 / 驳回（双人复核） | 单人误操作直接影响生产 | P0 | **剔除**（2026-12-09） | 产品拍板配置相关不设审批；改为审计 + 权限分离；见 admin-console-api §7 第 1 项 |
 | CC-F-13 | 全量发布 + 原子切换 | 发布过程中客户端读到半套配置 | P0 | 保留 | 指针 CAS；快照不可变；失败整体回滚 |
 | CC-F-14 | 灰度发布（百分比 / 租户 / 渠道 / 实例） | 新配置直接全量风险高 | P1 | 降级 | **M1 不做**：服务端拒绝非 `all` 策略（`40000`）；P1 恢复时按 §6.6 稳定哈希实现，同一目标稳定命中，支持 0～10000 万分比 |
 | CC-F-15 | 灰度推进 / 暂停 / 全量 / 回滚 | 灰度发现问题需快速止损 | P1 | 降级 | **M1 只保留「全量 + 回滚」**（CC-F-05 / CC-F-13）；推进 / 暂停随灰度一起 P1 |
@@ -446,12 +446,12 @@ Release:  draft ──► pending_review ──► approved ──► active
 
 | ID | 需求 | 生产痛点 / 场景 | 优先级 | 结论 | 边界与验收要点 |
 |----|------|------------------|--------|------|----------------|
-| CC-F-23 | RBAC：read / write / publish / approve | 开发、运维、审批人职责不清 | P0 | 保留 | 复用 IAM；A 端专属；B/C 端无端点；默认拒绝 |
+| CC-F-23 | RBAC：read / write / publish（无 approve） | 开发与发布职责不清 | P0 | 保留（v0.5 去掉 approve） | 复用 IAM；配置台 aud=`config-console`；默认拒绝 |
 | CC-F-24 | 敏感项脱敏与查看审计 | 配置列表泄露密钥 / PII | P0 | 保留 | 敏感项走密钥托管（CC-F-46）；普通配置列表 / 详情脱敏；查看元数据需 `config:secret:read` 并审计；明文不提供查看端点 |
 | CC-F-25 | 全量变更审计（who / when / what / before / after / trace_id） | 事故复盘无法定位「谁改了什么」 | P0 | 保留 | 复用 `audit_event`；值只记 hash / 长度，不记明文 |
 | CC-F-26 | 审计查询 / 导出 | 合规取证 | P0 | 保留 | 复用 `GET /admin/v1/audit/events?action=config.*`；导出再审计 |
 | CC-F-27 | 审计保留 ≥180 天、不可篡改 | 合规要求 | P0 | 保留 | 复用现有保留 / 归档 / legal hold；配置域不建第二套 |
-| CC-F-28 | 双人复核 + 职责分离 | 内部人风险 | P0 | 保留 | 提交 / 审批 / 发布权限分离；生产默认强制 |
+| CC-F-28 | 职责分离（权限 + 审计） | 内部人风险 | P0 | **修订**（2026-12-09） | 不做双人审批；靠 write≠publish 与密钥权限分离 + 全量审计 |
 
 #### 4.2.5 可观测与运维
 
@@ -490,7 +490,7 @@ Release:  draft ──► pending_review ──► approved ──► active
 | CC-F-49 | 密钥吊销与租约失效 | 泄露后旧实例仍可使用 | P0（M2） | 保留 | 吊销后 ≤ 租约上限失效；支持强制撤销；审计 `config.secret.revoked` |
 | CC-F-50 | 服务授权（grant）与最小权限 | 任意服务可读任意密钥 | P0（M2） | 保留 | 按 `env + namespace + service_identity + secret` 授权；默认拒绝；grant 变更审计 |
 | CC-F-51 | 内部密钥解析 API | 业务进程需要密钥但不能接触 KEK | P0（M2） | 保留 | `cmd/config-api` mTLS / SPIFFE；单次 ≤ 20 key；短租约；服务端解密；不返回 KEK / wrapped DEK |
-| CC-F-52 | 密钥双人审批与脱敏 | 单人可创建 / 轮换 / 删除生产密钥 | P0（M2） | 保留 | 创建 / 轮换 / 吊销 / 授权均双人；提交人 ≠ 审批人；明文一次性输入、永不回显 |
+| CC-F-52 | 密钥双人审批与脱敏 | 单人可创建 / 轮换 / 删除生产密钥 | P0（M2） | **剔除**审批（2026-12-09） | 产品拍板配置相关不设审批；脱敏保留：明文一次性输入、永不回显；见 admin-console-api §7 第 2 项 |
 | CC-F-53 | 密钥审计与访问审计 | 无法回答「谁在什么时候用了哪个密钥」 | P0（M2） | 保留 | `config.secret.*` 事件 + 解析访问事件；含服务身份、key、版本、结果、trace_id；保留 ≥180 天 |
 | CC-F-54 | 禁止明文导出 / 日志 / 快照 | 密钥从旁路泄露 | P0（M2） | 保留 | 导出只含元数据；日志 / 快照 / 指标 / 错误体 / 前端响应均无明文；gitleaks + 单测断言 |
 | CC-F-55 | 密钥灾备与恢复演练 | KEK 故障或误删后无法恢复 | P1（M3） | 保留 | 密文与 KEK 分离备份；KEK 轮换 / 恢复演练；RPO / RTO 达标；演练记录归档 |
@@ -501,7 +501,7 @@ Release:  draft ──► pending_review ──► approved ──► active
 | 结论 | 需求 ID | 说明 |
 |------|---------|------|
 | **保留 P0（M1 配置）** | CC-F-01/02/03/05/08/11/12/13/14/15/19/20/23/24/25/26/27/28/29/30/32/36/37/41/42/43/44/45 | M1 闭环：CRUD、版本、发布、灰度、回滚、审批、隔离、权限、审计、观测、签名快照、全量迁移与删除文件 |
-| **保留 P0（M2 密钥）** | CC-F-46/47/48/49/50/51/52/53/54/56 | M2 闭环：密钥密文托管、信封加密、字段规则生成、轮换、吊销、授权、解析、双人审批、审计、禁止明文旁路 |
+| **保留 P0（M2 密钥）** | CC-F-46/47/48/49/50/51/52/53/54/56 | M2 闭环：密钥密文托管、信封加密、字段规则生成、轮换、吊销、授权、解析、脱敏与审计、禁止明文旁路（审批已剔除） |
 | **降级 P1** | CC-F-04/06/07/16/17/18/21/22/31/33/35/38/39/55 | 企业治理、体验增强与密钥灾备演练，不阻断 M1 / M2 首版 |
 | **降级 P2** | CC-F-09/10/34/40 | 规模化 / 多语言触发后再评估 |
 | **剔除** | 实时推送、密钥明文托管、根密钥托管、业务进程直连 KMS、引导配置清单、配置中心导入清单、ABAC、表达式 targeting、服务发现、自动跨环境同步、K8s Operator、配置变更触发业务动作 | 见 §4.4 |
@@ -536,10 +536,10 @@ Release:  draft ──► pending_review ──► approved ──► active
 | 业务密钥信封加密 + 外部 KEK | 库泄露不等于明文泄露；根密钥与数据分离 | P0（CC-F-46/47） |
 | 密钥轮换 / 吊销 / 租约 | 泄露后快速止血；旧实例自动失效 | P0（CC-F-48/49） |
 | 服务授权 + 内部解析服务 | 最小权限；业务进程不接触 KEK | P0（CC-F-50/51） |
-| 密钥双人审批与访问审计 | 防内部人滥用；满足取证 | P0（CC-F-52/53） |
+| 密钥访问审计（无双人审批） | 防内部人滥用；满足取证；轮换/授权立即生效 | P0（CC-F-52 审批剔除 / CC-F-53） |
 | 本地快照 + fail-safe | 中心 / DB 故障时业务继续运行 | P0（CC-F-37） |
 | 不可变 Release + 指针 CAS | 防止客户端读到半发布配置 | P0（CC-F-13） |
-| 双人审批 + break-glass | 职责分离与紧急止损 | P0（CC-F-12/28）、P1（CC-F-17） |
+| 权限分离 + 审计（取代双人审批 / break-glass） | 写与发布分离；回滚直接生效并审计 | P0（CC-F-12/28 已修订） |
 | 发布前 dry-run / 校验 | 错值在发布前被拦截 | P0（CC-F-08） |
 | 一键回滚 + 回滚演练 | 故障恢复时间可控 | P0（CC-F-05/32） |
 | 客户端 stale / 版本可观测 | 回答「配置到底生效了吗」 | P0（CC-F-29/30） |
@@ -560,7 +560,7 @@ Release:  draft ──► pending_review ──► approved ──► active
 | 阶段 | 范围内（P0） | 范围外（P1/P2） |
 |------|--------------|------------------|
 | **M1 配置全量接管** | 配置草稿 CRUD、列表检索、版本历史；发布单、审批、全量 / 基础灰度 / 回滚；env + namespace；RBAC；审计；首次启动默认值初始化；自动扫描覆盖率；双读对比；签名快照；删除 `configs` 非密钥文件；Go SDK 类型化读取 / 本地签名快照 / Watch | 结构化 diff 高亮、配置模板、依赖图；审批收件箱高级 UX、定时发布、冻结窗口；explain、灰度自动推进；tenant 覆盖、跨环境复制、导入 / 导出；看板、使用率治理、多语言 SDK |
-| **M2 业务密钥托管** | 密钥密文 CRUD；信封加密；KEK 外部；轮换 / 吊销；服务授权；`cmd/config-api` 解析；短租约；双人审批；密钥审计；脱敏；禁止明文旁路；迁移密钥类配置 | 密钥灾备演练（M3）、按需 no-cache、HSM 硬件密钥、非 Go SDK、动态数据库凭据 |
+| **M2 业务密钥托管** | 密钥密文 CRUD；信封加密；KEK 外部；轮换 / 吊销；服务授权；`cmd/config-api` 解析；短租约；密钥审计；脱敏；禁止明文旁路；迁移密钥类配置（v0.5 无双人审批） | 密钥灾备演练（M3）、按需 no-cache、HSM 硬件密钥、非 Go SDK、动态数据库凭据 |
 | **M3 删除与演练** | 删除剩余密钥文件；CI 禁止 `configs/*.yaml`；KEK 轮换 / 恢复演练；30 天 SLO；全链路故障注入 | 多区域、独立读副本、多语言 SDK、B 端自助、配置依赖图 |
 
 ---
@@ -684,8 +684,8 @@ KMS QPS ≈ 密钥解析 QPS × (1 - DEK 缓存命中率)
 
 | 要求 | 落点 |
 |------|------|
-| 最小权限 / 默认拒绝 | 仅 A 端管理端点；`config:read/write/publish/approve` 与 `config:secret:read/write/approve` 分离；B/C 端无管理路由 |
-| 职责分离 | 配置提交人 ≠ 审批人；密钥创建 / 轮换 / 吊销 / 授权均双人；生产强制；break-glass 事后补审 |
+| 最小权限 / 默认拒绝 | 配置台管理端点；`config:read/write/publish` 与 `config:secret:read/write` 分离；B/C 端无管理路由；登录另需 `config:console:access` |
+| 职责分离 | `config:write` ≠ `config:publish`；密钥读写独立；全量审计；**不做双人审批**（v0.5） |
 | 密钥明文 | **不落库、不落快照、不落日志、不落指标、不回显前端、不提供导出**；只在 `config-api` 解密瞬间与调用方内存存在 |
 | 密钥密文 | AES-256-GCM 信封加密；每版本独立 DEK；KEK 外部 KMS / Vault / HSM；AAD 绑定 `env/namespace/key/version`；密文列不参与列表查询 |
 | 根密钥 | 永不进入配置库、镜像、Git、配置快照；KEK 轮换保留旧 `key_id` 以便解密历史版本 |
@@ -794,7 +794,7 @@ KMS QPS ≈ 密钥解析 QPS × (1 - DEK 缓存命中率)
 | `AC-CC-12` | 首次启动初始化 | 空库空环境仅用代码默认值可启动；基线 Release 自动生成；重复启动幂等且不覆盖已有值；不依赖引导清单 / 环境变量配置层 |
 | `AC-CC-13` | 签名快照 | 篡改 / 验签失败被拒绝；无中心 + 无 DB 时按 `required` 分级启动；快照无密钥明文 |
 | `AC-CC-14` | 密钥加密 | DB 中无明文；仅密文 + nonce + wrapped DEK；无 KEK 无法解密；AAD 不匹配解密失败 |
-| `AC-CC-15` | 密钥生命周期 | 创建 / 轮换 / 吊销 / 授权全链路双人审批；轮换期间旧版本可用；吊销后 ≤ TTL 失效 |
+| `AC-CC-15` | 密钥生命周期 | 创建 / 轮换 / 吊销 / 授权立即生效；轮换期间旧版本 grace 可用；吊销后 ≤ TTL 失效 |
 | `AC-CC-16` | 密钥旁路 | 列表 / 详情 / 导出 / 日志 / 指标 / 错误体 / 前端无明文；越权解析被拒绝并审计 |
 | `AC-CC-17` | 密钥自动生成 | 仅 `secret_rule` 声明的字段生成；长度 / 编码 / 算法符合规则；生成一次且加密入库；无规则 `required` 字段缺失 fail-fast；审计可查 |
 
@@ -840,7 +840,7 @@ cmd/config-api/             # M2 内部密钥解析服务（mTLS / SPIFFE）
 |----|--------|-------------|------|
 | `config_item` | `id`, `env`, `namespace`, `key`, `value_type`, `description`, `owner`, `status`, `current_version`, `version`, `sensitive`, `validation_json`, `expires_at`, `created_by`, `updated_by`, `created_at`, `updated_at` | `UNIQUE(env, namespace, key)`；`KEY(env, namespace, status)` | 配置项主表；`version` 乐观锁；`sensitive=1` 的值必须走 `config_secret` 子域 |
 | `config_item_version` | `id`, `item_id`, `version`, `value_text`, `value_hash`, `change_summary`, `created_by`, `created_at` | `UNIQUE(item_id, version)` | 不可变版本；发布快照引用此表 |
-| `config_release` | `id`, `env`, `namespace`, `release_no`, `name`, `description`, `status`, `strategy`, `target_rule_json`, `snapshot_hash`, `snapshot_size`, `snapshot_signature`, `snapshot_key_id`, `based_on_release_id`, `created_by`, `submitted_by`, `approved_by`, `approved_at`, `published_at`, `created_at`, `updated_at` | `UNIQUE(env, namespace, release_no)`；`KEY(env, namespace, status)` | 发布单；`release_no` 单调递增；`snapshot_signature` 为 Ed25519 签名，客户端内嵌公钥验签 |
+| `config_release` | `id`, `env`, `namespace`, `release_no`, `name`, `description`, `status`, `strategy`, `target_rule_json`, `snapshot_hash`, `snapshot_size`, `snapshot_signature`, `snapshot_key_id`, `based_on_release_id`, `created_by`, `published_at`, `created_at`, `updated_at` | `UNIQUE(env, namespace, release_no)`；`KEY(env, namespace, status)` | 发布单；状态仅 `draft/active/superseded/rolled_back/cancelled`（v0.5 去掉审批字段与态） |
 | `config_release_item` | `release_id`, `item_id`, `item_version`, `config_key`, `value_hash` | `PRIMARY KEY(release_id, item_id)` | 快照成员；发布后不可变；**不含密钥值** |
 | `config_release_pointer` | `env`, `namespace`, `active_release_id`, `version`, `updated_at` | `PRIMARY KEY(env, namespace)` | 单行指针；`version` 做 CAS |
 | `config_release_review` | `id`, `release_id`, `reviewer`, `decision`, `comment`, `created_at` | `KEY(release_id)` | 审批记录；提交人 ≠ 审批人 |
@@ -867,40 +867,35 @@ cmd/config-api/             # M2 内部密钥解析服务（mTLS / SPIFFE）
 
 | 当前状态 | 动作 | 目标状态 | 守卫 |
 |----------|------|----------|------|
-| `draft` | submit | `pending_review` | 非空 Release；校验通过；提交人有 `config:write` |
-| `pending_review` | approve | `approved` | 审批人 ≠ 提交人；有 `config:approve`；生产必须 |
-| `pending_review` | reject | `rejected` | 需理由；审计 |
-| `approved` | publish | `active` | 有 `config:publish`；指针 CAS 成功；快照 hash 校验 |
-| `approved` | cancel | `cancelled` | 仅提交人 / 管理员；审计 |
+| `draft` | publish | `active` | 有 `config:publish`；非空；dry-run 通过；指针 CAS 成功；快照 hash 校验 |
+| `draft` | cancel | `cancelled` | 有 `config:write`；原因必填；审计 |
 | `active` | 新 Release publish | `superseded` | 旧指针被新 Release 替换 |
-| `active` | rollback | `rolled_back` | 目标 Release 存在；新 Release 指向目标快照 |
-| 任意非 active | archive | `archived` | P1；保留记录 |
+| `active` | rollback | `rolled_back` | 目标为曾发布快照且非当前生效；原因必填；新 Release 的 `based_on_release_id` 指向目标 |
 
-**禁止转移**：`active → draft`、`pending_review → active`（跳过审批）、`rolled_back → active`（只能新建 Release）。
+**禁止转移**：`active → draft`、`rolled_back → active`（只能新建 Release）、`cancelled → *`。
 
 #### 6.3.1 密钥状态机
 
 ```text
-Secret:        draft ──► pending_review ──► active ──► revoked ──► destroyed
-                           │                   │
-                           └──► rejected       └──► rotating（新版本进入 grace）
+Secret:        draft ──► active ──► revoked ──► destroyed
+                           │
+                           └──► rotating（新版本进入 grace）
+               cancelled（终态，只由迁移写入）
 
-SecretVersion: pending ──► active ──► grace ──► revoked ──► destroyed
-                              │          │
-                              └──────────┴──► 仅保留密文，不再可解析（revoked）
+SecretVersion: active ──► grace ──► revoked ──► destroyed
+                 │          │
+                 └──────────┴──► 仅保留密文，不再可解析（revoked）
 ```
 
 | 当前状态 | 动作 | 目标状态 | 守卫 |
 |----------|------|----------|------|
-| `draft` | submit | `pending_review` | 有 `config:secret:write`；密钥名 / namespace / owner 完整 |
-| `pending_review` | approve | `active` | 审批人 ≠ 提交人；有 `config:secret:approve`；生产强制 |
-| `pending_review` | reject | `rejected` | 需理由；审计 |
-| `active` | rotate | `active`（新版本 `active`，旧版本 `grace`） | 有 `config:secret:write` + 审批；KMS wrap 成功；旧版本保留 grace |
-| `active` | revoke | `revoked` | 有 `config:secret:write` + 审批；租约 ≤ TTL 失效；审计 |
-| `revoked` | destroy | `destroyed` | P1；密文物理清除；不可逆；双人确认 |
-| 任意 | grant / revoke grant | 不变 | 独立授权表；审计；禁止通配符 |
+| （创建） | create | `active` | 有 `config:secret:write`；密钥名 / namespace / owner 完整；明文只收一次 |
+| `active` | rotate | `active`（新版本 `active`，旧版本 `grace`） | 有 `config:secret:write`；KMS wrap 成功；旧版本保留 grace |
+| `active` | revoke | `revoked` | 有 `config:secret:write`；租约 ≤ TTL 失效；审计 |
+| `revoked` | destroy | `destroyed` | P1；密文物理清除；不可逆 |
+| `active` | grant / revoke grant | 不变 | 授权立即生效；审计；禁止通配符 |
 
-**禁止转移**：`revoked → active`（只能新建密钥或新版本）、`pending_review → active`（跳过审批）、`destroyed → *`。
+**禁止转移**：`revoked → active`（只能新建密钥或新版本）、`cancelled → *`、`destroyed → *`。
 
 ### 6.4 读路径时序
 
@@ -942,19 +937,17 @@ SecretVersion: pending ──► active ──► grace ──► revoked ──
 
 ```text
 1. 创建 / 更新草稿（Item + ItemVersion；乐观锁 version）
-2. 创建 Release（选择 item 版本；服务端校验；构建快照 JSON + hash）
-3. 提交审批（status=pending_review；审计 config.release.submitted）
-4. 审批（status=approved / rejected；审计 config.release.approved / rejected）
-5. 发布（单事务）：
+2. 创建 Release（选择 item 版本；服务端校验；构建快照 JSON + hash；status=draft）
+3. 发布（单事务；无审批）：
    a. SELECT pointer FOR UPDATE
-   b. 校验 Release 状态、快照 hash、目标 namespace
+   b. 校验 Release 为 draft、快照 hash、目标 namespace；dry-run
    c. UPDATE config_release SET status='active', published_at=...
-   d. UPDATE pointer CAS（version+1；影响行数 0 → 40900）
-   e. INSERT async_outbox（config.release.published）
-   f. 审计 config.release.published（与业务同事务 / 失败关闭）
+   d. UPDATE pointer CAS（version+1；影响行数 0 → 40900）；旧 active → superseded
+   e. INSERT async_outbox（config.release.publish）
+   f. 审计 config.release.publish（与业务同事务 / 失败关闭）
    g. COMMIT
-6. 提交后：Redis 缓存更新 / 失效广播（best-effort）；失败仅告警
-7. 回滚：读取历史 Release 快照 → 创建新 Release（based_on_release_id）→ 走 5
+4. 提交后：Redis 缓存更新 / 失效广播（best-effort）；失败仅告警
+5. 回滚：读取历史 Release 快照 → 创建新 draft（based_on_release_id=目标）→ 走 3（旧 active → rolled_back；reason 必填）
 ```
 
 **注意**：快照 JSON 在事务外构建；事务内只写元数据、指针、Outbox、审计。审计写入失败时发布失败（fail-closed），避免「配置生效但无审计」。
@@ -967,24 +960,21 @@ SecretVersion: pending ──► active ──► grace ──► revoked ──
 3. 生成 DEK（32 bytes, crypto/rand）→ AES-256-GCM 加密明文（AAD=env:namespace:name:version）
 4. 调 KMS / Vault：wrap DEK（KEK 不落配置库；记录 key_id）
 5. 明文清零（best-effort）→ 只保留 ciphertext / nonce / wrapped_dek
-6. 提交审批（status=pending_review；审计 config.secret.submitted）
-7. 审批（status=active / rejected；审计 config.secret.approved / rejected）
-8. 激活（单事务）：
+6. 激活（单事务，无审批）：
    a. INSERT config_secret_version（status=active）
    b. UPDATE config_secret SET active_version=?, version=version+1（CAS）
    c. 旧版本 → grace（保留至 grace 到期）
    d. INSERT async_outbox（config.secret.rotated）
    e. 审计 config.secret.rotated（同事务 / 失败关闭）
    f. COMMIT
-9. 提交后：config-api 缓存失效；租约按 TTL 收敛；失败仅告警
-10. 吊销：UPDATE status=revoked + 审计 + Outbox；租约 ≤ TTL 失效
+7. 提交后：config-api 缓存失效；租约按 TTL 收敛；失败仅告警
+8. 吊销：UPDATE status=revoked + 审计 + Outbox；租约 ≤ TTL 失效
 ```
 
 **密钥写路径禁止**：
 
 - 在事务内调用 KMS（远程调用可能超时，事务持有锁）；
 - 把明文写入临时表、审计、Outbox、日志、错误信息；
-- 在没有审批的情况下直接激活生产密钥；
 - 用同一 DEK 加密多个版本或多个密钥。
 
 ### 6.6 灰度匹配算法（P1 设计，M1 不实现）
@@ -1021,41 +1011,40 @@ target_id 优先级：instance_id > tenant_id > channel > "global"
 
 | 方法 | 路径 | 权限 | 用途 |
 |------|------|------|------|
-| GET | `/admin/v1/configs/namespaces` | `config:read` | namespace 列表与配额 |
-| GET | `/admin/v1/configs/items` | `config:read` | 分页检索 |
-| POST | `/admin/v1/configs/items` | `config:write` | 创建草稿 |
-| GET | `/admin/v1/configs/items/{id}` | `config:read` | 详情（敏感项脱敏） |
-| PUT | `/admin/v1/configs/items/{id}` | `config:write` | 更新草稿（乐观锁） |
-| POST | `/admin/v1/configs/items/{id}/archive` | `config:write` | 归档（P1） |
-| GET | `/admin/v1/configs/items/{id}/versions` | `config:read` | 版本历史 |
-| GET | `/admin/v1/configs/items/{id}/versions/{version}` | `config:read` | 版本详情 |
-| POST | `/admin/v1/configs/releases` | `config:write` | 创建发布单 |
-| GET | `/admin/v1/configs/releases` | `config:read` | 发布单列表 |
-| GET | `/admin/v1/configs/releases/{id}` | `config:read` | 发布单详情 / diff 数据 |
-| POST | `/admin/v1/configs/releases/{id}/submit` | `config:write` | 提交审批 |
-| POST | `/admin/v1/configs/releases/{id}/approve` | `config:approve` | 通过 / 驳回 |
-| POST | `/admin/v1/configs/releases/{id}/publish` | `config:publish` | 发布 |
-| POST | `/admin/v1/configs/releases/{id}/rollback` | `config:publish` | 回滚到指定 Release |
-| POST | `/admin/v1/configs/releases/{id}/explain` | `config:read` | 灰度解释（P1） |
-| GET | `/admin/v1/configs/export` | `config:read` | 导出（P1，审计；密钥只导出元数据） |
-| POST | `/admin/v1/configs/import` | `config:write` | 导入 dry-run / 执行（P1，审计） |
-| GET | `/admin/v1/configs/secrets` | `config:secret:read` | 密钥列表（脱敏：名称 / 版本 / 指纹 / owner / 到期） |
-| POST | `/admin/v1/configs/secrets` | `config:secret:write` | 创建密钥（明文一次性输入，不返回） |
-| GET | `/admin/v1/configs/secrets/{id}` | `config:secret:read` | 密钥详情（脱敏；无明文 / 密文 / DEK） |
-| POST | `/admin/v1/configs/secrets/{id}/rotate` | `config:secret:write` | 轮换（新版本，旧版本 grace） |
-| POST | `/admin/v1/configs/secrets/{id}/revoke` | `config:secret:write` | 吊销 |
-| POST | `/admin/v1/configs/secrets/{id}/versions/{version}/activate` | `config:secret:write` | 回滚到旧版本（受审计） |
-| GET | `/admin/v1/configs/secrets/{id}/versions` | `config:secret:read` | 版本元数据（无密文） |
-| GET | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 |
-| POST | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:write` | 新增 / 收回授权（双人审批） |
-| GET | `/admin/v1/configs/secrets/{id}/accesses` | `config:secret:read` | 解析访问审计（分页，保留 ≥180 天） |
+| GET | `/config/v1/namespaces` | `config:read` | namespace 列表与配额 |
+| GET | `/config/v1/items` | `config:read` | 分页检索 |
+| POST | `/config/v1/items` | `config:write` | 创建草稿 |
+| GET | `/config/v1/items/{id}` | `config:read` | 详情（敏感项脱敏） |
+| PUT | `/config/v1/items/{id}` | `config:write` | 更新草稿（乐观锁） |
+| POST | `/config/v1/items/{id}/archive` | `config:write` | 归档（P1） |
+| GET | `/config/v1/items/{id}/versions` | `config:read` | 版本历史 |
+| GET | `/config/v1/items/{id}/versions/{version}` | `config:read` | 版本详情 |
+| POST | `/config/v1/releases` | `config:write` | 创建发布单 |
+| GET | `/config/v1/releases` | `config:read` | 发布单列表 |
+| GET | `/config/v1/releases/{id}` | `config:read` | 发布单详情 / diff 数据 |
+| POST | `/config/v1/releases/{id}/publish` | `config:publish` | 发布（仅 draft） |
+| POST | `/config/v1/releases/{id}/rollback` | `config:publish` | 回滚到指定历史快照（reason 必填） |
+| POST | `/config/v1/releases/{id}/cancel` | `config:write` | 取消草稿 |
+| POST | `/config/v1/releases/{id}/explain` | `config:read` | 灰度解释（P1） |
+| GET | `/config/v1/export` | `config:read` | 导出（P1，审计；密钥只导出元数据） |
+| POST | `/config/v1/import` | `config:write` | 导入 dry-run / 执行（P1，审计） |
+| GET | `/config/v1/secrets` | `config:secret:read` | 密钥列表（脱敏：名称 / 版本 / 指纹 / owner / 到期） |
+| POST | `/config/v1/secrets` | `config:secret:write` | 创建密钥（明文一次性输入，不返回） |
+| GET | `/config/v1/secrets/{id}` | `config:secret:read` | 密钥详情（脱敏；无明文 / 密文 / DEK） |
+| POST | `/config/v1/secrets/{id}/rotate` | `config:secret:write` | 轮换（新版本，旧版本 grace） |
+| POST | `/config/v1/secrets/{id}/revoke` | `config:secret:write` | 吊销 |
+| POST | `/config/v1/secrets/{id}/versions/{version}/activate` | `config:secret:write` | 回滚到旧版本（受审计） |
+| GET | `/config/v1/secrets/{id}/versions` | `config:secret:read` | 版本元数据（无密文） |
+| GET | `/config/v1/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 |
+| POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增授权（立即生效） |
+| GET | `/config/v1/secrets/{id}/accesses` | `config:secret:read` | 解析访问审计（分页，保留 ≥180 天） |
 | POST | `/internal/v1/configs/secrets/resolve` | 服务身份 | 内部解析（mTLS / SPIFFE；单次 ≤ 20 key；返回短租约） |
 
 **审计查询**：复用 `GET /admin/v1/audit/events?action=config.` 与 `action=config.secret.`，不新增重复端点。
 
 **OpenAPI 文件**：新增 `api/openapi/paths/admin/configs.yaml` / `secrets.yaml` 与 `api/openapi/schemas/admin/configs.yaml` / `secrets.yaml`，在 `admin.yaml` 引用；`internal resolve` 单独放 `api/openapi/internal/secrets.yaml`，不暴露到管理面 Ingress；`make openapi` 必须通过。
 
-> **M0 冻结**：本节 operation 路径、方法、权限、错误码与上列文件路径为冻结契约；M1 / M2 生成 YAML 时不得增删 operation 或修改语义，变更须走契约评审。
+> **M0 冻结（v0.5 修订）**：上表已去掉 `submit` / `approve`；权限不含 `config:approve` / `config:secret:approve`。后续变更以 admin-console-api 与 OpenAPI 为准，并回写本节。
 
 **密钥响应约束**：
 
@@ -1233,7 +1222,7 @@ Service → mTLS/SPIFFE → config-api
 | R-04 | DB 连接 / 查询压力 | 中 | 中 | 只读小连接池 + 主键索引 + 快照上限 + 可选 Redis | 500 实例以上需扩容或拆读副本 |
 | R-05 | 发布惊群 / 同时拉取 | 中 | 中 | 抖动 + singleflight + ETag / hash + 快照缓存 | 极端同时重启仍可能峰值；限流 |
 | R-06 | 敏感数据泄露 | 中 | 高 | 信封加密 + KEK 外部 + 脱敏 + 禁止导出 + 访问审计 + 数据分级 | 内部人 + KMS 权限同时失陷；需组织控制与最小权限 |
-| R-07 | 权限绕过 / 内部人风险 | 低 | 高 | 三权分离 + 双人复核 + 审计 + break-glass 补审 | 高权限管理员串通；需组织控制 |
+| R-07 | 权限绕过 / 内部人风险 | 低 | 高 | 权限分离（write≠publish）+ 审计；无双人审批（v0.5） | 高权限管理员串通；需组织控制 |
 | R-08 | 灰度算法偏差 | 中 | 中 | 稳定哈希 + 单测 + explain + 小比例起步 | 哈希碰撞导致分布不均；监控桶分布 |
 | R-09 | 回滚不彻底（外部副作用） | 中 | 高 | 明确「配置回滚 ≠ 业务补偿」；runbook 要求评估副作用 | 已触发的外部动作需人工补偿 |
 | R-10 | 与静态配置优先级冲突 | 中 | 高 | ADR + CFG-01/02/04 回写 + 双读对比 + 按 namespace 灰度 | 旧进程仍读文件；滚动期不一致 |
@@ -1242,7 +1231,7 @@ Service → mTLS/SPIFFE → config-api
 | R-13 | 前端范围蔓延 | 中 | 低 | MVP 4 页冻结；复杂编辑器不做 | 体验债；P1 补 |
 | R-14 | 数据模型返工 | 中 | 高 | M0 冻结 schema / API / 权限 / 审计事件 | 业务演进需加字段；走迁移 |
 | R-15 | 供应链 / 许可证风险 | 低 | 中 | 零新增依赖；P2 依赖走 DEP / LIC | 未来引入校验库需评审 |
-| R-16 | 跨环境误操作 | 中 | 高 | env 隔离 + 导入 diff + 审批 + 权限 | 高权限误操作；需双人复核 |
+| R-16 | 跨环境误操作 | 中 | 高 | env 隔离 + 导入 diff + 权限分离 + 审计 | 高权限误操作；靠 publish 权限与审计 |
 | R-17 | 审计写入失败 | 低 | 高 | 发布 / 密钥操作与审计同事务；失败关闭 | MySQL 故障时无法操作；可接受 |
 | R-18 | MySQL 切换期间发布失败 | 中 | 中 | 事务回滚 + 幂等重试 + 客户端旧快照 | 短时管理面不可用 |
 | R-19 | 根密钥 / KEK 泄露 | 低 | 极高 | KEK 外部 KMS / HSM + 最小权限 + 轮换 + 审计；配置库不存 KEK | 超级管理员 + KMS 权限串通；需组织与双人控制 |
@@ -1251,7 +1240,7 @@ Service → mTLS/SPIFFE → config-api
 | R-22 | 删除 `configs` 后回滚困难 | 中 | 高 | M3 前完成无文件演练；镜像回滚 + 签名快照双兜底 | 回滚窗口受镜像保留期限制 |
 | R-23 | 密钥轮换失败 / 双版本不兼容 | 中 | 高 | 旧版本 grace + 轮换前置校验 + 失败保留旧版本 + 演练 | 调用方只认旧格式；需版本协商 |
 | R-24 | `config-api` 成为新单点 | 中 | 高 | 多副本 + PDB + 租约缓存 + 限流 + 独立 NetworkPolicy | 冷启动同时失败；需分批发布 |
-| R-25 | 密钥审计缺失 / 内部人滥用 | 低 | 高 | 双人审批 + 服务授权 + 解析审计 + 异常检测 + 告警 | 高权限管理员串通；需组织控制 |
+| R-25 | 密钥审计缺失 / 内部人滥用 | 低 | 高 | 服务授权 + 解析/轮换/吊销审计 + 异常检测 + 告警（无双人审批） | 高权限管理员串通；需组织控制 |
 | R-26 | 签名私钥泄露 / 快照伪造 | 低 | 高 | 平台签名密钥独立托管 + 公钥内嵌 + `key_id` 轮换 + 验签失败拒绝 | 私钥泄露窗口内可伪造；需吊销重签 |
 | R-27 | 首次启动初始化失败 / 默认值被误用 | 中 | 高 | key spec 默认值必须可启动且安全；空库初始化幂等 + 审计；初始化失败 fail-fast；生产关键值（第三方凭据）不允许有默认值 | 默认值可能被误当生产值；需初始化自检与评审 |
 | R-28 | 密钥明文进入日志 / 快照 / 前端 | 中 | 极高 | 统一脱敏组件 + 结构化日志白名单 + 单测 / E2E 断言 + gitleaks | 第三方库打印请求体；需依赖审查 |
@@ -1429,7 +1418,7 @@ M2：迁移 secret 表 → 部署 cmd/config-api（mTLS / KMS 凭据 / 多副本
 | `docs/standards/security-standards.md` | 「密钥明文不入库」、信封加密、KEK 外部、密钥审计 | M0 | 安全 |
 | `docs/reference/data-inventory.md` | 配置与密钥数据分级、PII 边界、密钥清单 | M0 / M2 | 安全 |
 | `docs/config-migration-manifest.md` | **不再新增**：改为 CI 自动扫描覆盖率报告，不入库、不人工维护 | — | 平台 |
-| `docs/iam/PERMISSIONS.md` | `config:publish/approve`、`config:secret:read/write/approve`；三权分离 | M1 / M2 | 安全 / IAM |
+| `docs/iam/PERMISSIONS.md` | `config:read/write/publish`、`config:secret:read/write`、`config:console:access`；无 approve | M1 / M2 | 安全 / IAM |
 | `internal/iam/catalog` + 迁移 | 权限点种子 | M1 / M2 | 后端 |
 | `docs/audit/EVENTS.md` / `FIELDS.md` | `config.*` / `config.secret.*` 事件与字段 | M1 / M2 | 安全 / 后端 |
 | `docs/runbooks/config-center.md` | 配置中心 runbook（含无文件启动 / 快照恢复） | M1 | SRE |
@@ -1538,7 +1527,7 @@ ADR-0013 与 ADR-0014 的核心决议与本文 §1.2 一致，状态均为 Accep
 
 | 项 | 变更 | 原因 | 影响面 | 决策与时间 |
 |----|------|------|--------|------------|
-| 灰度能力 | M1「全量与基础灰度」→ **仅全量发布**；百分比 / 租户 / 渠道 / 实例整体顺延 P1 | 读路径只有 `env + namespace` 单一生效指针，没有目标匹配；允许策略落库会让规则「配置成功但全量生效」，属于静默错配 | `internal/configcenter`（拒绝非 `all`）、`api/openapi/schemas/admin/configcenter.yaml`（请求枚举收紧）、前端配置 4 页不做灰度控件、AC-CC 不含灰度项 | v0.4，2026-11-13；架构 Owner 确认后生效 |
+| 灰度能力 | M1「全量与基础灰度」→ **仅全量发布**；百分比 / 租户 / 渠道 / 实例整体顺延 P1 | 读路径只有 `env + namespace` 单一生效指针，没有目标匹配；允许策略落库会让规则「配置成功但全量生效」，属于静默错配 | `internal/configcenter`（拒绝非 `all`）、`api/openapi/schemas/config/configcenter.yaml`（请求枚举收紧）、前端配置 4 页不做灰度控件、AC-CC 不含灰度项 | v0.4，2026-11-13；架构 Owner 确认后生效 |
 | 契约保留 | `strategy` 枚举与 `target_rule_json` 字段保留，仅 `all` 可用 | P1 恢复时不破坏已生成的客户端类型，只做加法 | 无行为影响 | 同上 |
 | 热更白名单 | 新增 ADR-0015（Accepted）：不可变视图原子替换、失败保留旧值；两个 concurrency 键收紧为不可热更；H5 后白名单 12 键 | ARCH §5.6 要求热更前定义白名单并补 ADR；此前刷新只打点不回写，AC-CC-02 不成立 | `pkg/hotconfig`、`spec.HotKeys`、`Runtime.Hot`、`config_hot_*` 指标；12 键消费点已落地 | 2026-11-13；H1 / H2 已决；H5（2026-11-16）移出 `worker.poll_interval` |
 | 迁移缺陷 | `000031` 的 `sensitive` 加反引号 | MySQL 8.0 保留字，未加引号导致建表 1064、M1 无法在任何环境落库 | 迁移可执行性；列名与冻结契约不变 | 2026-11-13 修复 |
@@ -1599,7 +1588,7 @@ CREATE TABLE IF NOT EXISTS config_release (
     release_no         BIGINT       NOT NULL COMMENT '同 env+namespace 单调递增',
     name               VARCHAR(128) NOT NULL,
     description        VARCHAR(512) NOT NULL DEFAULT '',
-    status             VARCHAR(16)  NOT NULL COMMENT 'draft/pending_review/approved/active/superseded/rolled_back/rejected/cancelled',
+    status             VARCHAR(16)  NOT NULL COMMENT 'draft/active/superseded/rolled_back/cancelled（v0.5；旧审批态已迁移为 cancelled）',
     strategy           VARCHAR(16)  NOT NULL DEFAULT 'all' COMMENT 'all/percentage/tenant_list/channel_list/instance_list',
     target_rule_json   JSON         NULL,
     snapshot_hash      CHAR(64)     NOT NULL,
@@ -1608,9 +1597,6 @@ CREATE TABLE IF NOT EXISTS config_release (
     snapshot_key_id    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '签名密钥版本',
     based_on_release_id BIGINT      NULL,
     created_by         VARCHAR(64)  NOT NULL,
-    submitted_by       VARCHAR(64)  NULL,
-    approved_by        VARCHAR(64)  NULL,
-    approved_at        DATETIME(3)  NULL,
     published_at       DATETIME(3)  NULL,
     created_at         DATETIME(3)  NOT NULL,
     updated_at         DATETIME(3)  NOT NULL,
@@ -1637,16 +1623,8 @@ CREATE TABLE IF NOT EXISTS config_release_pointer (
     PRIMARY KEY (env, namespace)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS config_release_review (
-    id         BIGINT       NOT NULL,
-    release_id BIGINT       NOT NULL,
-    reviewer   VARCHAR(64)  NOT NULL,
-    decision   VARCHAR(16)  NOT NULL COMMENT 'approved/rejected',
-    comment    VARCHAR(512) NOT NULL DEFAULT '',
-    created_at DATETIME(3)  NOT NULL,
-    PRIMARY KEY (id),
-    KEY idx_config_review_release (release_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- v0.5：审批表已废弃，勿新建；存量可保留空表或后续迁移删除
+-- CREATE TABLE config_release_review (...);
 
 -- 以下为 M2 密钥子域；密文列不得出现在列表查询与导出中
 CREATE TABLE IF NOT EXISTS config_secret (
@@ -1656,7 +1634,7 @@ CREATE TABLE IF NOT EXISTS config_secret (
     name                VARCHAR(128) NOT NULL COMMENT '小写点分；不含明文语义',
     description         VARCHAR(512) NOT NULL DEFAULT '',
     owner               VARCHAR(64)  NOT NULL,
-    status              VARCHAR(16)  NOT NULL DEFAULT 'draft' COMMENT 'draft/pending_review/active/rejected/revoked/destroyed',
+    status              VARCHAR(16)  NOT NULL DEFAULT 'draft' COMMENT 'draft/active/revoked/destroyed/cancelled（v0.5；无 pending_review/rejected）',
     active_version      BIGINT       NULL,
     version             BIGINT       NOT NULL DEFAULT 1 COMMENT '乐观锁',
     rotate_interval_days INT         NOT NULL DEFAULT 90,
@@ -1708,29 +1686,21 @@ CREATE TABLE IF NOT EXISTS config_secret_grant (
     KEY idx_config_secret_grant_secret (secret_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS config_secret_review (
-    id         BIGINT       NOT NULL,
-    secret_id  BIGINT       NOT NULL,
-    action     VARCHAR(16)  NOT NULL COMMENT 'create/rotate/revoke/grant/activate',
-    reviewer   VARCHAR(64)  NOT NULL,
-    decision   VARCHAR(16)  NOT NULL COMMENT 'approved/rejected',
-    comment    VARCHAR(512) NOT NULL DEFAULT '',
-    created_at DATETIME(3)  NOT NULL,
-    PRIMARY KEY (id),
-    KEY idx_config_secret_review (secret_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- v0.5：密钥审批表已废弃，勿新建
+-- CREATE TABLE config_secret_review (...);
 ```
 
 ### 附录 B：API 与错误码
 
-> **M0 冻结**：本附录错误码、响应示例与 §6.7 operation 为契约冻结项；M1 / M2 实现不得新增或修改错误码语义，变更须走契约评审。
+> **M0 冻结（已按 v0.5 修订）**：错误码语义仍冻结；审批相关 operation / 权限点已下线，以 [admin-console-api §7](../../design/configcenter/admin-console-api.md) 与现行 OpenAPI 为准。
 
 - 统一信封：`{ "code": 0, "message": "ok", "data": {}, "trace_id": "..." }`。
 - 分页：`page` / `page_size`（≤100）/ `total`。
 - 错误码复用：`40000` 参数错误、`40300` 无权限、`40400` 不存在、`40900` 版本冲突 / 状态冲突、`42900` 限流、`50000` 内部错误、`50300` 依赖不可用（KMS / `config-api`）。
 - 发布冲突（指针 CAS 失败、Release 已被他人发布）返回 `40900`，`message` 不泄露内部版本号。
-- 敏感项详情返回 `value_masked` 与 `fingerprint`，不返回明文；普通配置不得存密钥，密钥走 `/admin/v1/configs/secrets/*`。
+- 敏感项详情返回 `value_masked` 与 `fingerprint`，不返回明文；普通配置不得存密钥，密钥走 `/config/v1/secrets/*`。
 - 密钥解析失败：未授权 `40300`；不存在 / 已吊销 `40400`；版本冲突 / 已轮换 `40900`；KMS 不可用 `50300`；错误体不含明文 / 密文 / DEK / KEK。
+- 密钥创建、轮换、吊销、授权不设审批。状态不允许返回 `40900`，无权限返回 `40300`。
 - `resolve` 成功示例：
 
 ```json

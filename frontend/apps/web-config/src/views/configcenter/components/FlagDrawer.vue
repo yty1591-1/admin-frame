@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  save: [value: string];
+  save: [value: boolean];
 }>();
 
 const open = defineModel<boolean>('open', { default: false });
@@ -29,7 +29,7 @@ watch(
   () => [open.value, props.item?.id, props.item?.value] as const,
   ([isOpen]) => {
     if (isOpen && props.item) {
-      checked.value = props.item.value === 'true';
+      checked.value = props.item.value === true || props.item.value === 'true';
     }
   },
   { immediate: true },
@@ -39,22 +39,25 @@ const title = computed(() =>
   props.item ? `功能开关 · ${props.item.key}` : '功能开关',
 );
 
-function boolLabel(value?: null | string) {
-  if (value === 'true') return '开启';
-  if (value === 'false') return '关闭';
+function boolLabel(value?: unknown) {
+  if (value === true || value === 'true') return '开启';
+  if (value === false || value === 'false') return '关闭';
   return '—';
 }
 
 function formatTime(value?: null | string) {
   if (!value) return '—';
-  return value.replace('T', ' ').replace(/\.\d+Z$/, '').slice(0, 16);
+  return value
+    .replace('T', ' ')
+    .replace(/\.\d+Z$/, '')
+    .slice(0, 16);
 }
 
 const relatedText = computed(() => {
   const keys = (props.meta?.related_keys ?? []).map(
     (key) => key.split('.').pop() ?? key,
   );
-  return keys.length ? `开启后必须配置 ${keys.join('、')}。` : '';
+  return keys.length > 0 ? `开启后必须配置 ${keys.join('、')}。` : '';
 });
 </script>
 
@@ -102,11 +105,7 @@ const relatedText = computed(() => {
     <template #footer>
       <div class="flex justify-between">
         <Button @click="open = false">取消</Button>
-        <Button
-          :loading="saving"
-          type="primary"
-          @click="emit('save', checked ? 'true' : 'false')"
-        >
+        <Button :loading="saving" type="primary" @click="emit('save', checked)">
           保存
         </Button>
       </div>

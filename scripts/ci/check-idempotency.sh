@@ -21,8 +21,8 @@ else
 fi
 
 echo "==> ENT-02: platform key spec must declare id and idempotency"
-# M3：configs/ 样例已删除；契约改查代码 key spec。
-SPEC="internal/configcenter/spec/platform.go"
+# M3：configs/ 样例已删除；平台字段声明归属 platform/config。
+SPEC="internal/platform/config/fields.go"
 if [[ ! -f "${SPEC}" ]]; then
   echo "ERROR: missing ${SPEC} (ENT-02)" >&2
   FAIL=1

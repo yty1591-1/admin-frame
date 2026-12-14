@@ -1,6 +1,6 @@
+import type { PageQuery } from '../pagination';
 import type {
   CreateRolePayload,
-  PageQuery,
   ReplacePermissionsPayload,
   Role,
   RoleConstraint,
@@ -11,7 +11,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface RoleListParams extends PageQuery {
   channel?: 'admin' | 'biz';

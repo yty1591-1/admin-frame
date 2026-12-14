@@ -7,6 +7,7 @@
 package appconfig
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -118,9 +119,9 @@ func NewLoader(path string) (*config.Loader[Config], error) {
 
 // NewLoaderWithValues 构造带配置中心快照覆盖的加载器。
 //
-// values 返回已验签快照的扁平取值（yaml 路径 → 字符串）；nil 表示不接入。
+// values 返回已验签快照的扁平取值（yaml 路径 → 原生 JSON）；nil 表示不接入。
 // 环境变量仅放行 db/redis（InfraEnvPathAllowlist）。
-func NewLoaderWithValues(path string, values func() (map[string]string, error)) (*config.Loader[Config], error) {
+func NewLoaderWithValues(path string, values func() (map[string]json.RawMessage, error)) (*config.Loader[Config], error) {
 	return config.NewLoader(config.Options[Config]{
 		Files:            []string{path},
 		EnvPrefix:        platformconfig.EnvPrefix,
@@ -137,7 +138,7 @@ func NewLoaderWithValues(path string, values func() (map[string]string, error)) 
 //
 // 业务取值必须由调用方提供的配置中心快照 / 进程补齐 Values 覆盖，不得把
 // 「无文件」误读为允许仅用代码默认值启动。环境变量仅放行 db/redis。
-func LoadFromValues(values func() (map[string]string, error)) (*Config, error) {
+func LoadFromValues(values func() (map[string]json.RawMessage, error)) (*Config, error) {
 	loader, err := config.NewLoader(config.Options[Config]{
 		EnvPrefix:        platformconfig.EnvPrefix,
 		EnvPathAllowlist: platformconfig.InfraEnvPathAllowlist,
@@ -165,7 +166,7 @@ func Load(path string) (*Config, error) {
 //
 // 优先级：配置中心快照 > 可选文件 > 代码默认值；ADMIN_FRAME_DB_*/REDIS_*
 // 作为基础设施补充通道在快照之后覆盖（CFG-04）。
-func LoadWithValues(path string, values func() (map[string]string, error)) (*Config, error) {
+func LoadWithValues(path string, values func() (map[string]json.RawMessage, error)) (*Config, error) {
 	loader, err := NewLoaderWithValues(path, values)
 	if err != nil {
 		return nil, err

@@ -480,20 +480,20 @@ var entries = []Entry{
 		Description: "确认保留或驳回回收复核任务；驳回前二次校验绑定指纹，与 write 分离以落实职责分离。",
 	},
 	{
+		Code:        iam.PermConfigConsoleAccess,
+		Name:        "登录配置台",
+		Channel:     ChannelAdmin,
+		Status:      StatusActive,
+		Sort:        370,
+		Description: "登录配置台并签发 config-console 令牌；不含配置读写与密钥操作。",
+	},
+	{
 		Code:        iam.PermConfigPublish,
 		Name:        "发布配置",
 		Channel:     ChannelAdmin,
 		Status:      StatusActive,
 		Sort:        375,
 		Description: "将配置草稿发布为不可变 Release；不包含审批与密钥操作。",
-	},
-	{
-		Code:        iam.PermConfigApprove,
-		Name:        "审批配置发布",
-		Channel:     ChannelAdmin,
-		Status:      StatusActive,
-		Sort:        385,
-		Description: "审批配置发布单；普通主体申请人不得自审，system_admin 可自批并记审计；与 config:publish 分离。",
 	},
 	{
 		Code:        iam.PermConfigSecretRead,
@@ -509,15 +509,7 @@ var entries = []Entry{
 		Channel:     ChannelAdmin,
 		Status:      StatusActive,
 		Sort:        405,
-		Description: "创建、轮换、吊销业务密钥并提交审批；明文一次性输入，永不回显。",
-	},
-	{
-		Code:        iam.PermConfigSecretApprove,
-		Name:        "审批密钥操作",
-		Channel:     ChannelAdmin,
-		Status:      StatusActive,
-		Sort:        415,
-		Description: "审批业务密钥创建、轮换、吊销与授权；提交人不得自审。",
+		Description: "创建、轮换、吊销业务密钥并授予服务解析权限；明文一次性输入，永不回显。",
 	},
 
 	// ---- 机器人网关（ros-gateway 接入）----

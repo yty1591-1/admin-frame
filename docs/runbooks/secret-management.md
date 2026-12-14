@@ -24,7 +24,7 @@
 
 1. **403**：核对 grant（env + namespace + service_identity + secret）与 `X-Service-Identity` / 证书 SAN。
 2. **503**：检查 KEK（见 [key-ceremony.md](./key-ceremony.md)）与 config-api 就绪；日志不得含明文。
-3. **审批 403**：提交人不得自批；确认 `config:secret:approve`。
+3. **写操作 403**：确认调用方持有 `config:secret:write`。
 4. **LocalKEK 在 prod**：启动拒绝；切换 `CONFIGCENTER_KEK_DRIVER=vault`。
 5. **租约过期**：确认客户端是否在 TTL 内刷新；过期后须重新 resolve。
 

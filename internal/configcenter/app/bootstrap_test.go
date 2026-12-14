@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -68,7 +69,7 @@ func TestBootstrapSeedsBaseline(t *testing.T) {
 		t.Fatalf("seeded item mismatch: %+v", item)
 	}
 	version, err := repos.Items.GetVersion(ctx, item.ID, 1)
-	if err != nil || version.ValueText != "10s" || version.ChangeSummary != "bootstrap" {
+	if err != nil || string(version.ValueJSON) != string(jsonString("10s")) || version.ChangeSummary != "bootstrap" {
 		t.Fatalf("seeded version mismatch: %v %+v", err, version)
 	}
 
@@ -168,7 +169,7 @@ func TestBootstrapReconcilesMissingKeys(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-			Default: "10s", Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
+			Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
 		},
 	); err != nil {
 		t.Fatalf("register initial: %v", err)
@@ -188,7 +189,7 @@ func TestBootstrapReconcilesMissingKeys(t *testing.T) {
 
 	if err := registry.Register(domain.KeySpec{
 		Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-		Default: "info", Description: "日志级别", Owner: "team-platform", Reloadable: true,
+		Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform", Reloadable: true,
 		Enum: []string{"debug", "info", "warn"},
 	}); err != nil {
 		t.Fatalf("register new key: %v", err)
@@ -220,7 +221,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 	registry := spec.NewRegistry()
 	if err := registry.Register(domain.KeySpec{
 		Namespace: "platform", Key: "storage.driver", ValueType: domain.ValueTypeString,
-		Default: "s3", Description: "对象存储驱动", Owner: "team-platform", Reloadable: true,
+		Default: json.RawMessage(`"s3"`), Description: "对象存储驱动", Owner: "team-platform", Reloadable: true,
 		Enum: []string{"memory", "local", "s3"},
 	}); err != nil {
 		t.Fatalf("register: %v", err)
@@ -243,7 +244,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 		t.Fatalf("get item: %v", err)
 	}
 	v1, err := repos.Items.GetVersion(ctx, item.ID, item.CurrentVersion)
-	if err != nil || v1.ValueText != "s3" {
+	if err != nil || string(v1.ValueJSON) != string(jsonString("s3")) {
 		t.Fatalf("seeded value: %v %+v", err, v1)
 	}
 
@@ -271,7 +272,7 @@ func TestBootstrapRepairOverwritesExistingKey(t *testing.T) {
 		t.Fatalf("get item after repair: %v", err)
 	}
 	v2, err := repos.Items.GetVersion(ctx, item.ID, item.CurrentVersion)
-	if err != nil || v2.ValueText != "local" || v2.ChangeSummary != "install-repair" {
+	if err != nil || string(v2.ValueJSON) != string(jsonString("local")) || v2.ChangeSummary != "install-repair" {
 		t.Fatalf("repaired version: %v %+v", err, v2)
 	}
 	old, err := repos.Releases.Get(ctx, first.ReleaseID)
@@ -302,7 +303,7 @@ func TestBootstrapSkipsEmptyDefaultKeys(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: "platform", Key: "storage.driver", ValueType: domain.ValueTypeString,
-			Default: "s3", Description: "存储驱动", Owner: "team-platform",
+			Default: json.RawMessage(`"s3"`), Description: "存储驱动", Owner: "team-platform",
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "storage.s3.bucket", ValueType: domain.ValueTypeString,
@@ -349,7 +350,7 @@ func TestMissingRequiredReportsStorageConditional(t *testing.T) {
 	if err := registry.Register(
 		domain.KeySpec{
 			Namespace: spec.NamespacePlatform, Key: "storage.driver",
-			ValueType: domain.ValueTypeString, Default: "s3",
+			ValueType: domain.ValueTypeString, Default: json.RawMessage(`"s3"`),
 			Description: "存储驱动", Owner: "team-platform",
 		},
 		domain.KeySpec{

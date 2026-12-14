@@ -87,7 +87,6 @@ func openAndMigrate(rawDSN string) (*sql.DB, error) {
 func reset(t *testing.T, sqlDB *sql.DB) {
 	t.Helper()
 	tables := []string{
-		"config_release_review",
 		"config_release_pointer",
 		"config_release_item",
 		"config_release",
@@ -115,6 +114,14 @@ func mustRepos(t *testing.T, sqlDB *sql.DB) *persistence.Repositories {
 //
 // MySQL JSON 列会重排键序并规范化空白（写入 {"min":"1s","max":"60s"} 读回为
 // {"max": "60s", "min": "1s"}），因此不能按字节比较；语义相等才是契约要求。
+func mustJSONString(s string) json.RawMessage {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
 func sameJSON(t *testing.T, want, got string) bool {
 	t.Helper()
 	var wantValue, gotValue any
@@ -207,12 +214,13 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 	}
 
 	// 只追加版本。
+	raw, _ := json.Marshal("10s")
 	version := domain.ItemVersion{
 		ID:            9101,
 		ItemID:        item.ID,
 		Version:       1,
-		ValueText:     "10s",
-		ValueHash:     domain.HashValue("10s"),
+		ValueJSON:     raw,
+		ValueHash:     domain.HashValueJSON(raw),
 		ChangeSummary: "初始版本",
 		CreatedBy:     "admin-1",
 		CreatedAt:     testNow,
@@ -224,7 +232,7 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 		t.Fatalf("duplicate version must be ErrDuplicateKey, got %v", err)
 	}
 	loaded, err := repos.Items.GetVersion(ctx, item.ID, 1)
-	if err != nil || loaded.ValueText != "10s" || loaded.ValueHash != version.ValueHash {
+	if err != nil || string(loaded.ValueJSON) != string(raw) || loaded.ValueHash != version.ValueHash {
 		t.Fatalf("get version: %v %+v", err, loaded)
 	}
 
@@ -235,11 +243,13 @@ func TestItemRepositoryCRUDAndCAS(t *testing.T) {
 			t.Fatalf("create extra item: %v", err)
 		}
 	}
-	page, total, err := repos.Items.List(ctx, item.Env, item.Namespace, "", 2, 0)
+	page, total, err := repos.Items.List(ctx, domain.ItemListFilter{Env: item.Env, Namespace: item.Namespace}, 2, 0)
 	if err != nil || total != 3 || len(page) != 2 || page[0].Key != "a.first" {
 		t.Fatalf("list page mismatch: %v total=%d page=%+v", err, total, page)
 	}
-	active, total, err := repos.Items.List(ctx, item.Env, item.Namespace, domain.ItemStatusActive, 20, 0)
+	active, total, err := repos.Items.List(ctx, domain.ItemListFilter{
+		Env: item.Env, Namespace: item.Namespace, Status: domain.ItemStatusActive,
+	}, 20, 0)
 	if err != nil || total != 0 || len(active) != 0 {
 		t.Fatalf("status filter mismatch: %v total=%d items=%+v", err, total, active)
 	}
@@ -255,8 +265,8 @@ func TestReleaseRepositorySnapshotAndTransition(t *testing.T) {
 	release.Strategy = domain.StrategyTenantList
 	release.TargetRuleJSON = `{"tenant_ids":["t-1","t-2"]}`
 	items := []domain.ReleaseItem{
-		{ReleaseID: release.ID, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("10s")},
-		{ReleaseID: release.ID, ItemID: 9002, ItemVersion: 2, ConfigKey: "http.retries", ValueHash: domain.HashValue("3")},
+		{ReleaseID: release.ID, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(mustJSONString("10s"))},
+		{ReleaseID: release.ID, ItemID: 9002, ItemVersion: 2, ConfigKey: "http.retries", ValueHash: domain.HashValueJSON(mustJSONString("3"))},
 	}
 	if err := repos.Releases.Create(ctx, release, items); err != nil {
 		t.Fatalf("create release: %v", err)
@@ -281,7 +291,7 @@ func TestReleaseRepositorySnapshotAndTransition(t *testing.T) {
 	}
 
 	// 头写入成功但条目失败时必须整体回滚（原子性）。
-	brokenItems := []domain.ReleaseItem{{ReleaseID: 9999, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValue("1")}}
+	brokenItems := []domain.ReleaseItem{{ReleaseID: 9999, ItemID: 9001, ItemVersion: 1, ConfigKey: "http.timeout", ValueHash: domain.HashValueJSON(mustJSONString("1"))}}
 	if err := repos.Releases.Create(ctx, newRelease(9202, 2), brokenItems); !errors.Is(err, domain.ErrStateConflict) {
 		t.Fatalf("mismatched release item must be ErrStateConflict, got %v", err)
 	}
@@ -289,41 +299,18 @@ func TestReleaseRepositorySnapshotAndTransition(t *testing.T) {
 		t.Fatalf("failed release create must roll back header, got %v", err)
 	}
 
-	// 状态机：draft → pending_review → approved。
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "admin-1", testNow); !errors.Is(err, domain.ErrStateConflict) {
-		t.Fatalf("illegal transition must be ErrStateConflict, got %v", err)
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusActive, domain.ReleaseStatusDraft, "submitter", testNow); !errors.Is(err, domain.ErrStateConflict) {
+		t.Fatalf("active->draft must be ErrStateConflict, got %v", err)
 	}
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusPendingReview, "submitter", testNow); err != nil {
-		t.Fatalf("submit: %v", err)
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "publisher", testNow); err != nil {
+		t.Fatalf("publish: %v", err)
 	}
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusPendingReview, "submitter", testNow); !errors.Is(err, domain.ErrStateConflict) {
+	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusDraft, domain.ReleaseStatusActive, "publisher", testNow); !errors.Is(err, domain.ErrStateConflict) {
 		t.Fatalf("stale transition must be ErrStateConflict, got %v", err)
 	}
-	if err := repos.Releases.Transition(ctx, release.ID, domain.ReleaseStatusPendingReview, domain.ReleaseStatusApproved, "reviewer", testNow.Add(time.Minute)); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-	approved, err := repos.Releases.Get(ctx, release.ID)
-	if err != nil || approved.Status != domain.ReleaseStatusApproved ||
-		approved.SubmittedBy != "submitter" || approved.ApprovedBy != "reviewer" || approved.ApprovedAt == nil {
-		t.Fatalf("approved mismatch: %v %+v", err, approved)
-	}
-
-	// 审批记录追加与排序。
-	reviews := []domain.ReleaseReview{
-		{ID: 9302, ReleaseID: release.ID, Reviewer: "b", Decision: domain.DecisionApproved, Comment: "ok", CreatedAt: testNow.Add(2 * time.Minute)},
-		{ID: 9301, ReleaseID: release.ID, Reviewer: "a", Decision: domain.DecisionApproved, Comment: "lgtm", CreatedAt: testNow.Add(time.Minute)},
-	}
-	for _, review := range reviews {
-		if err := repos.Releases.AppendReview(ctx, review); err != nil {
-			t.Fatalf("append review: %v", err)
-		}
-	}
-	if err := repos.Releases.AppendReview(ctx, reviews[0]); !errors.Is(err, domain.ErrDuplicateKey) {
-		t.Fatalf("duplicate review must be ErrDuplicateKey, got %v", err)
-	}
-	listed, err := repos.Releases.ListReviews(ctx, release.ID)
-	if err != nil || len(listed) != 2 || listed[0].Reviewer != "a" || listed[1].Reviewer != "b" {
-		t.Fatalf("reviews order mismatch: %v %+v", err, listed)
+	active, err := repos.Releases.Get(ctx, release.ID)
+	if err != nil || active.Status != domain.ReleaseStatusActive || active.PublishedAt == nil {
+		t.Fatalf("active mismatch: %v %+v", err, active)
 	}
 }
 
@@ -401,12 +388,13 @@ func TestItemVersionListAndPagination(t *testing.T) {
 
 	for version := int64(1); version <= 3; version++ {
 		value := strconv.FormatInt(version, 10)
+		raw := mustJSONString(value)
 		record := domain.ItemVersion{
 			ID:            9400 + version,
 			ItemID:        item.ID,
 			Version:       version,
-			ValueText:     value,
-			ValueHash:     domain.HashValue(value),
+			ValueJSON:     raw,
+			ValueHash:     domain.HashValueJSON(raw),
 			ChangeSummary: "批量写入",
 			CreatedBy:     "admin-1",
 			CreatedAt:     testNow.Add(time.Duration(version) * time.Minute),
@@ -440,15 +428,11 @@ func TestReleaseListSignatureAndActivation(t *testing.T) {
 	ctx := context.Background()
 
 	draft := newRelease(9501, 1)
-	pending := newRelease(9502, 2)
-	for _, release := range []domain.Release{draft, pending} {
+	second := newRelease(9502, 2)
+	for _, release := range []domain.Release{draft, second} {
 		if err := repos.Releases.Create(ctx, release, nil); err != nil {
 			t.Fatalf("create release %d: %v", release.ID, err)
 		}
-	}
-	if err := repos.Releases.Transition(ctx, pending.ID, domain.ReleaseStatusDraft,
-		domain.ReleaseStatusPendingReview, "submitter", testNow); err != nil {
-		t.Fatalf("submit pending release: %v", err)
 	}
 
 	// 列表按 release_no 倒序，并支持状态过滤。
@@ -461,7 +445,7 @@ func TestReleaseListSignatureAndActivation(t *testing.T) {
 	drafts, total, err := repos.Releases.List(ctx, domain.ReleaseListFilter{
 		Env: draft.Env, Namespace: draft.Namespace, Status: domain.ReleaseStatusDraft,
 	}, 10, 0)
-	if err != nil || total != 1 || len(drafts) != 1 || drafts[0].ID != draft.ID {
+	if err != nil || total != 2 || len(drafts) != 2 {
 		t.Fatalf("status filter mismatch: %v total=%d releases=%+v", err, total, drafts)
 	}
 	page, total, err := repos.Releases.List(ctx, domain.ReleaseListFilter{
@@ -473,14 +457,14 @@ func TestReleaseListSignatureAndActivation(t *testing.T) {
 
 	// ADR-0016：UpdateSnapshotSignature 仅校验发布存在，不再落库签名列。
 	signedAt := testNow.Add(3 * time.Minute)
-	before, err := repos.Releases.Get(ctx, pending.ID)
+	before, err := repos.Releases.Get(ctx, second.ID)
 	if err != nil {
 		t.Fatalf("get before signature noop: %v", err)
 	}
-	if err := repos.Releases.UpdateSnapshotSignature(ctx, pending.ID, "sig-b64", "kid-1", signedAt); err != nil {
+	if err := repos.Releases.UpdateSnapshotSignature(ctx, second.ID, "sig-b64", "kid-1", signedAt); err != nil {
 		t.Fatalf("update signature: %v", err)
 	}
-	signed, err := repos.Releases.Get(ctx, pending.ID)
+	signed, err := repos.Releases.Get(ctx, second.ID)
 	if err != nil || signed.SnapshotSignature != "" || signed.SnapshotKeyID != "" {
 		t.Fatalf("signature must stay empty after noop: %v %+v", err, signed)
 	}
@@ -491,17 +475,13 @@ func TestReleaseListSignatureAndActivation(t *testing.T) {
 		t.Fatalf("missing release signature must be ErrNotFound, got %v", err)
 	}
 
-	// approved → active 必须写入 published_at（回滚审计依赖该时间点）。
-	if err := repos.Releases.Transition(ctx, pending.ID, domain.ReleaseStatusPendingReview,
-		domain.ReleaseStatusApproved, "reviewer", signedAt); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
+	// draft → active 必须写入 published_at（回滚审计依赖该时间点）。
 	publishedAt := signedAt.Add(time.Minute)
-	if err := repos.Releases.Transition(ctx, pending.ID, domain.ReleaseStatusApproved,
+	if err := repos.Releases.Transition(ctx, second.ID, domain.ReleaseStatusDraft,
 		domain.ReleaseStatusActive, "publisher", publishedAt); err != nil {
 		t.Fatalf("activate: %v", err)
 	}
-	active, err := repos.Releases.Get(ctx, pending.ID)
+	active, err := repos.Releases.Get(ctx, second.ID)
 	if err != nil || active.Status != domain.ReleaseStatusActive ||
 		active.PublishedAt == nil || !active.PublishedAt.Equal(publishedAt) {
 		t.Fatalf("active release mismatch: %v %+v", err, active)

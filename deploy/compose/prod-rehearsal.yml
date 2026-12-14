@@ -1,4 +1,4 @@
-# 本机 prod 演练入口：基础设施 + Vault + mTLS 五进程应用栈。
+﻿# 本机 prod 演练入口：基础设施 + Vault + mTLS 五进程应用栈。
 #
 # 能力：MySQL + Redis（鉴权）+ RustFS + Vault（file 存储）+ 应用进程。
 # 口令 / root token / 自签证书均为演练固定值，禁止用于任何真实环境。
@@ -8,10 +8,9 @@
 #   # 或拆步：prod-deps → prod-env → prod-certs → prod-vault-init → prod-start
 #
 # 端口均绑 127.0.0.1：MySQL 3306、Redis 6379、RustFS 19000/19001、Vault 8200、
-# config-api 8085、admin 8081、biz 8082、c 8083、worker 8090。
+# config-api 内部 8085 / 控制台 8086、admin 8081、biz 8082、c 8083、worker 8090。
 # 与 local/ci compose 端口冲突时请先停掉另一套。
 #
-# 最小启动：不自动 begin/apply/complete；业务配置请用 Admin /setup/install。
 
 name: admin-frame-prod-rehearsal
 
@@ -28,10 +27,10 @@ x-prod-env: &prod-env
   CONFIGCENTER_CACHE_DIR: ${CONFIGCENTER_CACHE_DIR:-/tmp/configcenter-cache-prod}
   CONFIGCENTER_KEK_DRIVER: vault
   CONFIGCENTER_VAULT_TRANSIT_KEY: ${CONFIGCENTER_VAULT_TRANSIT_KEY:-configcenter}
-  CONFIG_INSTALL_SETUP_TOKEN: ${CONFIG_INSTALL_SETUP_TOKEN:-prod-rehearsal-install-setup-token-32b}
   VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
   CONFIG_API_URL: ${CONFIG_API_URL:-https://config-api:8085}
   CONFIG_API_ADDR: ":8085"
+  CONFIG_API_CONSOLE_ADDR: ":8086"
   CONFIG_API_MTLS: require
   CONFIG_API_TLS_CERT: /certs/server.crt
   CONFIG_API_TLS_KEY: /certs/server.key
@@ -102,6 +101,7 @@ services:
     volumes: *mtls-certs
     ports:
       - "127.0.0.1:8085:8085"
+      - "127.0.0.1:8086:8086"
     healthcheck:
       # mTLS=require：健康检查须带客户端证书（CN=config-api）。
       test:

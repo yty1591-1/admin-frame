@@ -31,7 +31,6 @@ type secretStore struct {
 	secrets  map[int64]domain.Secret
 	nameIdx  map[string]int64
 	versions map[int64][]domain.SecretVersion
-	reviews  map[int64][]domain.SecretReview
 	grants   map[int64]domain.SecretGrant
 	accesses []domain.SecretAccess
 }
@@ -41,7 +40,6 @@ func newSecretStore() *secretStore {
 		secrets:  make(map[int64]domain.Secret),
 		nameIdx:  make(map[string]int64),
 		versions: make(map[int64][]domain.SecretVersion),
-		reviews:  make(map[int64][]domain.SecretReview),
 		grants:   make(map[int64]domain.SecretGrant),
 	}
 }
@@ -115,6 +113,44 @@ func (r *secretRepository) List(_ context.Context, env, namespace string, status
 		end = total
 	}
 	return all[offset:end], total, nil
+}
+
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (r *secretRepository) CountByEnv(_ context.Context, env string, status domain.SecretStatus) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, secret := range r.store.secrets {
+		if secret.Env != env {
+			continue
+		}
+		if status != "" && secret.Status != status {
+			continue
+		}
+		total++
+	}
+	return total, nil
+}
+
+// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
+func (r *secretRepository) LastRotatedAt(_ context.Context, ids []int64) (map[int64]time.Time, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	out := make(map[int64]time.Time, len(ids))
+	for _, id := range ids {
+		var maxVersion int64
+		var at time.Time
+		for _, version := range r.store.versions[id] {
+			if version.Version > 1 && version.Version >= maxVersion {
+				maxVersion = version.Version
+				at = version.CreatedAt
+			}
+		}
+		if maxVersion > 1 {
+			out[id] = at
+		}
+	}
+	return out, nil
 }
 
 // UpdateCAS 按期望版本条件更新密钥。
@@ -215,22 +251,6 @@ func (r *secretRepository) UpdateVersionStatus(_ context.Context, secretID, vers
 	return domain.ErrNotFound
 }
 
-// AppendReview 追加审批记录。
-func (r *secretRepository) AppendReview(_ context.Context, review domain.SecretReview) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	r.store.reviews[review.SecretID] = append(r.store.reviews[review.SecretID], review)
-	return nil
-}
-
-// ListReviews 列出审批记录。
-func (r *secretRepository) ListReviews(_ context.Context, secretID int64) ([]domain.SecretReview, error) {
-	r.store.mu.RLock()
-	defer r.store.mu.RUnlock()
-	out := append([]domain.SecretReview(nil), r.store.reviews[secretID]...)
-	return out, nil
-}
-
 type secretGrantRepository struct{ store *secretStore }
 
 // Create 写入授权。
@@ -265,7 +285,7 @@ func (r *secretGrantRepository) ListBySecret(_ context.Context, secretID int64) 
 	defer r.store.mu.RUnlock()
 	var out []domain.SecretGrant
 	for _, g := range r.store.grants {
-		if g.SecretID == secretID {
+		if g.SecretID == secretID && g.RevokedAt == nil {
 			out = append(out, g)
 		}
 	}
@@ -284,22 +304,6 @@ func (r *secretGrantRepository) FindActive(_ context.Context, env, namespace, se
 		}
 	}
 	return domain.SecretGrant{}, domain.ErrNotFound
-}
-
-// Activate 将待审授权转为可 resolve。
-func (r *secretGrantRepository) Activate(_ context.Context, id int64) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	g, ok := r.store.grants[id]
-	if !ok {
-		return domain.ErrNotFound
-	}
-	if g.Permission != "pending" || g.RevokedAt != nil {
-		return domain.ErrStateConflict
-	}
-	g.Permission = "resolve"
-	r.store.grants[id] = g
-	return nil
 }
 
 // Revoke 吊销授权。

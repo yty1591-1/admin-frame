@@ -11,22 +11,18 @@ type ReleaseStatus string
 
 // 发布单状态枚举。
 const (
-	ReleaseStatusDraft         ReleaseStatus = "draft"
-	ReleaseStatusPendingReview ReleaseStatus = "pending_review"
-	ReleaseStatusApproved      ReleaseStatus = "approved"
-	ReleaseStatusActive        ReleaseStatus = "active"
-	ReleaseStatusSuperseded    ReleaseStatus = "superseded"
-	ReleaseStatusRolledBack    ReleaseStatus = "rolled_back"
-	ReleaseStatusRejected      ReleaseStatus = "rejected"
-	ReleaseStatusCancelled     ReleaseStatus = "cancelled"
+	ReleaseStatusDraft      ReleaseStatus = "draft"
+	ReleaseStatusActive     ReleaseStatus = "active"
+	ReleaseStatusSuperseded ReleaseStatus = "superseded"
+	ReleaseStatusRolledBack ReleaseStatus = "rolled_back"
+	ReleaseStatusCancelled  ReleaseStatus = "cancelled"
 )
 
 // Valid 判断发布状态枚举合法性。
 func (s ReleaseStatus) Valid() bool {
 	switch s {
-	case ReleaseStatusDraft, ReleaseStatusPendingReview, ReleaseStatusApproved,
-		ReleaseStatusActive, ReleaseStatusSuperseded, ReleaseStatusRolledBack,
-		ReleaseStatusRejected, ReleaseStatusCancelled:
+	case ReleaseStatusDraft, ReleaseStatusActive, ReleaseStatusSuperseded,
+		ReleaseStatusRolledBack, ReleaseStatusCancelled:
 		return true
 	default:
 		return false
@@ -35,17 +31,13 @@ func (s ReleaseStatus) Valid() bool {
 
 // releaseTransitions 是发布单状态迁移矩阵。
 //
-// active 只能通过 pointer CAS 切换为 superseded / rolled_back；
-// approved 是审批通过但尚未生效，生效动作单独留痕。
+// active 只能通过 pointer CAS 切换为 superseded / rolled_back。
 var releaseTransitions = map[ReleaseStatus][]ReleaseStatus{
-	ReleaseStatusDraft:         {ReleaseStatusPendingReview, ReleaseStatusCancelled},
-	ReleaseStatusPendingReview: {ReleaseStatusApproved, ReleaseStatusRejected, ReleaseStatusCancelled},
-	ReleaseStatusApproved:      {ReleaseStatusActive, ReleaseStatusCancelled},
-	ReleaseStatusActive:        {ReleaseStatusSuperseded, ReleaseStatusRolledBack},
-	ReleaseStatusSuperseded:    {},
-	ReleaseStatusRolledBack:    {},
-	ReleaseStatusRejected:      {},
-	ReleaseStatusCancelled:     {},
+	ReleaseStatusDraft:      {ReleaseStatusActive, ReleaseStatusCancelled},
+	ReleaseStatusActive:     {ReleaseStatusSuperseded, ReleaseStatusRolledBack},
+	ReleaseStatusSuperseded: {},
+	ReleaseStatusRolledBack: {},
+	ReleaseStatusCancelled:  {},
 }
 
 // CanTransitionTo 判断发布状态迁移是否合法。
@@ -101,12 +93,11 @@ type Release struct {
 	SnapshotKeyID     string
 	BasedOnReleaseID  *int64
 	CreatedBy         string
-	SubmittedBy       string
-	ApprovedBy        string
-	ApprovedAt        *time.Time
 	PublishedAt       *time.Time
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	// ItemCount 是快照成员条数。不落库，由创建与读取路径填充。
+	ItemCount int
 }
 
 // ReleaseListFilter 是发布单列表过滤条件（CC-R-16）。
@@ -189,50 +180,6 @@ func (i ReleaseItem) Validate() error {
 	}
 	if !ValidSHA256(i.ValueHash) {
 		return fmt.Errorf("configcenter: value_hash must be 64 lowercase hex characters")
-	}
-	return nil
-}
-
-// ReviewDecision 是审批结论。
-type ReviewDecision string
-
-// 审批结论枚举。
-const (
-	DecisionApproved ReviewDecision = "approved"
-	DecisionRejected ReviewDecision = "rejected"
-)
-
-// Valid 判断审批结论合法性。
-func (d ReviewDecision) Valid() bool {
-	return d == DecisionApproved || d == DecisionRejected
-}
-
-// ReleaseReview 是一条审批记录；提交人不得自审由应用层保证。
-type ReleaseReview struct {
-	ID        int64
-	ReleaseID int64
-	Reviewer  string
-	Decision  ReviewDecision
-	Comment   string
-	CreatedAt time.Time
-}
-
-// Validate 校验审批记录的不变量。
-func (r ReleaseReview) Validate() error {
-	if r.ID <= 0 || r.ReleaseID <= 0 {
-		return fmt.Errorf("configcenter: review id and release_id are required")
-	}
-	if strings.TrimSpace(r.Reviewer) == "" {
-		return fmt.Errorf("configcenter: reviewer is required")
-	}
-	if !r.Decision.Valid() {
-		return fmt.Errorf("configcenter: invalid review decision %q", r.Decision)
-	}
-	if len(r.Comment) > MaxReviewComment {
-		return fmt.Errorf("configcenter: comment exceeds %d bytes", MaxReviewComment)
-	}
-	if r.CreatedAt.IsZero() {
-		return fmt.Errorf("configcenter: created_at is required")
 	}
 	return nil
 }

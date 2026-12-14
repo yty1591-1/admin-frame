@@ -86,12 +86,14 @@ type SchemaDefault struct {
 
 // SchemaSecretRule 是敏感键的生成与轮换规则（不含任何密钥值）。
 type SchemaSecretRule struct {
-	Algorithm    string `json:"algorithm"`
-	AutoGenerate bool   `json:"auto_generate"`
-	Encoding     string `json:"encoding"`
-	MinLen       int    `json:"min_len"`
-	MaxLen       int    `json:"max_len"`
-	Prefix       string `json:"prefix,omitempty"`
+	Algorithm      string            `json:"algorithm"`
+	AutoGenerate   bool              `json:"auto_generate"`
+	Encoding       string            `json:"encoding"`
+	MinLen         int               `json:"min_len"`
+	MaxLen         int               `json:"max_len"`
+	Prefix         string            `json:"prefix,omitempty"`
+	AllowedSources []string          `json:"allowed_sources,omitempty"`
+	EnvMissing     map[string]string `json:"env_missing,omitempty"`
 }
 
 // Schema 返回向导渲染元数据：字段清单 + 分组 + 缺失必填键 + 模式。
@@ -187,12 +189,14 @@ func (s *InstallService) Schema(ctx context.Context, env string) (InstallSchema,
 			}
 			if rule := keySpec.SecretRule; rule != nil {
 				field.Secret = &SchemaSecretRule{
-					Algorithm:    strings.TrimSpace(rule.Algorithm),
-					AutoGenerate: rule.AutoGenerate,
-					Encoding:     rule.Encoding,
-					MinLen:       rule.MinLen,
-					MaxLen:       rule.MaxLen,
-					Prefix:       rule.Prefix,
+					Algorithm:      strings.TrimSpace(rule.Algorithm),
+					AutoGenerate:   rule.AutoGenerate,
+					Encoding:       rule.Encoding,
+					MinLen:         rule.MinLen,
+					MaxLen:         rule.MaxLen,
+					Prefix:         rule.Prefix,
+					AllowedSources: rule.EffectiveAllowedSources(),
+					EnvMissing:     cloneStringMap(rule.EnvMissing),
 				}
 			}
 			out.Fields = append(out.Fields, field)
@@ -218,7 +222,11 @@ func schemaDefaultFor(env string, keySpec domain.KeySpec) SchemaDefault {
 	if source == spec.DefaultSourceNone {
 		return SchemaDefault{Source: DefaultSourceNone}
 	}
-	return SchemaDefault{Value: value, Source: source}
+	text, err := keySpec.LegacyJSONText(value)
+	if err != nil {
+		text = string(value)
+	}
+	return SchemaDefault{Value: text, Source: source}
 }
 
 // fieldOrder 把「命名空间顺序 + 分组顺序 + 组内序号」压成一个可比较整数。
@@ -233,4 +241,15 @@ func hasKey(set map[string]struct{}, key string) bool {
 	}
 	_, ok := set[key]
 	return ok
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }

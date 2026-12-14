@@ -1,16 +1,16 @@
+import type { PageQuery } from '../pagination';
 import type {
   Channel,
   MenuAdmin,
   MenuAdminListData,
   MenuAdminTreeNode,
   MenuPayload,
-  PageQuery,
   RoleStatus,
 } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface MenuListParams extends PageQuery {
   channel?: Channel;

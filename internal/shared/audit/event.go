@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Outcome 操作结果。
@@ -18,9 +19,12 @@ const (
 
 // Event 单条审计事件（AUD-04 必填字段）。
 type Event struct {
-	EventID      string            `json:"event_id"`
-	Action       string            `json:"action"`
-	ActorID      string            `json:"actor_id"`
+	EventID string `json:"event_id"`
+	Action  string `json:"action"`
+	ActorID string `json:"actor_id"`
+	// ActorName 写入时的展示名快照。空表示当时没有昵称，查询回退 ActorID。
+	// 不是登录主体，也不保存邮箱或手机号。
+	ActorName    string            `json:"actor_name,omitempty"`
 	ActorType    string            `json:"actor_type,omitempty"`
 	Channel      string            `json:"channel"`
 	MerchantID   string            `json:"merchant_id,omitempty"`
@@ -72,6 +76,12 @@ func (e Event) Validate() error {
 	}
 	if strings.TrimSpace(e.Service) == "" {
 		return fmt.Errorf("service is required")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(e.ActorName)) > 64 {
+		return fmt.Errorf("actor_name exceeds 64 characters")
+	}
+	if err := rejectSensitive(e.ActorName); err != nil {
+		return err
 	}
 	if err := rejectSensitive(e.Reason); err != nil {
 		return err

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -18,8 +19,10 @@ type allowMissingConfig struct {
 func TestLoaderAllowsMissingFileWithValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.yaml")
 	loader, err := config.NewLoader(config.Options[allowMissingConfig]{
-		Files:             []string{path},
-		Values:            func() (map[string]string, error) { return map[string]string{"addr": ":9090"}, nil },
+		Files: []string{path},
+		Values: func() (map[string]json.RawMessage, error) {
+			return map[string]json.RawMessage{"addr": json.RawMessage(`":9090"`)}, nil
+		},
 		AllowMissingFiles: true,
 		Defaults:          func(cfg *allowMissingConfig) { cfg.Mode = "default" },
 	})
@@ -42,8 +45,10 @@ func TestLoaderAppliesValueAliases(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 	loader, err := config.NewLoader(config.Options[allowMissingConfig]{
-		Files:        []string{path},
-		Values:       func() (map[string]string, error) { return map[string]string{"server.addr": ":9090"}, nil },
+		Files: []string{path},
+		Values: func() (map[string]json.RawMessage, error) {
+			return map[string]json.RawMessage{"server.addr": json.RawMessage(`":9090"`)}, nil
+		},
 		ValueAliases: map[string]string{"server.addr": "addr"},
 	})
 	if err != nil {

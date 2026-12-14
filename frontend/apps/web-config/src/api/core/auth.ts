@@ -1,132 +1,172 @@
-import type {
-  LoginOutcome,
-  MfaSetupData,
-  SubjectPermissions,
-  TokenPairVM,
-} from '@vben/app-kernel/api/core/auth';
-import type { RequestClientConfig } from '@vben/request';
+import { ADMIN_CAPABILITIES } from '@vben/app-kernel';
+import { createAuthApi } from '@vben/app-kernel/api/core/auth';
+
+import { baseRequestClient, requestClient } from '#/api/request';
+
+import { useConfigMock } from '../configcenter/mode';
 
 export * from '@vben/app-kernel/api/core/auth';
 
-const MOCK_PERMISSIONS = [
-  'config:read',
-  'config:write',
-  'config:publish',
-  'config:secret:read',
-  'config:secret:write',
-] as const;
+const realAuth = createAuthApi({
+  baseRequestClient,
+  capabilities: ADMIN_CAPABILITIES,
+  requestClient,
+});
 
-function mockTokens(subject = 'config-ops'): TokenPairVM {
-  return {
-    accessToken: `mock-access.${subject}.${Date.now()}`,
-    refreshToken: `mock-refresh.${subject}.${Date.now()}`,
-  };
+async function mockModule() {
+  return import('./auth.mock');
 }
 
-async function wait(ms = 180) {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** 密码登录：任意非空账号密码均可进入（本地 mock）。 */
-export async function loginApi(data: {
-  password: string;
-  username: string;
-}): Promise<LoginOutcome> {
-  await wait();
-  if (!data.username.trim() || !data.password) {
-    throw new Error('请输入账号和密码');
+/**
+ * 认证 API：默认走 config-api 控制台 /admin/v1；
+ * `VITE_USE_MOCK=true` 时回退本地 mock（任意账号密码可登录）。
+ */
+export async function loginApi(
+  ...args: Parameters<typeof realAuth.loginApi>
+): ReturnType<typeof realAuth.loginApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.loginApi(...args);
   }
-  return { kind: 'token', tokens: mockTokens(data.username.trim()) };
+  return realAuth.loginApi(...args);
 }
 
-export async function refreshTokenApi(_refreshToken: string): Promise<TokenPairVM> {
-  await wait(80);
-  return mockTokens();
+export async function refreshTokenApi(
+  ...args: Parameters<typeof realAuth.refreshTokenApi>
+): ReturnType<typeof realAuth.refreshTokenApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.refreshTokenApi(...args);
+  }
+  return realAuth.refreshTokenApi(...args);
 }
 
-export async function logoutApi(_accessToken?: null | string): Promise<void> {
-  await wait(50);
+export async function logoutApi(
+  ...args: Parameters<typeof realAuth.logoutApi>
+): ReturnType<typeof realAuth.logoutApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.logoutApi(...args);
+  }
+  return realAuth.logoutApi(...args);
 }
 
-export async function getMyPermissionsApi(): Promise<SubjectPermissions> {
-  await wait(80);
-  return {
-    channel: 'admin',
-    data_scopes: [],
-    generated_at: new Date().toISOString(),
-    permissions: [...MOCK_PERMISSIONS],
-    roles: ['config-admin'],
-    snapshot_version: 1,
-    subject_id: 'subj-config-ops',
-    subject_type: 'user',
-  };
+export async function getMyPermissionsApi(
+  ...args: Parameters<typeof realAuth.getMyPermissionsApi>
+): ReturnType<typeof realAuth.getMyPermissionsApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.getMyPermissionsApi(...args);
+  }
+  return realAuth.getMyPermissionsApi(...args);
 }
 
-export async function getAccessCodesApi(): Promise<string[]> {
-  const permissions = await getMyPermissionsApi();
-  return permissions.permissions;
+export async function getAccessCodesApi(
+  ...args: Parameters<typeof realAuth.getAccessCodesApi>
+): ReturnType<typeof realAuth.getAccessCodesApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.getAccessCodesApi(...args);
+  }
+  return realAuth.getAccessCodesApi(...args);
 }
 
-export async function completePasswordChangeApi(_params: {
-  newPassword: string;
-  ticket: string;
-}): Promise<LoginOutcome> {
-  throw new Error('本应用未启用强制改密');
+export async function completePasswordChangeApi(
+  ...args: Parameters<typeof realAuth.completePasswordChangeApi>
+): ReturnType<typeof realAuth.completePasswordChangeApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.completePasswordChangeApi(...args);
+  }
+  return realAuth.completePasswordChangeApi(...args);
 }
 
-export async function changePasswordApi(_params: {
-  accessToken?: null | string;
-  newPassword: string;
-  oldPassword: string;
-}): Promise<void> {
-  throw new Error('本应用未启用改密');
+export async function changePasswordApi(
+  ...args: Parameters<typeof realAuth.changePasswordApi>
+): ReturnType<typeof realAuth.changePasswordApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.changePasswordApi(...args);
+  }
+  return realAuth.changePasswordApi(...args);
 }
 
-export async function mfaSetupApi(_setupTicket: string): Promise<MfaSetupData> {
-  throw new Error('本应用未启用 MFA');
+export async function mfaSetupApi(
+  ...args: Parameters<typeof realAuth.mfaSetupApi>
+): ReturnType<typeof realAuth.mfaSetupApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.mfaSetupApi(...args);
+  }
+  return realAuth.mfaSetupApi(...args);
 }
 
-export async function mfaSetupSessionApi(): Promise<MfaSetupData> {
-  throw new Error('本应用未启用 MFA');
+export async function mfaSetupSessionApi(
+  ...args: Parameters<typeof realAuth.mfaSetupSessionApi>
+): ReturnType<typeof realAuth.mfaSetupSessionApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.mfaSetupSessionApi(...args);
+  }
+  return realAuth.mfaSetupSessionApi(...args);
 }
 
-export async function mfaVerifyApi(_params: {
-  code: string;
-  mfaSetupTicket?: string;
-  mfaTicket?: string;
-}): Promise<TokenPairVM> {
-  throw new Error('本应用未启用 MFA');
+export async function mfaVerifyApi(
+  ...args: Parameters<typeof realAuth.mfaVerifyApi>
+): ReturnType<typeof realAuth.mfaVerifyApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.mfaVerifyApi(...args);
+  }
+  return realAuth.mfaVerifyApi(...args);
 }
 
 export async function confirmMfaBindingSessionApi(
-  _code: string,
-  _accessToken?: null | string,
-): Promise<void> {
-  throw new Error('本应用未启用 MFA');
+  ...args: Parameters<typeof realAuth.confirmMfaBindingSessionApi>
+): ReturnType<typeof realAuth.confirmMfaBindingSessionApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.confirmMfaBindingSessionApi(...args);
+  }
+  return realAuth.confirmMfaBindingSessionApi(...args);
 }
 
-export async function disableMfaApi(_code: string, _accessToken?: null | string): Promise<void> {
-  throw new Error('本应用未启用 MFA');
+export async function disableMfaApi(
+  ...args: Parameters<typeof realAuth.disableMfaApi>
+): ReturnType<typeof realAuth.disableMfaApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.disableMfaApi(...args);
+  }
+  return realAuth.disableMfaApi(...args);
 }
 
 export async function listMySessionsApi(
-  _params: { cursor?: string; limit?: number } = {},
-  _config?: Omit<RequestClientConfig, 'params'>,
-) {
-  await wait(80);
-  return {
-    items: [],
-    next_cursor: '',
-  };
+  ...args: Parameters<typeof realAuth.listMySessionsApi>
+): ReturnType<typeof realAuth.listMySessionsApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.listMySessionsApi(...args);
+  }
+  return realAuth.listMySessionsApi(...args);
 }
 
 export async function revokeMySessionApi(
-  _id: string,
-  _config?: RequestClientConfig,
-): Promise<void> {
-  await wait(50);
+  ...args: Parameters<typeof realAuth.revokeMySessionApi>
+): ReturnType<typeof realAuth.revokeMySessionApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.revokeMySessionApi(...args);
+  }
+  return realAuth.revokeMySessionApi(...args);
 }
 
-export async function revokeAllMySessionsApi(_config?: RequestClientConfig): Promise<void> {
-  await wait(50);
+export async function revokeAllMySessionsApi(
+  ...args: Parameters<typeof realAuth.revokeAllMySessionsApi>
+): ReturnType<typeof realAuth.revokeAllMySessionsApi> {
+  if (useConfigMock()) {
+    const api = await mockModule();
+    return api.revokeAllMySessionsApi(...args);
+  }
+  return realAuth.revokeAllMySessionsApi(...args);
 }

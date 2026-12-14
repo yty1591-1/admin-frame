@@ -1,3 +1,4 @@
+import type { PageQuery } from '../pagination';
 import type {
   ChangeAction,
   ChangeRequest,
@@ -5,12 +6,11 @@ import type {
   ChangeStatus,
   CreateChangeRequestPayload,
   DecideChangeRequestPayload,
-  PageQuery,
 } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface ChangeListParams extends PageQuery {
   action?: ChangeAction;

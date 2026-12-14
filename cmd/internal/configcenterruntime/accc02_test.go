@@ -29,7 +29,9 @@ func TestHotRateLimitTakesEffectOnPublish(t *testing.T) {
 	publish := func(releaseID int64, values map[string]string) {
 		hot.onEvent(configclient.RefreshEvent{
 			Namespace: "platform", Loaded: true,
-			Snapshot: configclient.Snapshot{ReleaseID: releaseID, Namespace: "platform", Values: values},
+			Snapshot: configclient.Snapshot{
+				ReleaseID: releaseID, Namespace: "platform", Values: jsonStringValues(values),
+			},
 		}, logger, metrics, level)
 	}
 
@@ -59,7 +61,7 @@ func TestHotRateLimitTakesEffectOnPublish(t *testing.T) {
 	}))
 	call := func() int {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 		return rec.Code
 	}
 
@@ -98,7 +100,9 @@ func TestStartupKeyPublishDoesNotChangeRuntime(t *testing.T) {
 		Snapshot: configclient.Snapshot{
 			ReleaseID: 1,
 			Namespace: "platform",
-			Values:    map[string]string{"rate_limit.burst": "50", "server.addr": ":9999"},
+			Values: jsonStringValues(map[string]string{
+				"rate_limit.burst": "50", "server.addr": ":9999",
+			}),
 		},
 	}, logger, metrics, level)
 

@@ -16,6 +16,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -149,13 +150,17 @@ func (r *ItemRepository) GetByKey(ctx context.Context, env, namespace, key strin
 	return item, nil
 }
 
-// List 按状态过滤列出配置键（key 字典序，稳定分页）；status 为空表示全部。
-func (r *ItemRepository) List(ctx context.Context, env, namespace string, status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
+// List 按状态与关键字过滤列出配置键（key 字典序，稳定分页）；status 为空表示全部。
+func (r *ItemRepository) List(ctx context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
 	where := " WHERE env = ? AND namespace = ?"
-	args := []any{env, namespace}
-	if status != "" {
+	args := []any{filter.Env, filter.Namespace}
+	if filter.Status != "" {
 		where += " AND status = ?"
-		args = append(args, string(status))
+		args = append(args, string(filter.Status))
+	}
+	if keyword := strings.ToLower(strings.TrimSpace(filter.Keyword)); keyword != "" {
+		where += " AND (INSTR(LOWER(`key`), ?) > 0 OR INSTR(LOWER(description), ?) > 0)"
+		args = append(args, keyword, keyword)
 	}
 	var total int
 	if err := queryFrom(ctx, r.db).QueryRowContext(ctx,
@@ -179,6 +184,16 @@ func (r *ItemRepository) List(ctx context.Context, env, namespace string, status
 		items = append(items, item)
 	}
 	return items, total, rows.Err()
+}
+
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (r *ItemRepository) CountByEnv(ctx context.Context, env string) (int, error) {
+	var total int
+	if err := queryFrom(ctx, r.db).QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM config_item WHERE env = ?`, env).Scan(&total); err != nil {
+		return 0, fmt.Errorf("configcenter: count items by env: %w", err)
+	}
+	return total, nil
 }
 
 // UpdateCAS 以 expectedVersion 做乐观锁更新；版本不匹配返回 ErrVersionConflict。
@@ -224,9 +239,9 @@ func (r *ItemRepository) AppendVersion(ctx context.Context, version domain.ItemV
 		return fmt.Errorf("configcenter: check item for version: %w", err)
 	}
 	_, err = execFrom(ctx, r.db).ExecContext(ctx,
-		`INSERT INTO config_item_version (id, item_id, version, value_text, value_hash, change_summary, created_by, created_at)
+		`INSERT INTO config_item_version (id, item_id, version, value_json, value_hash, change_summary, created_by, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		version.ID, version.ItemID, version.Version, version.ValueText,
+		version.ID, version.ItemID, version.Version, []byte(version.ValueJSON),
 		version.ValueHash, version.ChangeSummary, version.CreatedBy,
 		version.CreatedAt.UTC())
 	if err != nil {
@@ -241,7 +256,7 @@ func (r *ItemRepository) AppendVersion(ctx context.Context, version domain.ItemV
 // GetVersion 读取指定版本；不存在返回 ErrNotFound。
 func (r *ItemRepository) GetVersion(ctx context.Context, itemID, version int64) (domain.ItemVersion, error) {
 	row := queryFrom(ctx, r.db).QueryRowContext(ctx,
-		`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+		`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
 		 FROM config_item_version WHERE item_id = ? AND version = ?`, itemID, version)
 	item, err := scanItemVersion(row)
 	if err != nil {
@@ -253,6 +268,49 @@ func (r *ItemRepository) GetVersion(ctx context.Context, itemID, version int64) 
 	return item, nil
 }
 
+// CurrentValues 按 (item_id, version) 批量读取版本值。
+func (r *ItemRepository) CurrentValues(ctx context.Context, refs []domain.VersionRef) (map[int64]domain.ItemVersion, error) {
+	out := make(map[int64]domain.ItemVersion, len(refs))
+	if len(refs) == 0 {
+		return out, nil
+	}
+	const chunkSize = 200
+	for start := 0; start < len(refs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(refs) {
+			end = len(refs)
+		}
+		chunk := refs[start:end]
+		placeholders := make([]string, len(chunk))
+		args := make([]any, 0, len(chunk)*2)
+		for i, ref := range chunk {
+			placeholders[i] = "(?, ?)"
+			args = append(args, ref.ItemID, ref.Version)
+		}
+		rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
+			`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
+			 FROM config_item_version WHERE (item_id, version) IN (`+strings.Join(placeholders, ",")+`)`,
+			args...)
+		if err != nil {
+			return nil, fmt.Errorf("configcenter: current item values: %w", err)
+		}
+		for rows.Next() {
+			version, scanErr := scanItemVersion(rows)
+			if scanErr != nil {
+				_ = rows.Close()
+				return nil, scanErr
+			}
+			out[version.ItemID] = version
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 // ListVersions 按版本升序列出并稳定分页。
 func (r *ItemRepository) ListVersions(ctx context.Context, itemID int64, limit, offset int) ([]domain.ItemVersion, int, error) {
 	var total int
@@ -262,7 +320,7 @@ func (r *ItemRepository) ListVersions(ctx context.Context, itemID int64, limit, 
 	}
 	limit, offset = normalizePage(limit, offset)
 	rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
-		`SELECT id, item_id, version, value_text, value_hash, change_summary, created_by, created_at
+		`SELECT id, item_id, version, value_json, value_hash, change_summary, created_by, created_at
 		 FROM config_item_version WHERE item_id = ? ORDER BY version LIMIT ? OFFSET ?`,
 		itemID, limit, offset)
 	if err != nil {
@@ -297,23 +355,21 @@ func NewReleaseRepository(sqlDB *sql.DB) (*ReleaseRepository, error) {
 	return &ReleaseRepository{db: sqlDB}, nil
 }
 
-// releaseColumns 与 scanRelease 一一对齐（ADR-0016 起无签名列）。
+// releaseColumns 与 scanRelease 一一对齐（无审批列；签名列见 ADR-0016）。
 const releaseColumns = "id, env, namespace, release_no, name, description, status, strategy, " +
 	"target_rule_json, snapshot_hash, snapshot_size, " +
-	"based_on_release_id, created_by, submitted_by, approved_by, approved_at, published_at, " +
-	"created_at, updated_at"
+	"based_on_release_id, created_by, published_at, created_at, updated_at"
 
 // Create 在同一事务内写入发布头与快照条目；ID 或 release_no 冲突返回 ErrDuplicateKey。
 func (r *ReleaseRepository) Create(ctx context.Context, release domain.Release, items []domain.ReleaseItem) error {
 	return db.WithinUnitOfWork(ctx, r.db, nil, func(ctx context.Context) error {
 		_, err := execFrom(ctx, r.db).ExecContext(ctx,
-			`INSERT INTO config_release (`+releaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO config_release (`+releaseColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			release.ID, release.Env, release.Namespace, release.ReleaseNo, release.Name,
 			release.Description, string(release.Status), string(release.Strategy),
 			nullJSON(release.TargetRuleJSON), release.SnapshotHash, release.SnapshotSize,
 			nullInt64(release.BasedOnReleaseID),
-			release.CreatedBy, nullString(release.SubmittedBy), nullString(release.ApprovedBy),
-			nullTimePtr(release.ApprovedAt), nullTimePtr(release.PublishedAt),
+			release.CreatedBy, nullTimePtr(release.PublishedAt),
 			release.CreatedAt.UTC(), release.UpdatedAt.UTC())
 		if err != nil {
 			if isDuplicateEntry(err) {
@@ -409,6 +465,21 @@ func (r *ReleaseRepository) List(ctx context.Context, filter domain.ReleaseListF
 	return releases, total, rows.Err()
 }
 
+// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。
+func (r *ReleaseRepository) CountByEnv(ctx context.Context, env string, status domain.ReleaseStatus) (int, error) {
+	query := `SELECT COUNT(*) FROM config_release WHERE env = ?`
+	args := []any{env}
+	if status != "" {
+		query += ` AND status = ?`
+		args = append(args, string(status))
+	}
+	var total int
+	if err := queryFrom(ctx, r.db).QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
+		return 0, fmt.Errorf("configcenter: count releases by env: %w", err)
+	}
+	return total, nil
+}
+
 // NextReleaseNo 返回同 (env, namespace) 的下一个候选发布号。
 //
 // 只提供候选值；并发下由唯一键 uk_config_release_no 兜底（冲突返回 ErrDuplicateKey）。
@@ -429,17 +500,11 @@ func (r *ReleaseRepository) Transition(ctx context.Context, id int64, from, to d
 	}
 	sets := []string{"status = ?", "updated_at = ?"}
 	args := []any{string(to), at.UTC()}
-	switch to {
-	case domain.ReleaseStatusPendingReview:
-		sets = append(sets, "submitted_by = ?")
-		args = append(args, actor)
-	case domain.ReleaseStatusApproved:
-		sets = append(sets, "approved_by = ?", "approved_at = ?")
-		args = append(args, actor, at.UTC())
-	case domain.ReleaseStatusActive:
+	if to == domain.ReleaseStatusActive {
 		sets = append(sets, "published_at = ?")
 		args = append(args, at.UTC())
 	}
+	_ = actor // 接口保留 actor 供审计调用方传入；状态迁移本身不写主体列
 	args = append(args, id, string(from))
 	res, err := execFrom(ctx, r.db).ExecContext(ctx,
 		`UPDATE config_release SET `+strings.Join(sets, ", ")+` WHERE id = ? AND status = ?`,
@@ -487,45 +552,6 @@ func (r *ReleaseRepository) ListItems(ctx context.Context, releaseID int64) ([]d
 		items = append(items, item)
 	}
 	return items, rows.Err()
-}
-
-// AppendReview 追加审批记录；ID 冲突返回 ErrDuplicateKey。
-func (r *ReleaseRepository) AppendReview(ctx context.Context, review domain.ReleaseReview) error {
-	_, err := execFrom(ctx, r.db).ExecContext(ctx,
-		`INSERT INTO config_release_review (id, release_id, reviewer, decision, comment, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
-		review.ID, review.ReleaseID, review.Reviewer, string(review.Decision),
-		review.Comment, review.CreatedAt.UTC())
-	if err != nil {
-		if isDuplicateEntry(err) {
-			return domain.ErrDuplicateKey
-		}
-		return fmt.Errorf("configcenter: append review: %w", err)
-	}
-	return nil
-}
-
-// ListReviews 返回审批记录（按 created_at、id 升序）。
-func (r *ReleaseRepository) ListReviews(ctx context.Context, releaseID int64) ([]domain.ReleaseReview, error) {
-	rows, err := queryFrom(ctx, r.db).QueryContext(ctx,
-		`SELECT id, release_id, reviewer, decision, comment, created_at
-		 FROM config_release_review WHERE release_id = ? ORDER BY created_at, id`, releaseID)
-	if err != nil {
-		return nil, fmt.Errorf("configcenter: list reviews: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-	reviews := make([]domain.ReleaseReview, 0, 4)
-	for rows.Next() {
-		var review domain.ReleaseReview
-		var decision string
-		if err := rows.Scan(&review.ID, &review.ReleaseID, &review.Reviewer,
-			&decision, &review.Comment, &review.CreatedAt); err != nil {
-			return nil, fmt.Errorf("configcenter: scan review: %w", err)
-		}
-		review.Decision = domain.ReviewDecision(decision)
-		reviews = append(reviews, review)
-	}
-	return reviews, rows.Err()
 }
 
 // ---------------------------------------------------------------- pointer
@@ -654,12 +680,16 @@ func scanItem(s scanner) (domain.Item, error) {
 }
 
 func scanItemVersion(s scanner) (domain.ItemVersion, error) {
-	var version domain.ItemVersion
-	if err := s.Scan(&version.ID, &version.ItemID, &version.Version, &version.ValueText,
+	var (
+		version domain.ItemVersion
+		raw     []byte
+	)
+	if err := s.Scan(&version.ID, &version.ItemID, &version.Version, &raw,
 		&version.ValueHash, &version.ChangeSummary, &version.CreatedBy,
 		&version.CreatedAt); err != nil {
 		return domain.ItemVersion{}, err
 	}
+	version.ValueJSON = append(json.RawMessage(nil), raw...)
 	return version, nil
 }
 
@@ -670,16 +700,12 @@ func scanRelease(s scanner) (domain.Release, error) {
 		strategy    string
 		targetRule  sql.NullString
 		basedOn     sql.NullInt64
-		submittedBy sql.NullString
-		approvedBy  sql.NullString
-		approvedAt  sql.NullTime
 		publishedAt sql.NullTime
 	)
 	if err := s.Scan(&release.ID, &release.Env, &release.Namespace, &release.ReleaseNo,
 		&release.Name, &release.Description, &status, &strategy, &targetRule,
 		&release.SnapshotHash, &release.SnapshotSize, &basedOn, &release.CreatedBy,
-		&submittedBy, &approvedBy, &approvedAt, &publishedAt, &release.CreatedAt,
-		&release.UpdatedAt); err != nil {
+		&publishedAt, &release.CreatedAt, &release.UpdatedAt); err != nil {
 		return domain.Release{}, err
 	}
 	release.Status = domain.ReleaseStatus(status)
@@ -690,16 +716,6 @@ func scanRelease(s scanner) (domain.Release, error) {
 	if basedOn.Valid {
 		basedOnID := basedOn.Int64
 		release.BasedOnReleaseID = &basedOnID
-	}
-	if submittedBy.Valid {
-		release.SubmittedBy = submittedBy.String
-	}
-	if approvedBy.Valid {
-		release.ApprovedBy = approvedBy.String
-	}
-	if approvedAt.Valid {
-		approvedAtTime := approvedAt.Time
-		release.ApprovedAt = &approvedAtTime
 	}
 	if publishedAt.Valid {
 		publishedAtTime := publishedAt.Time
@@ -727,14 +743,6 @@ func nullJSON(raw string) any {
 		return nil
 	}
 	return raw
-}
-
-// nullString 空串转 NULL（可空文本列）。
-func nullString(v string) any {
-	if strings.TrimSpace(v) == "" {
-		return nil
-	}
-	return v
 }
 
 // nullInt64 指针转可空值。

@@ -1,6 +1,7 @@
 package spec_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 func durationSpec() domain.KeySpec {
 	return domain.KeySpec{
 		Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-		Default: "10s", Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
+		Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
 	}
 }
 
@@ -19,7 +20,7 @@ func intSpec() domain.KeySpec {
 	minValue, maxValue := int64(1), int64(10)
 	return domain.KeySpec{
 		Namespace: "platform", Key: "http.retries", ValueType: domain.ValueTypeInt,
-		Default: "3", Description: "重试次数", Owner: "team-platform",
+		Default: json.RawMessage(`3`), Description: "重试次数", Owner: "team-platform",
 		MinInt: &minValue, MaxInt: &maxValue,
 	}
 }
@@ -86,7 +87,7 @@ func TestRegistryListAndDefaults(t *testing.T) {
 	if len(defaults) != 2 {
 		t.Fatalf("only non-empty defaults expected, got %+v", defaults)
 	}
-	if defaults["http.timeout"] != "10s" || defaults["http.retries"] != "3" {
+	if string(defaults["http.timeout"]) != `"10s"` || string(defaults["http.retries"]) != `3` {
 		t.Fatalf("defaults mismatch: %+v", defaults)
 	}
 	if _, ok := defaults["http.base_url"]; ok {
@@ -126,5 +127,35 @@ func TestRegistryValidateValues(t *testing.T) {
 	if err := registry.ValidateValues("platform", invalid); err == nil ||
 		!strings.Contains(err.Error(), "exceeds max") {
 		t.Fatalf("invalid value must be rejected, got %v", err)
+	}
+}
+
+// TestMockObjectKeyFixture 仅登记测试夹具 object 键，不进入生产 Fields 清单。
+func TestMockObjectKeyFixture(t *testing.T) {
+	t.Parallel()
+	registry := spec.NewRegistry()
+	fixture := domain.KeySpec{
+		Namespace: "test", Key: "demo.endpoint",
+		ValueType: domain.ValueTypeObject,
+		ObjectFields: []domain.ObjectField{
+			{Name: "host", ValueType: domain.ValueTypeString, Required: true},
+			{Name: "port", ValueType: domain.ValueTypeInt, Required: true},
+		},
+		Default:     json.RawMessage(`{"host":"localhost","port":8080}`),
+		Description: "测试用 object 夹具",
+		Owner:       "team-test",
+	}
+	if err := registry.Register(fixture); err != nil {
+		t.Fatalf("register object fixture: %v", err)
+	}
+	got, ok := registry.Lookup("test", "demo.endpoint")
+	if !ok || got.ValueType != domain.ValueTypeObject || len(got.ObjectFields) != 2 {
+		t.Fatalf("object fixture lookup mismatch: ok=%v got=%+v", ok, got)
+	}
+	if err := got.ValidateValue(json.RawMessage(`{"host":"h","port":1}`)); err != nil {
+		t.Fatalf("valid object value rejected: %v", err)
+	}
+	if err := got.ValidateValue(json.RawMessage(`{"host":"h"}`)); err == nil {
+		t.Fatal("missing required object field must be rejected")
 	}
 }

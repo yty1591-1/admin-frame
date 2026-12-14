@@ -316,3 +316,50 @@ func TestRefreshTokenPrefixAndHash(t *testing.T) {
 		t.Fatalf("unknown prefix error = %v, want ErrInvalidRefreshToken", err)
 	}
 }
+
+// TestTokenServiceWithAccessAudience 验证访问令牌 aud 可覆盖为配置台独立值。
+func TestTokenServiceWithAccessAudience(t *testing.T) {
+	signer, err := jwt.NewHMAC(jwt.HMACConfig{
+		Issuer:   "https://identity.example.com",
+		Audience: []string{"config-console"},
+		Secret:   []byte("01234567890123456789012345678901"),
+		TTL:      time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("new signer: %v", err)
+	}
+	svc, err := app.NewTokenService(signer, domain.ChannelAdmin, 15*time.Minute, 168*time.Hour, &seqIDs{},
+		app.WithAccessAudience([]string{"config-console"}), app.WithTokenParser(signer))
+	if err != nil {
+		t.Fatalf("new token service: %v", err)
+	}
+	pair, err := svc.Issue(&domain.Account{ID: "acct-1", Channel: domain.ChannelAdmin, TokenVersion: 1}, "sess-1")
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	claims, err := signer.Parse(pair.AccessToken)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(claims.Audience) != 1 || claims.Audience[0] != "config-console" {
+		t.Fatalf("audience = %v, want [config-console]", claims.Audience)
+	}
+	if claims.GetString("channel") != "admin" {
+		t.Fatalf("channel claim = %q, want admin", claims.GetString("channel"))
+	}
+	// 短期票据与访问令牌共用覆盖 aud，才能被本面 Manager 校验。
+	ticket, err := svc.IssueMFATicket("acct-1")
+	if err != nil {
+		t.Fatalf("issue mfa ticket: %v", err)
+	}
+	ticketClaims, err := svc.ParseMFATicket(ticket.Ticket)
+	if err != nil {
+		t.Fatalf("parse mfa ticket: %v", err)
+	}
+	if len(ticketClaims.Audience) != 1 || ticketClaims.Audience[0] != "config-console" {
+		t.Fatalf("mfa ticket audience = %v, want [config-console]", ticketClaims.Audience)
+	}
+	if ticketClaims.GetString("channel") != "admin" {
+		t.Fatalf("mfa ticket channel = %q, want admin", ticketClaims.GetString("channel"))
+	}
+}

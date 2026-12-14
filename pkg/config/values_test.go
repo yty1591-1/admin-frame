@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -9,17 +10,37 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/config"
 )
 
+func TestBindValuesNativeJSONTypes(t *testing.T) {
+	var cfg struct {
+		Retries  int      `yaml:"retries"`
+		Audience []string `yaml:"audience"`
+	}
+	err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"retries":  json.RawMessage(`3`),
+		"audience": json.RawMessage(`["admin"]`),
+	})
+	if err != nil {
+		t.Fatalf("bind values: %v", err)
+	}
+	if cfg.Retries != 3 {
+		t.Fatalf("retries=%d, want 3", cfg.Retries)
+	}
+	if len(cfg.Audience) != 1 || cfg.Audience[0] != "admin" {
+		t.Fatalf("audience=%v, want [admin]", cfg.Audience)
+	}
+}
+
 func TestBindValuesAppliesTypedFields(t *testing.T) {
 	var cfg testConfig
-	err := config.BindValues(&cfg, map[string]string{
-		"addr":                        "0.0.0.0:9000",
-		"shutdown_timeout":            "45s",
-		"ratio":                       "0.75",
-		"enabled":                     "yes",
-		"tags":                        "edge, cn",
-		"log.level":                   "debug",
-		"auth.mode":                   "jwt",
-		"storage.s3.force_path_style": "true",
+	err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"addr":                        json.RawMessage(`"0.0.0.0:9000"`),
+		"shutdown_timeout":            json.RawMessage(`"45s"`),
+		"ratio":                       json.RawMessage(`0.75`),
+		"enabled":                     json.RawMessage(`true`),
+		"tags":                        json.RawMessage(`["edge","cn"]`),
+		"log.level":                   json.RawMessage(`"debug"`),
+		"auth.mode":                   json.RawMessage(`"jwt"`),
+		"storage.s3.force_path_style": json.RawMessage(`true`),
 	})
 	if err != nil {
 		t.Fatalf("bind values: %v", err)
@@ -49,8 +70,8 @@ func TestBindValuesAppliesTypedFields(t *testing.T) {
 
 func TestBindValuesAppliesJSONArraySlice(t *testing.T) {
 	var cfg testConfig
-	err := config.BindValues(&cfg, map[string]string{
-		"tags": `["admin","biz","c","worker","internal"]`,
+	err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"tags": json.RawMessage(`["admin","biz","c","worker","internal"]`),
 	})
 	if err != nil {
 		t.Fatalf("bind JSON array slice: %v", err)
@@ -68,7 +89,7 @@ func TestBindValuesAppliesJSONArraySlice(t *testing.T) {
 
 func TestBindValuesAllowsEmptyString(t *testing.T) {
 	cfg := testConfig{Addr: ":8080"}
-	if err := config.BindValues(&cfg, map[string]string{"addr": ""}); err != nil {
+	if err := config.BindValues(&cfg, map[string]json.RawMessage{"addr": json.RawMessage(`""`)}); err != nil {
 		t.Fatalf("bind empty value: %v", err)
 	}
 	if cfg.Addr != "" {
@@ -78,9 +99,9 @@ func TestBindValuesAllowsEmptyString(t *testing.T) {
 
 func TestBindValuesIgnoresUnknownAndUnsupportedKeys(t *testing.T) {
 	cfg := testConfig{Addr: ":8080", Meta: map[string]string{"keep": "1"}}
-	err := config.BindValues(&cfg, map[string]string{
-		"unknown.key": "x",
-		"meta.keep":   "2",
+	err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"unknown.key": json.RawMessage(`"x"`),
+		"meta.keep":   json.RawMessage(`"2"`),
 	})
 	if err != nil {
 		t.Fatalf("unknown keys must be ignored: %v", err)
@@ -92,7 +113,9 @@ func TestBindValuesIgnoresUnknownAndUnsupportedKeys(t *testing.T) {
 
 func TestBindValuesRejectsInvalidValueWithoutLeakingIt(t *testing.T) {
 	var cfg testConfig
-	err := config.BindValues(&cfg, map[string]string{"shutdown_timeout": "not-a-secret-value"})
+	err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"shutdown_timeout": json.RawMessage(`"not-a-secret-value"`),
+	})
 	if !errors.Is(err, config.ErrSnapshotOverride) {
 		t.Fatalf("bind invalid = %v, want ErrSnapshotOverride", err)
 	}
@@ -107,7 +130,10 @@ func TestBindValuesSkipsYAMLExcludedField(t *testing.T) {
 		Kept    string `yaml:"kept"`
 	}
 	var cfg target
-	if err := config.BindValues(&cfg, map[string]string{"ignored": "x", "kept": "y"}); err != nil {
+	if err := config.BindValues(&cfg, map[string]json.RawMessage{
+		"ignored": json.RawMessage(`"x"`),
+		"kept":    json.RawMessage(`"y"`),
+	}); err != nil {
 		t.Fatalf("bind values: %v", err)
 	}
 	if cfg.Ignored != "" || cfg.Kept != "y" {
@@ -122,8 +148,8 @@ func TestLoaderSnapshotOverridesEnvAndFile(t *testing.T) {
 	// 与生产一致：仅放行基础设施段；业务键 APP_ADDR 不得压过配置中心快照（CFG-04）。
 	opts.EnvPathAllowlist = []string{"db", "redis"}
 	opts.LookupEnv = envLookup(map[string]string{"APP_ADDR": ":7070"})
-	opts.Values = func() (map[string]string, error) {
-		return map[string]string{"addr": ":6060"}, nil
+	opts.Values = func() (map[string]json.RawMessage, error) {
+		return map[string]json.RawMessage{"addr": json.RawMessage(`":6060"`)}, nil
 	}
 	cfg := loadConfig(t, newLoader(t, opts))
 	if cfg.Addr != ":6060" {
@@ -138,7 +164,7 @@ func TestLoaderSnapshotErrorFailsLoad(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFile(t, dir, "app.yaml", "addr: \":9090\"\n")
 	opts := testOptions(path)
-	opts.Values = func() (map[string]string, error) {
+	opts.Values = func() (map[string]json.RawMessage, error) {
 		return nil, errors.New("snapshot unavailable")
 	}
 	if _, err := newLoader(t, opts).Load(); !errors.Is(err, config.ErrInvalidConfig) {

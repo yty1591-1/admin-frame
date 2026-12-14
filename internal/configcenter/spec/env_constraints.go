@@ -139,7 +139,7 @@ func ImportExcludedKey(key string) (reason string, excluded bool) {
 
 // ReverseYAMLPath 把文件路径映射回逻辑键（与 YAMLPath 对偶）。
 func ReverseYAMLPath(path string) string {
-	for key, alias := range yamlPathAliases {
+	for key, alias := range ValueAliases() {
 		if alias == path {
 			return key
 		}
@@ -161,7 +161,11 @@ func ValidateImportValue(env string, keySpec domain.KeySpec, value string) error
 		}
 		return keySpec.SecretRule.MatchPlaintext(value)
 	}
-	if err := keySpec.ValidateValue(value); err != nil {
+	raw, err := keySpec.LegacyTextJSON(value)
+	if err != nil {
+		return err
+	}
+	if err := keySpec.ValidateValue(raw); err != nil {
 		return err
 	}
 	if reason := CheckEnvConstraint(env, keySpec.Key, value); reason != "" {

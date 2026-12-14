@@ -1,8 +1,8 @@
 # ADR-0016：配置读取收敛为 config-api 拉取模型（类 Apollo）
 
-- 状态：Accepted（已接受，2026-11-16）
+- 状态：Accepted（已接受，2026-11-16；2026-12-10 补充控制台面本地自举例外）
 - 日期：2026-11-16
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)（被本 ADR 取代决策 4 / 10）、[ADR-0014](0014-secret-management-envelope-encryption.md)、[ADR-0015](0015-config-hot-reload-whitelist.md)、[`../ARCHITECTURE.md`](../architecture/overview.md) §4.4 / §5.6 / §17、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md)
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)（被本 ADR 取代决策 4 / 10）、[ADR-0014](0014-secret-management-envelope-encryption.md)、[ADR-0015](0015-config-hot-reload-whitelist.md)、[admin-console-api](../design/configcenter/admin-console-api.md) §7 #12 / §9、[`../ARCHITECTURE.md`](../architecture/overview.md) §4.4 / §5.6 / §17、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md)
 
 ## 背景
 
@@ -39,6 +39,17 @@ ADR-0013 后续行动 5 已预留「M2 后复评普通配置读是否收敛到 c
 **负面**：config-api 成为启动强依赖，需多副本；本地缓存仅在曾成功拉取的实例上有效。
 
 **守卫**：`check-configcenter.sh` 断言拉取 / 通知端点、OpenAPI、四进程 `configboot.Load`、无签名残留。
+
+## 修订（2026-12-10）：控制台面本地自举
+
+配置台管理面迁入 config-api 第二监听（见 [admin-console-api](../design/configcenter/admin-console-api.md) §7 #11～#12 / §9）后，控制台登录须与 admin-api 共用 `subject.keys`、PII 摘要密钥、业务 JWT 与 `redis.addr`。config-api **不得**经 `secretclient` / `CONFIG_API_URL` 自调用 HTTP 拉取这些值。
+
+补充决策：
+
+8. **控制台面例外：进程内读本地生效数据**。启动自举将安装态推进 `ready` 后，config-api 用 `SnapshotService.Load` 读 `platform` 命名空间的 `redis.addr` 等非敏感键，用 `SecretService.PeekActivePlaintext`（不做 grant）解密 JWT / 身份域密钥；再打开 Redis、引导根账号并装配控制台 identity / iam。内部 mTLS 拉取面仍不消费快照、仍用代码默认值 + DB 部署 env 自举。
+9. **自举未完成**：控制台依赖未就绪时不开放登录面；缺必填密钥或（prod-like）缺 `redis.addr` / 缺根引导变量则 fail-closed。安装向导已下线（M4）。
+
+本修订**不改变**业务进程的 HTTP 拉取模型（决策 1～7）；仅澄清「config-api 自身不经 HTTP 消费快照」对控制台面的例外路径。
 
 ## 取代关系
 

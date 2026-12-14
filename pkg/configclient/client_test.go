@@ -2,6 +2,7 @@ package configclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -35,7 +36,7 @@ func (f *fakeSource) set(snapshot Snapshot, err error) {
 
 func sampleSnapshot(t *testing.T) Snapshot {
 	t.Helper()
-	return buildSnapshot(t, map[string]string{
+	return buildSnapshotFromStrings(t, map[string]string{
 		"http.timeout": "10s",
 		"log.level":    "info",
 	})
@@ -55,10 +56,10 @@ func newTestClient(t *testing.T, source Source) (*Client, *time.Time) {
 }
 
 func TestClientRefreshAndTypedGetters(t *testing.T) {
-	snapshot := buildSnapshot(t, map[string]string{
-		"http.timeout": "10s",
-		"http.enabled": "true",
-		"http.retries": "5",
+	snapshot := buildSnapshot(t, map[string]json.RawMessage{
+		"http.timeout": json.RawMessage(`"10s"`),
+		"http.enabled": json.RawMessage(`true`),
+		"http.retries": json.RawMessage(`5`),
 	})
 	source := &fakeSource{}
 	client, now := newTestClient(t, source)
@@ -120,7 +121,7 @@ func TestClientRefreshKeepsLastGoodSnapshot(t *testing.T) {
 
 func TestClientRejectsInvalidSnapshot(t *testing.T) {
 	snapshot := sampleSnapshot(t)
-	snapshot.Values["log.level"] = "debug"
+	snapshot.Values["log.level"] = json.RawMessage(`"debug"`)
 	source := &fakeSource{}
 	client, _ := newTestClient(t, source)
 	source.set(snapshot, nil)

@@ -17,7 +17,7 @@ import (
 var exportHeader = []string{
 	"event_id", "occurred_at", "action", "outcome", "channel",
 	"actor_id", "actor_type", "merchant_id",
-	"resource_type", "resource_id", "trace_id", "service", "reason",
+	"resource_type", "resource_id", "trace_id", "service", "reason", "actor_name",
 }
 
 // exportRow 把事件转换为 CSV 行；attrs 不导出，避免二次扩散敏感字段。
@@ -36,6 +36,7 @@ func exportRow(event audit.Event) []string {
 		event.TraceID,
 		event.Service,
 		event.Reason,
+		event.ActorName,
 	}
 }
 

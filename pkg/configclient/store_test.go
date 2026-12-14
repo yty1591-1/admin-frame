@@ -2,6 +2,7 @@ package configclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -23,8 +24,8 @@ func TestFileStoreRoundTrip(t *testing.T) {
 	if loaded.SnapshotHash != snapshot.SnapshotHash {
 		t.Fatalf("loaded snapshot mismatch: %+v", loaded)
 	}
-	if loaded.Values["http.timeout"] != "10s" {
-		t.Fatalf("loaded value = %q, want 10s", loaded.Values["http.timeout"])
+	if got := ValueAsString(loaded.Values["http.timeout"]); got != "10s" {
+		t.Fatalf("loaded value = %q, want 10s", got)
 	}
 }
 
@@ -41,12 +42,15 @@ func TestLoadFromStoreVerifiesSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load from store: %v", err)
 	}
-	if loaded.Values["http.timeout"] != "10s" {
-		t.Fatalf("loaded value = %q, want 10s", loaded.Values["http.timeout"])
+	if got := ValueAsString(loaded.Values["http.timeout"]); got != "10s" {
+		t.Fatalf("loaded value = %q, want 10s", got)
 	}
 
 	tampered := snapshot
-	tampered.Values = map[string]string{"http.timeout": "99s", "log.level": "info"}
+	tampered.Values = map[string]json.RawMessage{
+		"http.timeout": json.RawMessage(`"99s"`),
+		"log.level":    json.RawMessage(`"info"`),
+	}
 	if err := store.Save(context.Background(), tampered); err != nil {
 		t.Fatalf("save tampered snapshot: %v", err)
 	}

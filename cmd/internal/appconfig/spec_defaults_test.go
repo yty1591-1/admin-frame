@@ -29,7 +29,7 @@ func TestBusinessSpecDefaultsMatchCode(t *testing.T) {
 		spec.NamespaceTenant, spec.NamespaceNotification, spec.NamespaceFilestore,
 	} {
 		for _, keySpec := range registry.List(namespace) {
-			if keySpec.Default == "" {
+			if len(keySpec.Default) == 0 {
 				continue // 无默认值：不参与播种
 			}
 			got, ok := defaultByYAMLPath(&cfg, keySpec.Key)
@@ -122,20 +122,24 @@ func yamlFieldIndex(t reflect.Type, segment string) ([]int, bool) {
 
 // sameDefault 按声明类型比较默认值，避免等价时长 / 整数的字符串差异。
 func sameDefault(keySpec domain.KeySpec, got string) bool {
+	wantText, err := keySpec.LegacyJSONText(keySpec.Default)
+	if err != nil {
+		return false
+	}
 	switch keySpec.ValueType {
 	case domain.ValueTypeDuration:
-		want, wantErr := time.ParseDuration(keySpec.Default)
+		want, wantErr := time.ParseDuration(wantText)
 		actual, actualErr := time.ParseDuration(got)
 		return wantErr == nil && actualErr == nil && want == actual
 	case domain.ValueTypeInt:
-		want, wantErr := strconv.ParseInt(keySpec.Default, 10, 64)
+		want, wantErr := strconv.ParseInt(wantText, 10, 64)
 		actual, actualErr := strconv.ParseInt(got, 10, 64)
 		return wantErr == nil && actualErr == nil && want == actual
 	case domain.ValueTypeBool:
-		want, wantErr := strconv.ParseBool(keySpec.Default)
+		want, wantErr := strconv.ParseBool(wantText)
 		actual, actualErr := strconv.ParseBool(got)
 		return wantErr == nil && actualErr == nil && want == actual
 	default:
-		return keySpec.Default == got
+		return wantText == got
 	}
 }

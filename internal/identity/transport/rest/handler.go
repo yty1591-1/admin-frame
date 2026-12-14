@@ -839,6 +839,7 @@ type accountDTO struct {
 	Status       string     `json:"status"`
 	MerchantID   string     `json:"merchant_id,omitempty"`
 	TokenVersion int64      `json:"token_version"`
+	IsRoot       bool       `json:"is_root"`
 	LockedUntil  *time.Time `json:"locked_until,omitempty"`
 	DeletedAt    *time.Time `json:"deleted_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -869,6 +870,7 @@ func accountDTOFrom(view app.AccountSummary) accountDTO {
 		Status:       view.Status.String(),
 		MerchantID:   view.MerchantID,
 		TokenVersion: view.TokenVersion,
+		IsRoot:       view.IsRoot,
 		LockedUntil:  view.LockedUntil,
 		DeletedAt:    view.DeletedAt,
 		CreatedAt:    view.CreatedAt,

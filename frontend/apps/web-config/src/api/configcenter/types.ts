@@ -4,15 +4,29 @@ export type ConfigEnv = 'dev' | 'local' | 'prod' | 'staging' | 'test';
 
 export type ConfigItemStatus = 'active' | 'archived' | 'deprecated' | 'draft';
 
-export type ConfigValueType = 'bool' | 'duration' | 'int' | 'json' | 'string';
+export type ConfigValueType =
+  | 'array'
+  | 'bool'
+  | 'duration'
+  | 'int'
+  | 'json'
+  | 'map'
+  | 'number'
+  | 'object'
+  | 'string';
+
+/** array 元素 / map 值 / object 子字段可用的标量类型。 */
+export type ConfigScalarValueType =
+  | 'bool'
+  | 'duration'
+  | 'int'
+  | 'number'
+  | 'string';
 
 export type ConfigReleaseStatus =
   | 'active'
-  | 'approved'
   | 'cancelled'
   | 'draft'
-  | 'pending_review'
-  | 'rejected'
   | 'rolled_back'
   | 'superseded';
 
@@ -23,7 +37,9 @@ export interface PageQuery {
   pageSize?: number;
 }
 
-export function toPageQuery<T extends PageQuery>(query: T): Record<string, unknown> {
+export function toPageQuery<T extends PageQuery>(
+  query: T,
+): Record<string, unknown> {
   const { page = 1, pageSize = 20 } = query;
   const rest: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(query)) {
@@ -44,19 +60,40 @@ export interface ConfigNamespace {
   title: string;
 }
 
+/** object 类型的子字段声明（不嵌套 array/map/object）。 */
+export interface ConfigObjectField {
+  enum?: string[];
+  max_int?: number;
+  max_number?: number;
+  min_int?: number;
+  min_number?: number;
+  name: string;
+  pattern?: string;
+  required?: boolean;
+  value_type: ConfigScalarValueType;
+}
+
 export interface ConfigDeclaredKey {
-  default?: string;
+  default?: unknown;
   deprecated: boolean;
   description: string;
+  element_type?: ConfigScalarValueType;
   enum?: string[];
   group: string;
   hot_whitelist: boolean;
   key: string;
+  map_value_type?: ConfigScalarValueType;
+  max_items?: number;
+  max_keys?: number;
+  min_items?: number;
+  min_keys?: number;
+  object_fields?: ConfigObjectField[];
   owner: string;
   related_keys?: string[];
   reload_mode: 'hot' | 'startup';
   required: boolean;
   sensitive: boolean;
+  unique_items?: boolean;
   value_type: ConfigValueType;
 }
 
@@ -67,7 +104,7 @@ export interface ConfigItem {
   description: string;
   env: ConfigEnv;
   expires_at?: null | string;
-  id: number;
+  id: string;
   key: string;
   namespace: string;
   owner: string;
@@ -75,7 +112,7 @@ export interface ConfigItem {
   status: ConfigItemStatus;
   updated_at: string;
   updated_by: string;
-  value?: null | string;
+  value?: null | unknown;
   value_hash?: string;
   value_type: ConfigValueType;
   version: number;
@@ -95,22 +132,22 @@ export interface ConfigItemCreatePayload {
   key: string;
   namespace: string;
   owner?: string;
-  value?: null | string;
+  value?: null | unknown;
 }
 
 export interface ConfigItemUpdatePayload {
   change_summary?: string;
   expected_version?: number;
-  value: string;
+  value: unknown;
 }
 
 export interface ConfigItemVersion {
   change_summary: string;
   created_at: string;
   created_by: string;
-  id: number;
-  item_id: number;
-  value?: null | string;
+  id: string;
+  item_id: string;
+  value?: null | unknown;
   value_hash: string;
   version: number;
 }
@@ -124,7 +161,7 @@ export interface ConfigItemVersionListData {
 
 export interface ConfigReleaseItem {
   config_key: string;
-  item_id: number;
+  item_id: string;
   item_version: number;
   value_hash: string;
 }
@@ -134,7 +171,9 @@ export interface ConfigRelease {
   created_by: string;
   description: string;
   env: ConfigEnv;
-  id: number;
+  id: string;
+  /** 快照成员条数；列表用本字段，详情另有 items。 */
+  item_count: number;
   items?: ConfigReleaseItem[];
   name: string;
   namespace: string;
@@ -156,7 +195,7 @@ export interface ConfigReleaseListData {
 
 export interface ConfigReleaseCreatePayload {
   description?: string;
-  entries: { item_id: number; item_version: number }[];
+  entries: { item_id: string; item_version: number }[];
   env: ConfigEnv;
   name: string;
   namespace: string;
@@ -167,12 +206,15 @@ export interface ConfigReleaseRollbackPayload {
   reason: string;
 }
 
+export interface ConfigReleaseCancelPayload {
+  reason: string;
+}
+
 export type ConfigSecretStatus =
   | 'active'
+  | 'cancelled'
   | 'destroyed'
   | 'draft'
-  | 'pending_review'
-  | 'rejected'
   | 'revoked';
 
 export interface ConfigSecret {
@@ -184,7 +226,7 @@ export interface ConfigSecret {
   dual_version: boolean;
   env: string;
   fingerprint: string;
-  id: number;
+  id: string;
   name: string;
   namespace: string;
   owner: string;
@@ -208,11 +250,11 @@ export interface ConfigSecretGrant {
   created_at: string;
   created_by: string;
   env: string;
-  id: number;
+  id: string;
   namespace: string;
   permission: string;
   revoked_at?: null | string;
-  secret_id: number;
+  secret_id: string;
   service_identity: string;
 }
 
@@ -227,13 +269,17 @@ export interface ConfigSecretAccess {
 
 export interface ConfigAuditRecord {
   action: string;
+  /** 展示用操作者：优先 actor_name，缺失时回退 actor_id。 */
   actor: string;
-  id: number;
+  actor_id?: string;
+  actor_name?: string;
+  id: string;
   occurred_at: string;
   result: 'failed' | 'success';
   summary: string;
   target: string;
   trace_id: string;
+  resource_path?: string;
 }
 
 export interface ConfigOverviewStats {
@@ -267,16 +313,7 @@ export const CONFIG_RELEASE_STATUS_OPTIONS: {
 }[] = [
   { label: '草稿', value: 'draft' },
   { label: '已生效', value: 'active' },
+  { label: '已取代', value: 'superseded' },
   { label: '已回滚', value: 'rolled_back' },
   { label: '已取消', value: 'cancelled' },
-];
-
-export const NAMESPACE_OPTIONS: {
-  label: string;
-  value: string;
-}[] = [
-  { label: 'platform', value: 'platform' },
-  { label: 'identity', value: 'identity' },
-  { label: 'notification', value: 'notification' },
-  { label: 'filestore', value: 'filestore' },
 ];

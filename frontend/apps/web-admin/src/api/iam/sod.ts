@@ -1,5 +1,5 @@
+import type { PageQuery } from '../pagination';
 import type {
-  PageQuery,
   RoleStatus,
   SodGroup,
   SodGroupListData,
@@ -9,7 +9,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface SodListParams extends PageQuery {
   channel?: 'admin' | 'biz';
@@ -72,6 +72,8 @@ export async function listSodViolationsApi(
 ): Promise<SodViolationListData> {
   return requestClient.get<SodViolationListData>(
     `/iam/sod-groups/${id}/violations`,
-    { params: { limit } },
+    {
+      params: { limit },
+    },
   );
 }

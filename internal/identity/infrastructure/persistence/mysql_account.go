@@ -16,7 +16,7 @@ import (
 // S5 起不再存在明文 subject 列；主体由 subject_ciphertext 解密回填。
 const accountSelectColumns = `id, channel, subject_index, subject_ciphertext, display_name,
 	status, token_version, version, merchant_id, password_updated_at, locked_until,
-	must_change_password, created_at, updated_at, deleted_at`
+	must_change_password, is_root, created_at, updated_at, deleted_at`
 
 // accountListCountCap 是账号列表总数统计的扫描上限，避免前置通配符导致全表 COUNT。
 const accountListCountCap = 10000
@@ -134,12 +134,13 @@ func (r *SQLAccountRepository) insert(ctx context.Context, account *domain.Accou
 	_, err = r.exec(ctx).ExecContext(ctx, `INSERT INTO identity_account
 		(id, channel, subject_index, subject_ciphertext, display_name, status,
 		 token_version, version, merchant_id, password_updated_at, locked_until,
-		 must_change_password, created_at, updated_at, deleted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 must_change_password, is_root, created_at, updated_at, deleted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		accountID, string(account.Channel), index, ciphertext,
 		account.DisplayName, string(account.Status),
 		account.TokenVersion, account.Version, account.MerchantID,
 		nullTime(account.PasswordUpdatedAt), nullTime(account.LockedUntil), account.MustChangePassword,
+		nullRootFlag(account.IsRoot),
 		account.CreatedAt.UTC(), account.UpdatedAt.UTC(), nullTime(account.DeletedAt))
 	return conflictOnDuplicate(err, "account subject already exists in this channel")
 }
@@ -407,23 +408,33 @@ func scanAccount(row scanRow) (*domain.Account, error) {
 		subjectIndex      sql.NullString
 		passwordUpdatedAt sql.NullTime
 		lockedUntil       sql.NullTime
+		isRoot            sql.NullInt64
 		deletedAt         sql.NullTime
 	)
 	err := row.Scan(
 		&account.ID, &account.Channel, &subjectIndex,
 		&account.SubjectCiphertext, &account.DisplayName, &account.Status,
 		&account.TokenVersion, &account.Version, &account.MerchantID,
-		&passwordUpdatedAt, &lockedUntil, &account.MustChangePassword,
+		&passwordUpdatedAt, &lockedUntil, &account.MustChangePassword, &isRoot,
 		&account.CreatedAt, &account.UpdatedAt, &deletedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
 	account.SubjectIndex = subjectIndex.String
+	account.IsRoot = isRoot.Valid && isRoot.Int64 == 1
 	account.CreatedAt = account.CreatedAt.UTC()
 	account.UpdatedAt = account.UpdatedAt.UTC()
 	account.PasswordUpdatedAt = nullableTime(passwordUpdatedAt)
 	account.LockedUntil = nullableTime(lockedUntil)
 	account.DeletedAt = nullableTime(deletedAt)
 	return &account, nil
+}
+
+// nullRootFlag 将根标记写成可空列：非根为 NULL，根为 1（配合唯一约束）。
+func nullRootFlag(isRoot bool) any {
+	if !isRoot {
+		return nil
+	}
+	return 1
 }

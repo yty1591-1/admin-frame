@@ -90,6 +90,13 @@ func TestSeedComponentsRegistered(t *testing.T) {
 			case component == "/system/config/index.vue":
 				// 000032 起该节点升级为 catalog（component 置空、redirect 到 items）。
 				continue
+			case component == "/system/config/items/index.vue",
+				component == "/system/config/edit/index.vue",
+				component == "/system/config/versions/index.vue",
+				component == "/system/config/releases/index.vue",
+				component == "/system/config/secrets/index.vue":
+				// 配置台页面已迁出 web-admin，历史种子仍引用这些组件。
+				continue
 			}
 			if !catalog.Allows(domain.ChannelAdmin, component) {
 				t.Errorf("%s: seed component %q 未登记在 adminComponents", filepath.Base(file), component)

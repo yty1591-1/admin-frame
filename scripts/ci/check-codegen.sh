@@ -57,7 +57,7 @@ if [[ "${GEN_COUNT}" -eq 0 ]]; then
 fi
 
 echo "==> GEN: openapi sources exist (hand-written)"
-for f in api/openapi/admin.yaml api/openapi/biz.yaml api/openapi/c.yaml api/openapi/components.yaml; do
+for f in api/openapi/admin.yaml api/openapi/config.yaml api/openapi/biz.yaml api/openapi/c.yaml api/openapi/components.yaml; do
   if [[ ! -f "${f}" ]]; then
     echo "ERROR: missing OpenAPI source ${f} (GEN-06)" >&2
     FAIL=1

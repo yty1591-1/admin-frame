@@ -14,14 +14,18 @@ type ItemRepository interface {
 	Create(ctx context.Context, item Item) error
 	GetByID(ctx context.Context, id int64) (Item, error)
 	GetByKey(ctx context.Context, env, namespace, key string) (Item, error)
-	List(ctx context.Context, env, namespace string, status ItemStatus, limit, offset int) ([]Item, int, error)
+	List(ctx context.Context, filter ItemListFilter, limit, offset int) ([]Item, int, error)
+	// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+	CountByEnv(ctx context.Context, env string) (int, error)
 	UpdateCAS(ctx context.Context, item Item, expectedVersion int64) error
 	AppendVersion(ctx context.Context, version ItemVersion) error
 	GetVersion(ctx context.Context, itemID, version int64) (ItemVersion, error)
+	// CurrentValues 按 (item_id, version) 批量读取版本值。未命中的引用不出现在结果中。
+	CurrentValues(ctx context.Context, refs []VersionRef) (map[int64]ItemVersion, error)
 	ListVersions(ctx context.Context, itemID int64, limit, offset int) ([]ItemVersion, int, error)
 }
 
-// ReleaseRepository 是发布快照、快照条目与审批记录的持久化端口。
+// ReleaseRepository 是发布快照与快照条目的持久化端口。
 //
 // Create 必须在同一事务内写入 release 头与全部条目；NextReleaseNo 只提供
 // 候选值，唯一键 uk_config_release_no 是并发下的最终防线。
@@ -30,14 +34,14 @@ type ReleaseRepository interface {
 	Get(ctx context.Context, id int64) (Release, error)
 	GetByNo(ctx context.Context, env, namespace string, releaseNo int64) (Release, error)
 	List(ctx context.Context, filter ReleaseListFilter, limit, offset int) ([]Release, int, error)
+	// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。status 为空时统计全部。
+	CountByEnv(ctx context.Context, env string, status ReleaseStatus) (int, error)
 	NextReleaseNo(ctx context.Context, env, namespace string) (int64, error)
 	Transition(ctx context.Context, id int64, from, to ReleaseStatus, actor string, at time.Time) error
 	// UpdateSnapshotSignature 在发布生效前写入 Ed25519 签名与 key id。
 	// 快照内容不可变，签名只覆盖既有 snapshot_hash / snapshot_size 等元数据。
 	UpdateSnapshotSignature(ctx context.Context, id int64, signature, keyID string, at time.Time) error
 	ListItems(ctx context.Context, releaseID int64) ([]ReleaseItem, error)
-	AppendReview(ctx context.Context, review ReleaseReview) error
-	ListReviews(ctx context.Context, releaseID int64) ([]ReleaseReview, error)
 }
 
 // PointerRepository 是生效发布指针的持久化端口。

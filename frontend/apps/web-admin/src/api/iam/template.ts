@@ -1,8 +1,8 @@
+import type { PageQuery } from '../pagination';
 import type {
   CreateTemplatePayload,
   DataScope,
   InstantiateTemplatePayload,
-  PageQuery,
   Role,
   RoleStatus,
   RoleTemplate,
@@ -13,7 +13,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface TemplateListParams extends PageQuery {
   channel?: 'admin' | 'biz';

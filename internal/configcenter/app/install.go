@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -23,11 +22,9 @@ const (
 	DefaultInstallLease = 15 * time.Minute
 	// ResourceTypeInstall 审计资源类型。
 	ResourceTypeInstall = "config_install"
-	setupTokenEnv       = "CONFIG_INSTALL_SETUP_TOKEN" //nolint:gosec // G101: 环境变量名常量，非凭据。
-	setupTokenHeader    = "X-Config-Install-Token"     //nolint:gosec // G101: 请求头名常量，非凭据。
 )
 
-// InstallService 管理首次安装状态机与 apply/complete（ADR-0017）。
+// InstallService 管理安装态与启动自举（HTTP 安装面向导已下线）。
 type InstallService struct {
 	install   domain.InstallRepository
 	pointers  domain.PointerRepository
@@ -38,7 +35,6 @@ type InstallService struct {
 	ids       id.Generator
 	now       func() time.Time
 	lease     time.Duration
-	setupTok  string
 
 	probeCacheAt  time.Time
 	probeCacheEnv string
@@ -56,10 +52,9 @@ type InstallServiceConfig struct {
 	IDs       id.Generator
 	Options   Options
 	Lease     time.Duration
-	SetupTok  string
 }
 
-// NewInstallService 构造安装用例。
+// NewInstallService 构造安装态用例（启动自举 / Gaps / 探测降级；HTTP 安装面已下线）。
 func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 	switch {
 	case cfg.Install == nil:
@@ -83,49 +78,17 @@ func NewInstallService(cfg InstallServiceConfig) (*InstallService, error) {
 	if lease <= 0 {
 		lease = DefaultInstallLease
 	}
-	tok := strings.TrimSpace(cfg.SetupTok)
-	if tok == "" {
-		tok = strings.TrimSpace(os.Getenv(setupTokenEnv))
-	}
 	return &InstallService{
 		install:   cfg.Install,
 		pointers:  cfg.Pointers,
 		bootstrap: cfg.Bootstrap,
 		secrets:   cfg.Secrets,
 		specs:     cfg.Specs,
-		audit:     auditContext{emitter: cfg.Emitter, ids: cfg.IDs, service: cfg.Options.Service, now: now},
+		audit:     newAuditContext(cfg.Emitter, cfg.IDs, cfg.Options, now),
 		ids:       cfg.IDs,
 		now:       now,
 		lease:     lease,
-		setupTok:  tok,
 	}, nil
-}
-
-// SetupTokenHeader 返回写路径鉴权头名。
-func SetupTokenHeader() string { return setupTokenHeader }
-
-// RequireSetupToken 校验 setup token；prod-like 未配置 token 时拒绝。
-func (s *InstallService) RequireSetupToken(provided string) error {
-	want := strings.TrimSpace(s.setupTok)
-	got := strings.TrimSpace(provided)
-	if want == "" {
-		return apperr.Unauthorized("setup token is not configured")
-	}
-	if !secureTokenEqual(want, got) {
-		return apperr.Unauthorized("invalid setup token")
-	}
-	return nil
-}
-
-// RequireSetupTokenConfigured 在启动时断言 token 已配置。
-//
-// 所有环境统一走安装流程（ADR-0018），因此 token 不再按 prod-like 豁免：
-// 缺失时安装态只能停在 pending，业务进程无法就绪。
-func RequireSetupTokenConfigured(env string) error {
-	if strings.TrimSpace(os.Getenv(setupTokenEnv)) == "" {
-		return fmt.Errorf("%s is required for env %q (install wizard is the only seeding path)", setupTokenEnv, env)
-	}
-	return nil
 }
 
 // EnsureState 保证 env 有安装态行；initial 为无行时的初始 status。
@@ -593,6 +556,55 @@ func (s *InstallService) Complete(ctx context.Context, in CompleteInput) (domain
 	return updated, nil
 }
 
+// MarkStartupReady 在启动自举补齐后将安装态推进为 ready（模块字段规划 M4）。
+//
+// 与 Complete 不同：不要求安装租约持有者，也不因条件缺键 / 外部密钥暂缺而阻塞。
+// 仅校验各声明 namespace 已有 release pointer（EnsureBaseline 已写入）。
+// 已是 ready 时原样返回。条件缺键与连通性由后续 probeAndDegrade 处理。
+func (s *InstallService) MarkStartupReady(ctx context.Context, env string) (domain.InstallState, error) {
+	if !domain.ValidEnv(env) {
+		return domain.InstallState{}, apperr.BadRequest("invalid env")
+	}
+	cur, err := s.install.Get(ctx, env)
+	if err != nil {
+		return domain.InstallState{}, translate(err)
+	}
+	if cur.Status == domain.InstallReady {
+		return cur, nil
+	}
+	for _, namespace := range s.specs.Namespaces() {
+		if _, getErr := s.pointers.Get(ctx, env, namespace); getErr == nil {
+			continue
+		}
+		return domain.InstallState{}, apperr.BadRequest(
+			fmt.Sprintf("startup reconcile incomplete: namespace %q missing release pointer", namespace))
+	}
+	now := s.now().UTC()
+	completed := now
+	next := cur
+	next.Status = domain.InstallReady
+	next.Owner = ""
+	next.LeaseUntil = nil
+	next.RepairKeys = nil
+	next.LastError = ""
+	next.UpdatedAt = now
+	next.CompletedAt = &completed
+	updated, err := s.install.CompareAndSwap(ctx, next, cur.Version)
+	if err != nil {
+		if errors.Is(err, domain.ErrVersionConflict) {
+			return s.install.Get(ctx, env)
+		}
+		return domain.InstallState{}, translate(err)
+	}
+	_ = s.audit.emit(ctx, Actor{
+		SubjectID: "system:config-startup-reconcile", ActorType: "system", Channel: "internal",
+	}, audit.ActionConfigInstallComplete, ResourceTypeInstall, env,
+		audit.OutcomeSuccess, "startup reconcile ready", map[string]string{
+			"status": "ready", "reason": "startup_reconcile",
+		})
+	return updated, nil
+}
+
 // MarkDegraded 在连通性探测失败时把 ready CAS 为 failed，供启动路径调用。
 func (s *InstallService) MarkDegraded(ctx context.Context, env, detail string) (domain.InstallState, error) {
 	if !domain.ValidEnv(env) {
@@ -822,17 +834,6 @@ func newInstallOwner() string {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
 	return "install-" + hex.EncodeToString(buf[:])
-}
-
-func secureTokenEqual(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	var v byte
-	for i := 0; i < len(a); i++ {
-		v |= a[i] ^ b[i]
-	}
-	return v == 0
 }
 
 func truncateErr(msg string, limit int) string {

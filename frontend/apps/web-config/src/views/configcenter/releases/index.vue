@@ -5,6 +5,7 @@ import type {
   ConfigDeclaredKey,
   ConfigEnv,
   ConfigItem,
+  ConfigNamespace,
   ConfigRelease,
   ConfigReleaseStatus,
 } from '#/api';
@@ -33,14 +34,15 @@ import {
 } from 'ant-design-vue';
 
 import {
+  cancelConfigReleaseApi,
   CONFIG_ENV_OPTIONS,
   CONFIG_RELEASE_STATUS_OPTIONS,
   createConfigReleaseApi,
   getConfigReleaseApi,
   listConfigDeclaredKeysApi,
   listConfigItemsApi,
+  listConfigNamespacesApi,
   listConfigReleasesApi,
-  NAMESPACE_OPTIONS,
   publishConfigReleaseApi,
   rollbackConfigReleaseApi,
 } from '#/api';
@@ -48,10 +50,14 @@ import {
 defineOptions({ name: 'ConfigCenterReleases' });
 
 const TYPE_LABELS: Record<string, string> = {
+  array: '列表',
   bool: '开关',
   duration: '时长',
   int: '整数',
   json: 'JSON',
+  map: '映射',
+  number: '数值',
+  object: '对象',
   string: '字符串',
 };
 
@@ -85,6 +91,7 @@ const loadError = ref('');
 const rows = ref<ConfigRelease[]>([]);
 const env = ref<ConfigEnv>(initialEnv());
 const namespace = ref<string | undefined>(queryText('namespace') || undefined);
+const namespaces = ref<ConfigNamespace[]>([]);
 const status = ref<ConfigReleaseStatus | undefined>(initialStatus());
 const keyword = ref(queryText('keyword'));
 const filtersReady = ref(false);
@@ -108,7 +115,7 @@ const createForm = reactive({
 });
 const selectableItems = ref<ConfigItem[]>([]);
 const declared = ref<ConfigDeclaredKey[]>([]);
-const selectedIds = ref<number[]>([]);
+const selectedIds = ref<string[]>([]);
 
 const detailOpen = ref(false);
 const detailLoading = ref(false);
@@ -117,11 +124,21 @@ const detail = ref<ConfigRelease | null>(null);
 const publishOpen = ref(false);
 const publishTarget = ref<ConfigRelease | null>(null);
 const publishSubmitting = ref(false);
+const cancelOpen = ref(false);
+const cancelTarget = ref<ConfigRelease | null>(null);
+const cancelReason = ref('');
+const cancelSubmitting = ref(false);
 
 const rollbackOpen = ref(false);
-const rollbackTarget = ref<ConfigRelease | null>(null);
+/** 当前生效单（回滚入口）；API path id 指向历史目标快照。 */
+const rollbackActive = ref<ConfigRelease | null>(null);
+const rollbackSelectedId = ref<string>();
+const rollbackOptions = ref<{ label: string; value: string }[]>([]);
+const rollbackLoading = ref(false);
 const rollbackReason = ref('');
 const rollbackSubmitting = ref(false);
+/** `${env}/${namespace}` → 是否存在可回滚历史快照。 */
+const rollbackAvailability = ref<Record<string, boolean>>({});
 
 /** 与设计稿列宽对齐；窄屏靠 Table scroll.x 横向滚动，避免挤叠溢出 */
 const TABLE_SCROLL_X = 1072;
@@ -189,7 +206,47 @@ function impactLabel(item: ConfigItem) {
 }
 
 function formatTime(value: string) {
-  return value.replace('T', ' ').replace(/\.\d+Z$/, '').slice(0, 16);
+  return value
+    .replace('T', ' ')
+    .replace(/\.\d+Z$/, '')
+    .slice(0, 16);
+}
+
+function rollbackScopeKey(envValue: string, namespaceValue: string) {
+  return `${envValue}/${namespaceValue}`;
+}
+
+function canShowRollback(record: ConfigRelease) {
+  return (
+    record.status === 'active' &&
+    !!rollbackAvailability.value[rollbackScopeKey(record.env, record.namespace)]
+  );
+}
+
+function isRollbackCandidate(row: ConfigRelease, activeId: string) {
+  if (row.id === activeId) return false;
+  if (!row.published_at) return false;
+  return row.status === 'superseded' || row.status === 'rolled_back';
+}
+
+async function refreshRollbackAvailability() {
+  try {
+    const data = await listConfigReleasesApi({
+      env: env.value,
+      namespace: namespace.value,
+      page: 1,
+      pageSize: 100,
+    });
+    const next: Record<string, boolean> = {};
+    for (const row of data.items) {
+      if (!row.published_at) continue;
+      if (row.status !== 'superseded' && row.status !== 'rolled_back') continue;
+      next[rollbackScopeKey(row.env, row.namespace)] = true;
+    }
+    rollbackAvailability.value = next;
+  } catch {
+    rollbackAvailability.value = {};
+  }
 }
 
 function syncFiltersToQuery() {
@@ -225,9 +282,11 @@ async function load() {
     });
     rows.value = data.items;
     pagination.total = data.total;
+    void refreshRollbackAvailability();
   } catch {
     rows.value = [];
     pagination.total = 0;
+    rollbackAvailability.value = {};
     loadError.value = `读取失败，请稍后重试。trace_id: ${shortTraceId()}`;
   } finally {
     loading.value = false;
@@ -254,7 +313,7 @@ function onTableChange(pager: TablePaginationConfig) {
 }
 
 function onCreateSelectionChange(keys: (number | string)[]) {
-  selectedIds.value = keys.map(Number);
+  selectedIds.value = keys.map(String);
 }
 
 async function refreshCreateItems() {
@@ -262,10 +321,10 @@ async function refreshCreateItems() {
   try {
     const [itemData, keyData] = await Promise.all([
       listConfigItemsApi({
+        all: true,
         env: createForm.env,
+        include_value: true,
         namespace: createForm.namespace,
-        page: 1,
-        pageSize: 100,
         status: 'active',
       }),
       listConfigDeclaredKeysApi(createForm.namespace),
@@ -294,7 +353,7 @@ async function submitCreate() {
     message.warning('请填写发布名称');
     return;
   }
-  if (!selectedIds.value.length) {
+  if (selectedIds.value.length === 0) {
     message.warning('请至少勾选一个配置键');
     return;
   }
@@ -303,9 +362,10 @@ async function submitCreate() {
     await createConfigReleaseApi({
       description: createForm.description,
       env: createForm.env,
-      entries: selectedIds.value.map((id) => {
-        const item = selectableItems.value.find((row) => row.id === id)!;
-        return { item_id: id, item_version: item.current_version };
+      entries: selectedIds.value.flatMap((id) => {
+        const item = selectableItems.value.find((row) => row.id === id);
+        if (!item) return [];
+        return [{ item_id: id, item_version: item.current_version }];
       }),
       name: createForm.name.trim(),
       namespace: createForm.namespace,
@@ -340,6 +400,33 @@ function openPublish(record: ConfigRelease) {
   publishOpen.value = true;
 }
 
+function openCancel(record: ConfigRelease) {
+  cancelTarget.value = record;
+  cancelReason.value = '';
+  cancelOpen.value = true;
+}
+
+async function confirmCancel() {
+  if (!cancelTarget.value) return;
+  const reason = cancelReason.value.trim();
+  if (!reason) {
+    message.warning('请填写取消原因后再提交');
+    return;
+  }
+  cancelSubmitting.value = true;
+  try {
+    await cancelConfigReleaseApi(cancelTarget.value.id, { reason });
+    message.success('草稿发布单已取消');
+    cancelOpen.value = false;
+    detailOpen.value = false;
+    await load();
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '取消发布单失败');
+  } finally {
+    cancelSubmitting.value = false;
+  }
+}
+
 async function confirmPublish() {
   if (!publishTarget.value) return;
   publishSubmitting.value = true;
@@ -356,21 +443,59 @@ async function confirmPublish() {
   }
 }
 
-function openRollback(record: ConfigRelease) {
-  rollbackTarget.value = record;
+async function openRollback(record: ConfigRelease) {
+  rollbackActive.value = record;
   rollbackReason.value = '';
+  rollbackSelectedId.value = undefined;
+  rollbackOptions.value = [];
+  rollbackLoading.value = true;
   rollbackOpen.value = true;
+  try {
+    const data = await listConfigReleasesApi({
+      env: record.env,
+      namespace: record.namespace,
+      page: 1,
+      pageSize: 100,
+    });
+    const candidates = data.items
+      .filter((row) => isRollbackCandidate(row, record.id))
+      .toSorted((a, b) => {
+        const ta = a.published_at ?? a.updated_at;
+        const tb = b.published_at ?? b.updated_at;
+        return tb.localeCompare(ta);
+      });
+    rollbackOptions.value = candidates.map((row) => ({
+      label: `R-${row.release_no} · ${row.name} · ${formatTime(row.published_at ?? row.updated_at)}`,
+      value: row.id,
+    }));
+    const preferred =
+      candidates.find((row) => row.status === 'superseded') ?? candidates[0];
+    rollbackSelectedId.value = preferred?.id;
+    if (candidates.length === 0) {
+      message.warning('没有可回滚的历史快照');
+      rollbackOpen.value = false;
+    }
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '加载回滚目标失败');
+    rollbackOpen.value = false;
+  } finally {
+    rollbackLoading.value = false;
+  }
 }
 
 async function confirmRollback() {
-  if (!rollbackTarget.value) return;
+  if (!rollbackSelectedId.value) {
+    message.warning('请选择回滚目标');
+    return;
+  }
   if (!rollbackReason.value.trim()) {
     message.warning('请填写原因后再提交');
     return;
   }
   rollbackSubmitting.value = true;
   try {
-    await rollbackConfigReleaseApi(rollbackTarget.value.id, {
+    // path id 是要恢复的历史快照，不是当前生效单
+    await rollbackConfigReleaseApi(rollbackSelectedId.value, {
       reason: rollbackReason.value,
     });
     message.success('已回滚');
@@ -392,6 +517,12 @@ watch([env, namespace], () => {
 });
 
 onMounted(async () => {
+  try {
+    const data = await listConfigNamespacesApi();
+    namespaces.value = data.items;
+  } catch {
+    namespaces.value = [];
+  }
   syncFiltersToQuery();
   filtersReady.value = true;
   await load();
@@ -423,7 +554,12 @@ onMounted(async () => {
           <Select
             v-model:value="namespace"
             allow-clear
-            :options="NAMESPACE_OPTIONS"
+            :options="
+              namespaces.map((item) => ({
+                label: item.title,
+                value: item.namespace,
+              }))
+            "
             placeholder="命名空间"
             style="width: 180px"
           />
@@ -493,7 +629,7 @@ onMounted(async () => {
               </Tag>
             </template>
             <template v-else-if="column.dataIndex === 'items'">
-              {{ record.items?.length ?? 0 }}
+              {{ record.item_count ?? record.items?.length ?? 0 }}
             </template>
             <template v-else-if="column.dataIndex === 'updated_at'">
               {{ formatTime(String(text)) }}
@@ -514,7 +650,15 @@ onMounted(async () => {
                   发布
                 </Button>
                 <Button
-                  v-else-if="record.status === 'active'"
+                  v-if="record.status === 'draft'"
+                  danger
+                  type="link"
+                  @click="openCancel(record as ConfigRelease)"
+                >
+                  取消
+                </Button>
+                <Button
+                  v-else-if="canShowRollback(record as ConfigRelease)"
                   type="link"
                   @click="openRollback(record as ConfigRelease)"
                 >
@@ -547,7 +691,12 @@ onMounted(async () => {
             <FormItem label="命名空间" required>
               <Select
                 v-model:value="createForm.namespace"
-                :options="NAMESPACE_OPTIONS"
+                :options="
+                  namespaces.map((item) => ({
+                    label: item.title,
+                    value: item.namespace,
+                  }))
+                "
               />
             </FormItem>
           </div>
@@ -563,16 +712,14 @@ onMounted(async () => {
 
         <div class="mb-2 flex items-center justify-between">
           <div class="text-sm font-medium">选择配置键（须已有版本）</div>
-          <Button
-            :loading="createRefreshing"
-            @click="refreshCreateItems"
-          >
+          <Button :loading="createRefreshing" @click="refreshCreateItems">
             按表单环境刷新
           </Button>
         </div>
         <div class="text-muted-foreground mb-2 text-xs">
           已选 {{ selectionImpact.total }} 项：热更 {{ selectionImpact.hot }} /
-          需重启 {{ selectionImpact.restart }}
+          需重启
+          {{ selectionImpact.restart }}
         </div>
         <Table
           :columns="createColumns"
@@ -671,7 +818,14 @@ onMounted(async () => {
               发布
             </Button>
             <Button
-              v-else-if="detail?.status === 'active'"
+              v-if="detail?.status === 'draft'"
+              danger
+              @click="detail && openCancel(detail)"
+            >
+              取消草稿
+            </Button>
+            <Button
+              v-else-if="detail && canShowRollback(detail)"
               type="primary"
               @click="detail && openRollback(detail)"
             >
@@ -700,18 +854,54 @@ onMounted(async () => {
     </Modal>
 
     <Modal
+      v-model:open="cancelOpen"
+      :confirm-loading="cancelSubmitting"
+      :ok-button-props="{ disabled: !cancelReason.trim() }"
+      ok-text="取消草稿"
+      :title="`取消发布单：R-${cancelTarget?.release_no ?? ''}`"
+      :width="420"
+      @ok="confirmCancel"
+    >
+      <p class="text-muted-foreground mb-3 text-sm">
+        取消后草稿不可恢复；取消原因将写入审计记录。
+      </p>
+      <Form layout="vertical">
+        <FormItem label="取消原因" required>
+          <Input.TextArea
+            v-model:value="cancelReason"
+            :rows="3"
+            :maxlength="512"
+            placeholder="请填写取消原因"
+          />
+        </FormItem>
+      </Form>
+    </Modal>
+
+    <Modal
       v-model:open="rollbackOpen"
-      :confirm-loading="rollbackSubmitting"
-      :ok-button-props="{ disabled: !rollbackReason.trim() }"
+      :confirm-loading="rollbackSubmitting || rollbackLoading"
+      :ok-button-props="{
+        disabled:
+          rollbackLoading || !rollbackSelectedId || !rollbackReason.trim(),
+      }"
       ok-text="确认回滚"
-      :title="`回滚发布单：R-${rollbackTarget?.release_no ?? ''}`"
+      :title="`回滚发布单：R-${rollbackActive?.release_no ?? ''}`"
       :width="420"
       @ok="confirmRollback"
     >
       <p class="text-muted-foreground mb-3 text-sm">
-        回滚会生成新发布单指向历史快照，当前生效单标记为已回滚。
+        选择要恢复的历史快照；确认后会生成新发布单并切换生效指针，当前生效单标记为已回滚。
       </p>
       <Form layout="vertical">
+        <FormItem label="回滚目标" required>
+          <Select
+            v-model:value="rollbackSelectedId"
+            :loading="rollbackLoading"
+            :options="rollbackOptions"
+            placeholder="选择历史快照"
+            style="width: 100%"
+          />
+        </FormItem>
         <FormItem label="原因" required>
           <Input.TextArea
             v-model:value="rollbackReason"

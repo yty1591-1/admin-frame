@@ -1,10 +1,14 @@
 openapi: 3.0.3
 info:
   title: Admin API (A)
-  version: 9.10.0
+  version: 10.1.0
   description: |
     平台运营管理端。破坏性变更须提升本文件 `info.version` 的 **major**，
     并按 `docs/standards/api-standards.md` 走弃用与发布说明。
+    10.1.0：审计查询与导出新增 `action_prefix`、`actor_name`、`resource_keyword`（纯增量）；
+    事件响应增加可选 `actor_name`（展示名快照，空则回退 `actor_id`）。
+    10.0.0：配置管理契约拆至 `api/openapi/config.yaml`（`/config/v1`），本文件不再包含
+    `/admin/v1/configs/*` 与 `/config/v1/*`（破坏性）。
     9.10.0：新增 `GET /admin/v1/robots/models`（纯增量）——内置四足导盲/展示/消防
     型号目录只读；`model_code` 发号须命中目录；后续扩展 A 端型号 CRUD。
     9.9.0：机器人控制面目标态（纯增量）——`GET .../control/actions` 动态目录、
@@ -77,7 +81,7 @@ info:
     链路 ID 经响应头 `X-Trace-Id` 返回（纯增量）。
     8.5.0：配置中心管理面（M1-3）——新增 `/admin/v1/configs/*` 十四个端点
     （namespace、配置键与版本、发布单创建 / 送审 / 审批 / 发布 / 回滚）；
-    读、写、审批、发布四权分离（`config:read` / `config:write` / `config:approve` /
+    读、写、发布分离（`config:read` / `config:write` /
     `config:publish`）；敏感项（`sensitive=true`）只返回 `value_hash`，不返回明文；
     快照不可变，生效只切换释放指针（纯增量）。
     8.6.1：密钥轮换 / 吊销 / 授权改为双人审批（pending_action）；纯增量。
@@ -95,12 +99,6 @@ servers:
 tags:
   - name: probe
     description: 存活/就绪/版本（无需鉴权）
-  - name: install
-    description: |
-      安装向导代理（ADR-0017 / ADR-0018）。安装期业务配置尚未播种，A 端无可用 JWT，
-      因此四个端点均不鉴权；写操作凭 `X-Config-Install-Token`（与 config-api 的
-      `CONFIG_INSTALL_SETUP_TOKEN` 一致）由 config-api 校验，请求经 admin-api 以 mTLS
-      转发到 `/internal/v1/install/*`，响应与错误码原样透传。
   - name: iam
     description: |
       RBAC / IAM 管理。写接口要求 `If-Match` 或 body `version` 与当前版本一致（乐观锁），
@@ -115,13 +113,6 @@ tags:
     description: |
       身份认证：密码登录、一次性刷新、登出与会话管理。令牌不携带角色，
       权限以 IAM 快照为唯一来源；错误码覆盖 40000 / 40100 / 42900 / 50300。
-  - name: config
-    description: |
-      配置中心管理面（M1-3）。配置键只能追加版本、不可原地修改；发布单是
-      不可变快照，生效只切换释放指针。读、写、审批、发布四权分离
-      （`config:read` / `config:write` / `config:approve` / `config:publish`），
-      提交人不得自审（40300）；敏感项（`sensitive=true`）不返回明文，只返回
-      `value_hash`。指针与版本冲突返回 40900。
   - name: file
     description: |
       文件中心（docs/design/filestore/filestore.md）。客户端直传对象存储：本服务只签票据与预签名地址，
@@ -136,18 +127,6 @@ paths:
     $ref: './paths/admin/probe.yaml#/readyz'
   /version:
     $ref: './paths/admin/probe.yaml#/version'
-  /admin/v1/install/status:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-status'
-  /admin/v1/install/schema:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-schema'
-  /admin/v1/install/begin:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-begin'
-  /admin/v1/install/apply:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-apply'
-  /admin/v1/install/import:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-import'
-  /admin/v1/install/complete:
-    $ref: './paths/admin/install.yaml#/admin-v1-install-complete'
   /admin/v1/auth/login:
     $ref: './paths/admin/auth.yaml#/admin-v1-auth-login'
   /admin/v1/auth/refresh:
@@ -334,56 +313,6 @@ paths:
     $ref: './paths/admin/featureflag.yaml#/admin-v1-feature-flags-by-key'
   /admin/v1/feature-flags/{key}/status:
     $ref: './paths/admin/featureflag.yaml#/admin-v1-feature-flags-by-key-status'
-  /admin/v1/configs/namespaces:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-namespaces'
-  /admin/v1/configs/namespaces/{namespace}/keys:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-namespaces-by-namespace-keys'
-  /admin/v1/configs/items:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-items'
-  /admin/v1/configs/items/{id}:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-items-by-id'
-  /admin/v1/configs/items/{id}/transition:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-items-by-id-transition'
-  /admin/v1/configs/items/{id}/versions:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-items-by-id-versions'
-  /admin/v1/configs/items/{id}/versions/{version}:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-items-by-id-versions-by-version'
-  /admin/v1/configs/releases:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases'
-  /admin/v1/configs/releases/{id}:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id'
-  /admin/v1/configs/releases/{id}/submit:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id-submit'
-  /admin/v1/configs/releases/{id}/approve:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id-approve'
-  /admin/v1/configs/releases/{id}/publish:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id-publish'
-  /admin/v1/configs/releases/{id}/rollback:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id-rollback'
-  /admin/v1/configs/releases/{id}/cancel:
-    $ref: './paths/admin/configcenter.yaml#/admin-v1-configs-releases-by-id-cancel'
-  /admin/v1/configs/secrets:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets'
-  /admin/v1/configs/secrets/{id}:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id'
-  /admin/v1/configs/secrets/{id}/submit:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-submit'
-  /admin/v1/configs/secrets/{id}/approve:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-approve'
-  /admin/v1/configs/secrets/{id}/rotate:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-rotate'
-  /admin/v1/configs/secrets/{id}/revoke:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-revoke'
-  /admin/v1/configs/secrets/{id}/versions:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-versions'
-  /admin/v1/configs/secrets/{id}/versions/{version}/activate:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-versions-by-version-activate'
-  /admin/v1/configs/secrets/{id}/grants:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-grants'
-  /admin/v1/configs/secrets/{id}/grants/{grant_id}/revoke:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-grants-by-grant-id-revoke'
-  /admin/v1/configs/secrets/{id}/accesses:
-    $ref: './paths/admin/secrets.yaml#/admin-v1-configs-secrets-by-id-accesses'
   /admin/v1/notifications:
     $ref: './paths/admin/notification.yaml#/admin-v1-notifications'
   /admin/v1/notifications/{id}:

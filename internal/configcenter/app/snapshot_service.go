@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -65,38 +66,48 @@ func (s *SnapshotService) LoadIfChanged(ctx context.Context, env, namespace, rel
 		return configclient.Snapshot{}, false, translate(err)
 	}
 
-	snapshotItems := toSnapshotItems(items)
-	if configclient.HashItems(snapshotItems) != release.SnapshotHash {
-		return configclient.Snapshot{}, false, apperr.Internal("release snapshot hash mismatch", nil)
-	}
-	values := make(map[string]string, len(items))
+	snapshotItems := make([]configclient.Item, 0, len(items))
+	values := make(map[string]json.RawMessage, len(items))
 	for _, releaseItem := range items {
 		item, getErr := s.items.GetByID(ctx, releaseItem.ItemID)
 		if getErr != nil {
 			return configclient.Snapshot{}, false, translate(getErr)
 		}
-		if item.Sensitive {
-			continue
-		}
 		version, versionErr := s.items.GetVersion(ctx, releaseItem.ItemID, releaseItem.ItemVersion)
 		if versionErr != nil {
 			return configclient.Snapshot{}, false, translate(versionErr)
 		}
-		values[releaseItem.ConfigKey] = version.ValueText
+		// 以 ValueJSON 重算哈希，不照抄 release_item / item_version 中可能残留的 legacy 文本哈希。
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return configclient.Snapshot{}, false, hashErr
+		}
+		snapshotItems = append(snapshotItems, configclient.Item{
+			ConfigKey:   releaseItem.ConfigKey,
+			ItemID:      releaseItem.ItemID,
+			ItemVersion: releaseItem.ItemVersion,
+			ValueHash:   hash,
+		})
+		if item.Sensitive {
+			continue
+		}
+		values[releaseItem.ConfigKey] = append(json.RawMessage(nil), version.ValueJSON...)
 	}
+	snapshotHash := configclient.HashItems(snapshotItems)
 
 	generatedAt := release.UpdatedAt
 	if release.PublishedAt != nil {
 		generatedAt = *release.PublishedAt
 	}
 	return configclient.Snapshot{
+		SchemaVersion:  configclient.RequiredSchemaVersion,
 		Env:            release.Env,
 		Namespace:      release.Namespace,
 		ReleaseID:      release.ID,
 		ReleaseNo:      release.ReleaseNo,
 		PointerVersion: pointer.Version,
-		SnapshotHash:   release.SnapshotHash,
-		SnapshotSize:   release.SnapshotSize,
+		SnapshotHash:   snapshotHash,
+		SnapshotSize:   len(snapshotItems),
 		KeyID:          release.SnapshotKeyID,
 		Signature:      release.SnapshotSignature,
 		Items:          snapshotItems,

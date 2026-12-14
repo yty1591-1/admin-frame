@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -74,7 +75,7 @@ func run() error {
 		return fmt.Errorf("config boot: %w", err)
 	}
 
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		return buildValues(boot)
 	})
 	if err != nil {
@@ -205,7 +206,7 @@ func runWithApp(
 //
 // 抽成独立函数是为了让「进程身份与强制项是否按预期生效」可以脱离
 // config-api 与真实数据库做单测（RT-01 验收项）。
-func buildValues(boot *configboot.Result) (map[string]string, error) {
+func buildValues(boot *configboot.Result) (map[string]json.RawMessage, error) {
 	values := configboot.WithProcessIdentity(boot.Values, configboot.ProcessIdentity{
 		Service: serviceName, Channel: processChannel, Env: boot.Env, Addr: probeAddr,
 	})
@@ -224,11 +225,11 @@ func buildValues(boot *configboot.Result) (map[string]string, error) {
 // iam.mode=enforce / expected_channel=admin），隧道进程必须显式覆盖，
 // 否则会在 Validate 阶段以「端别不匹配」失败，或以 enforce 无 transport
 // 的形式静默失效。
-func applyProcessOverrides(values map[string]string) {
+func applyProcessOverrides(values map[string]json.RawMessage) {
 	// 隧道进程不识别任何端别身份，也没有 transport 挂载 IAM。
-	values["iam.mode"] = "off"
+	values["iam.mode"] = configboot.JSONString("off")
 	// 端别隔离：与 channel 一致，防止共享快照残留 A/B 端取值。
-	values["auth.expected_channel"] = processChannel
+	values["auth.expected_channel"] = configboot.JSONString(processChannel)
 	// 隧道没有 HTTP 业务入口（只有探针与走服务身份的内部 API），既不签发
 	// 也不校验 JWT。但共用配置模型在 auth.mode=jwt 时要求 auth.jwt.secret 非空，
 	// 而该密钥按设计只能来自密钥子域、不进配置快照——隧道不消费它，也就没有
@@ -237,7 +238,7 @@ func applyProcessOverrides(values map[string]string) {
 	// 这里注入一次性随机值来满足非空约束，而不是固定占位串：随机值没有第二份
 	// 副本，不可能被当成真实签名密钥使用；若哪天隧道真的需要签发令牌，必须先
 	// 换成从密钥子域读取真值，届时这段随机注入必须删除。
-	values["auth.jwt.secret"] = ephemeralJWTSecret()
+	values["auth.jwt.secret"] = configboot.JSONString(ephemeralJWTSecret())
 }
 
 // ephemeralJWTSecret 生成一次性 JWT 占位密钥（32 字节 base64url）。
@@ -312,9 +313,8 @@ func startProbeHTTP(
 			}
 		}
 		if boot != nil && boot.ConfigAPIURL != "" {
-			st, err := configboot.FetchInstallStatus(readyCtx, boot.ConfigAPIURL, boot.HTTPClient)
-			if err != nil || !configboot.IsInstallReady(st.Status) {
-				http.Error(w, "config center install not ready", http.StatusServiceUnavailable)
+			if err := configboot.PingConfigAPIReady(readyCtx, boot.ConfigAPIURL, boot.HTTPClient); err != nil {
+				http.Error(w, "config-api not ready", http.StatusServiceUnavailable)
 				return
 			}
 		}

@@ -28,8 +28,6 @@ const (
 	RouteReleasesCreate   = "releases.create"
 	RouteReleasesList     = "releases.list"
 	RouteReleasesGet      = "releases.get"
-	RouteReleasesSubmit   = "releases.submit"
-	RouteReleasesApprove  = "releases.approve"
 	RouteReleasesPublish  = "releases.publish"
 	RouteReleasesRollback = "releases.rollback"
 )
@@ -40,7 +38,6 @@ type Metrics struct {
 	adminDuration *prometheus.HistogramVec
 	publishTotal  *prometheus.CounterVec
 	rollbackTotal *prometheus.CounterVec
-	pending       *prometheus.GaugeVec
 
 	clientFetch       *prometheus.CounterVec
 	clientSnapshotAge *prometheus.GaugeVec
@@ -85,10 +82,6 @@ func New(registerer prometheus.Registerer) (*Metrics, error) {
 			Name: "config_release_rollback_total",
 			Help: "配置回滚结果（result：success / conflict / fail）。",
 		}, []string{"result"}),
-		pending: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: "config_release_pending_approval",
-			Help: "待审批发布数量（按 namespace）；持续大于 0 提示审批积压。",
-		}, []string{"namespace"}),
 		clientFetch: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "config_client_fetch_total",
 			Help: "客户端快照拉取结果（result：success / fail）。",
@@ -145,7 +138,7 @@ func New(registerer prometheus.Registerer) (*Metrics, error) {
 		lastSuccess: make(map[string]time.Time),
 	}
 	for _, c := range []prometheus.Collector{
-		m.adminRequests, m.adminDuration, m.publishTotal, m.rollbackTotal, m.pending,
+		m.adminRequests, m.adminDuration, m.publishTotal, m.rollbackTotal,
 		m.clientFetch, m.clientSnapshotAge, m.clientVersion, m.clientCorrupt, m.clientColdStart,
 		m.clientWatchDrop,
 		m.hotViewVersion, m.hotReload, m.hotKeyApplied, m.hotIgnored,
@@ -172,14 +165,6 @@ func (m *Metrics) ObserveAdminRequest(route string, status int, elapsed time.Dur
 	case RouteReleasesRollback:
 		m.rollbackTotal.WithLabelValues(result).Inc()
 	}
-}
-
-// SetPendingApproval 更新某 namespace 的待审批数量。
-func (m *Metrics) SetPendingApproval(namespace string, pending int) {
-	if m == nil || namespace == "" {
-		return
-	}
-	m.pending.WithLabelValues(namespace).Set(float64(pending))
 }
 
 // ClientColdStartDegraded 记录一次冷启动降级（进程内只应调用一次）。

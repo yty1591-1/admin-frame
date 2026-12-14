@@ -76,7 +76,7 @@ func NewSecretService(
 		access:   access,
 		kek:      kek,
 		specs:    opts.Specs,
-		audit:    auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit:    newAuditContext(emitter, ids, opts, now),
 		ids:      ids,
 		now:      now,
 		observer: opts.SecretObserver,
@@ -158,7 +158,7 @@ func (s *SecretService) CreateSecret(ctx context.Context, in CreateSecretInput) 
 	active := int64(1)
 	secret := domain.Secret{
 		ID: secretID, Env: in.Env, Namespace: in.Namespace, Name: in.Name,
-		Description: in.Description, Owner: in.Owner, Status: domain.SecretStatusDraft,
+		Description: in.Description, Owner: in.Owner, Status: domain.SecretStatusActive,
 		ActiveVersion: &active, Version: 1, RotateIntervalDays: in.RotateIntervalDays,
 		DualVersion: in.DualVersion, ExpiresAt: in.ExpiresAt,
 		CreatedBy: in.Actor.SubjectID, UpdatedBy: in.Actor.SubjectID,
@@ -192,260 +192,48 @@ func (s *SecretService) CreateSecret(ctx context.Context, in CreateSecretInput) 
 	return secret, nil
 }
 
-// SubmitSecret 送审：draft/rejected → pending_review。
-//
-// 超级管理员提交后自动自批，并写 sod_bypass 审计；普通主体仍须另一人审批。
-func (s *SecretService) SubmitSecret(ctx context.Context, secretID int64, actor Actor) (domain.Secret, error) {
-	if err := requireActor(actor); err != nil {
-		return domain.Secret{}, err
-	}
-	secret, err := s.secrets.GetByID(ctx, secretID)
-	if err != nil {
-		return domain.Secret{}, mapSecretErr(err)
-	}
-	if !secret.CanSubmit() {
-		return domain.Secret{}, apperr.Conflict("secret cannot be submitted in current status")
-	}
-	expected := secret.Version
-	secret.Status = domain.SecretStatusPendingReview
-	secret.SubmittedBy = actor.SubjectID
-	secret.UpdatedBy = actor.SubjectID
-	secret.UpdatedAt = s.now().UTC()
-	secret.Version++
-	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
-		return domain.Secret{}, mapSecretErr(err)
-	}
-	if !actor.IsSystemAdmin() {
-		return secret, nil
-	}
-	return s.ApproveSecret(ctx, ApproveSecretInput{
-		ID:       secret.ID,
-		Decision: domain.DecisionApproved,
-		Comment:  "system_admin: skip dual approval",
-		Actor:    actor,
-	})
-}
-
-// ApproveSecretInput 审批入参。
-type ApproveSecretInput struct {
-	ID       int64
-	Decision domain.ReviewDecision
-	Comment  string
-	Actor    Actor
-}
-
-// ApproveSecret 双人审批；提交人不得自批。覆盖创建 / 轮换 / 吊销 / 授权。
-func (s *SecretService) ApproveSecret(ctx context.Context, in ApproveSecretInput) (domain.Secret, error) {
-	if err := requireActor(in.Actor); err != nil {
-		return domain.Secret{}, err
-	}
-	if in.Decision != domain.DecisionApproved && in.Decision != domain.DecisionRejected {
-		return domain.Secret{}, apperr.BadRequest("decision must be approved or rejected")
-	}
-	secret, err := s.secrets.GetByID(ctx, in.ID)
-	if err != nil {
-		return domain.Secret{}, mapSecretErr(err)
-	}
-	if !secret.CanApprove() {
-		return domain.Secret{}, apperr.Conflict("secret is not pending review")
-	}
-	selfReview := secret.SubmittedBy == in.Actor.SubjectID
-	if selfReview && !in.Actor.IsSystemAdmin() {
-		return domain.Secret{}, apperr.Forbidden("submitter cannot review their own secret change")
-	}
-	if secret.PendingAction != "" {
-		return s.approvePendingChange(ctx, secret, in)
-	}
-	expected := secret.Version
-	now := s.now().UTC()
-	if in.Decision == domain.DecisionApproved {
-		secret.Status = domain.SecretStatusActive
-	} else {
-		secret.Status = domain.SecretStatusRejected
-	}
-	secret.UpdatedBy = in.Actor.SubjectID
-	secret.UpdatedAt = now
-	secret.Version++
-	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
-		return domain.Secret{}, mapSecretErr(err)
-	}
-	reviewID, _ := s.ids.Next()
-	_ = s.secrets.AppendReview(ctx, domain.SecretReview{
-		ID: reviewID, SecretID: secret.ID, Action: domain.SecretReviewCreate,
-		Reviewer: in.Actor.SubjectID, Decision: in.Decision, Comment: in.Comment, CreatedAt: now,
-	})
-	attrs := map[string]string{"name": secret.Name, "decision": string(in.Decision)}
-	if selfReview && in.Actor.IsSystemAdmin() {
-		attrs["sod_bypass"] = RoleCodeSystemAdmin
-	}
-	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretCreate, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, string(in.Decision), attrs); err != nil {
-		return domain.Secret{}, err
-	}
-	return secret, nil
-}
-
-func (s *SecretService) approvePendingChange(ctx context.Context, secret domain.Secret, in ApproveSecretInput) (domain.Secret, error) {
-	now := s.now().UTC()
-	action := secret.PendingAction
-	reviewAction := domain.SecretReviewAction(action)
-	if in.Decision == domain.DecisionRejected {
-		if err := s.rejectPendingChange(ctx, secret, now); err != nil {
-			return domain.Secret{}, err
-		}
-		expected := secret.Version
-		secret.PendingAction = ""
-		secret.PendingPayload = ""
-		secret.SubmittedBy = ""
-		secret.UpdatedBy = in.Actor.SubjectID
-		secret.UpdatedAt = now
-		secret.Version++
-		if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
-			return domain.Secret{}, mapSecretErr(err)
-		}
-		reviewID, _ := s.ids.Next()
-		_ = s.secrets.AppendReview(ctx, domain.SecretReview{
-			ID: reviewID, SecretID: secret.ID, Action: reviewAction,
-			Reviewer: in.Actor.SubjectID, Decision: in.Decision, Comment: in.Comment, CreatedAt: now,
-		})
-		return secret, nil
-	}
-	switch action {
-	case domain.PendingActionRotate:
-		if err := s.applyPendingRotate(ctx, &secret, now, in.Actor); err != nil {
-			return domain.Secret{}, err
-		}
-	case domain.PendingActionRevoke:
-		if err := s.applyRevoke(ctx, &secret, now, in.Actor, in.Comment); err != nil {
-			return domain.Secret{}, err
-		}
-	case domain.PendingActionGrant:
-		if err := s.applyPendingGrant(ctx, &secret); err != nil {
-			return domain.Secret{}, err
-		}
-	default:
-		return domain.Secret{}, apperr.Conflict("unknown pending action")
-	}
-	expected := secret.Version
-	secret.PendingAction = ""
-	secret.PendingPayload = ""
-	secret.SubmittedBy = ""
-	secret.UpdatedBy = in.Actor.SubjectID
-	secret.UpdatedAt = now
-	secret.Version++
-	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
-		return domain.Secret{}, mapSecretErr(err)
-	}
-	reviewID, _ := s.ids.Next()
-	_ = s.secrets.AppendReview(ctx, domain.SecretReview{
-		ID: reviewID, SecretID: secret.ID, Action: reviewAction,
-		Reviewer: in.Actor.SubjectID, Decision: in.Decision, Comment: in.Comment, CreatedAt: now,
-	})
-	return secret, nil
-}
-
-func (s *SecretService) rejectPendingChange(ctx context.Context, secret domain.Secret, now time.Time) error {
-	switch secret.PendingAction {
-	case domain.PendingActionRotate:
-		pending, err := s.findPendingVersion(ctx, secret.ID)
-		if err != nil {
-			return mapSecretErr(err)
-		}
-		return mapSecretErr(s.secrets.UpdateVersionStatus(ctx, secret.ID, pending.Version,
-			domain.SecretVersionPending, domain.SecretVersionDestroyed, now))
-	case domain.PendingActionGrant:
-		grantID, err := strconv.ParseInt(secret.PendingPayload, 10, 64)
-		if err != nil {
-			return apperr.Internal("invalid pending grant id", err)
-		}
-		return mapSecretErr(s.grants.Revoke(ctx, grantID, now))
-	case domain.PendingActionRevoke:
-		return nil
-	default:
-		return apperr.Conflict("unknown pending action")
-	}
-}
-
-func (s *SecretService) applyPendingRotate(ctx context.Context, secret *domain.Secret, now time.Time, actor Actor) error {
-	pending, err := s.findPendingVersion(ctx, secret.ID)
-	if err != nil {
-		return mapSecretErr(err)
-	}
-	oldVersion := int64(0)
-	if secret.ActiveVersion != nil {
-		oldVersion = *secret.ActiveVersion
-	}
-	if err := s.secrets.UpdateVersionStatus(ctx, secret.ID, pending.Version,
-		domain.SecretVersionPending, domain.SecretVersionActive, now); err != nil {
-		return mapSecretErr(err)
-	}
-	if oldVersion > 0 {
-		_ = s.secrets.UpdateVersionStatus(ctx, secret.ID, oldVersion,
-			domain.SecretVersionActive, domain.SecretVersionGrace, now)
-	}
-	secret.ActiveVersion = &pending.Version
-	secret.Fingerprint = pending.ValueHash
-	return s.requireAudit(ctx, actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, "approved", map[string]string{
-			"name": secret.Name, "old_version": strconv.FormatInt(oldVersion, 10),
-			"new_version": strconv.FormatInt(pending.Version, 10), "fingerprint": pending.ValueHash,
-		})
-}
-
-func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, now time.Time, actor Actor, comment string) error {
+func (s *SecretService) applyRevoke(ctx context.Context, secret *domain.Secret, now time.Time, actor Actor, reason string) error {
 	if secret.ActiveVersion != nil {
 		_ = s.secrets.UpdateVersionStatus(ctx, secret.ID, *secret.ActiveVersion,
 			domain.SecretVersionActive, domain.SecretVersionRevoked, now)
 	}
 	secret.Status = domain.SecretStatusRevoked
 	return s.requireAudit(ctx, actor, audit.ActionConfigSecretRevoke, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, comment, map[string]string{
-			"name": secret.Name,
+		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, map[string]string{
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 		})
 }
 
-func (s *SecretService) applyPendingGrant(ctx context.Context, secret *domain.Secret) error {
-	grantID, err := strconv.ParseInt(secret.PendingPayload, 10, 64)
-	if err != nil {
-		return apperr.Internal("invalid pending grant id", err)
-	}
-	return mapSecretErr(s.grants.Activate(ctx, grantID))
-}
-
-func (s *SecretService) findPendingVersion(ctx context.Context, secretID int64) (domain.SecretVersion, error) {
-	versions, _, err := s.secrets.ListVersions(ctx, secretID, 50, 0)
-	if err != nil {
-		return domain.SecretVersion{}, err
-	}
-	for _, meta := range versions {
-		if meta.Status == domain.SecretVersionPending {
-			return s.secrets.GetVersion(ctx, secretID, meta.Version)
-		}
-	}
-	return domain.SecretVersion{}, domain.ErrNotFound
-}
-
 // RotateSecretInput 轮换入参。
+//
+// Source 为空时按明文轮换，供安装向导覆盖。控制台必须显式传 source。
 type RotateSecretInput struct {
 	ID        int64
+	Source    string
 	Plaintext string
-	Comment   string
+	Reason    string
+	FileName  string
 	Actor     Actor
 }
 
-// RotateSecret 提交轮换：写入 pending 版本，待双人审批后再生效。
+// RotateSecret 立即轮换：新版本生效，旧版本进入 grace。
 func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) (domain.Secret, error) {
 	if err := requireActor(in.Actor); err != nil {
 		return domain.Secret{}, err
 	}
-	if strings.TrimSpace(in.Plaintext) == "" {
-		return domain.Secret{}, apperr.BadRequest("plaintext is required")
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
+		return domain.Secret{}, err
 	}
 	secret, err := s.secrets.GetByID(ctx, in.ID)
 	if err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
-	if err := s.enforceSecretRule(secret.Namespace, secret.Name, in.Plaintext); err != nil {
+	plaintext, err := s.materialForRotate(secret, in.Source, in.Plaintext)
+	if err != nil {
+		return domain.Secret{}, err
+	}
+	if err := s.enforceSecretRule(secret.Namespace, secret.Name, plaintext); err != nil {
 		return domain.Secret{}, err
 	}
 	if !secret.CanRotate() {
@@ -458,7 +246,7 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 	newVersionNo := oldVersion + 1
 	now := s.now().UTC()
 	aad := envelope.AAD(secret.Env, secret.Namespace, secret.Name, newVersionNo)
-	blob, err := envelope.Seal(s.kek, []byte(in.Plaintext), aad)
+	blob, err := envelope.Seal(s.kek, []byte(plaintext), aad)
 	if err != nil {
 		return domain.Secret{}, apperr.Internal("encrypt rotated secret failed", err)
 	}
@@ -470,40 +258,52 @@ func (s *SecretService) RotateSecret(ctx context.Context, in RotateSecretInput) 
 		ID: versionID, SecretID: secret.ID, Version: newVersionNo,
 		Ciphertext: blob.Ciphertext, Nonce: blob.Nonce, WrappedDEK: blob.WrappedDEK,
 		KEKKeyID: blob.KEKKeyID, Algorithm: blob.Algorithm, ValueHash: blob.ValueHash,
-		Status: domain.SecretVersionPending, CreatedBy: in.Actor.SubjectID, CreatedAt: now,
+		Status: domain.SecretVersionActive, CreatedBy: in.Actor.SubjectID, CreatedAt: now,
 	}
 	if err := s.secrets.AppendVersion(ctx, version); err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
+	if oldVersion > 0 {
+		if err := s.secrets.UpdateVersionStatus(ctx, secret.ID, oldVersion,
+			domain.SecretVersionActive, domain.SecretVersionGrace, now); err != nil {
+			return domain.Secret{}, mapSecretErr(err)
+		}
+	}
 	expected := secret.Version
-	secret.PendingAction = domain.PendingActionRotate
-	secret.PendingPayload = strconv.FormatInt(newVersionNo, 10)
-	secret.SubmittedBy = in.Actor.SubjectID
+	secret.ActiveVersion = &newVersionNo
+	secret.Fingerprint = blob.ValueHash
 	secret.UpdatedBy = in.Actor.SubjectID
 	secret.UpdatedAt = now
+	secret.LastRotatedAt = &now
 	secret.Version++
 	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
+	attrs := map[string]string{
+		"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
+		"old_version": strconv.FormatInt(oldVersion, 10),
+		"new_version": strconv.FormatInt(newVersionNo, 10), "fingerprint": blob.ValueHash,
+	}
+	if source := strings.TrimSpace(in.Source); source != "" {
+		attrs["source"] = source
+	}
+	if fileName := strings.TrimSpace(in.FileName); fileName != "" {
+		attrs["file_name"] = fileName
+	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, "submitted:"+in.Comment, map[string]string{
-			"name": secret.Name, "pending_version": strconv.FormatInt(newVersionNo, 10),
-			"fingerprint": blob.ValueHash,
-		}); err != nil {
+		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, reason, attrs); err != nil {
 		return domain.Secret{}, err
 	}
-	if !in.Actor.IsSystemAdmin() {
-		return secret, nil
-	}
-	return s.ApproveSecret(ctx, ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved,
-		Comment: "system_admin: skip dual approval", Actor: in.Actor,
-	})
+	return secret, nil
 }
 
-// RevokeSecret 提交吊销：进入待审，审批通过后再生效。
-func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, comment string, actor Actor) (domain.Secret, error) {
+// RevokeSecret 立即吊销当前生效版本；reason 必填并写入审计。
+func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, reason string, actor Actor) (domain.Secret, error) {
 	if err := requireActor(actor); err != nil {
+		return domain.Secret{}, err
+	}
+	normalized, err := normalizeAuditReason(reason)
+	if err != nil {
 		return domain.Secret{}, err
 	}
 	secret, err := s.secrets.GetByID(ctx, secretID)
@@ -514,29 +314,17 @@ func (s *SecretService) RevokeSecret(ctx context.Context, secretID int64, commen
 		return domain.Secret{}, apperr.Conflict("secret cannot be revoked in current status")
 	}
 	now := s.now().UTC()
+	if err := s.applyRevoke(ctx, &secret, now, actor, normalized); err != nil {
+		return domain.Secret{}, err
+	}
 	expected := secret.Version
-	secret.PendingAction = domain.PendingActionRevoke
-	secret.PendingPayload = comment
-	secret.SubmittedBy = actor.SubjectID
 	secret.UpdatedBy = actor.SubjectID
 	secret.UpdatedAt = now
 	secret.Version++
 	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
-	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretRevoke, ResourceTypeSecret,
-		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, "submitted:"+comment, map[string]string{
-			"name": secret.Name,
-		}); err != nil {
-		return domain.Secret{}, err
-	}
-	if !actor.IsSystemAdmin() {
-		return secret, nil
-	}
-	return s.ApproveSecret(ctx, ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved,
-		Comment: "system_admin: skip dual approval", Actor: actor,
-	})
+	return secret, nil
 }
 
 // ActivateVersionInput 是激活历史版本入参（CC-R-14：须破玻璃）。
@@ -595,7 +383,8 @@ func (s *SecretService) ActivateVersion(ctx context.Context, in ActivateVersionI
 	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretRotate, ResourceTypeSecret,
 		strconv.FormatInt(secret.ID, 10), audit.OutcomeSuccess, "break_glass_activate", map[string]string{
-			"name": secret.Name, "version": strconv.FormatInt(in.Version, 10),
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
+			"version":     strconv.FormatInt(in.Version, 10),
 			"break_glass": "true", "break_glass_reason": strings.TrimSpace(in.BreakGlassReason),
 		}); err != nil {
 		return domain.Secret{}, err
@@ -608,12 +397,17 @@ type CreateGrantInput struct {
 	SecretID        int64
 	ServiceIdentity string
 	ExpiresAt       *time.Time
+	Reason          string
 	Actor           Actor
 }
 
-// CreateGrant 提交服务授权（pending）；审批通过后才可解析。
+// CreateGrant 立即授予服务解析权限。
 func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (domain.SecretGrant, error) {
 	if err := requireActor(in.Actor); err != nil {
+		return domain.SecretGrant{}, err
+	}
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
 		return domain.SecretGrant{}, err
 	}
 	secret, err := s.secrets.GetByID(ctx, in.SecretID)
@@ -631,7 +425,7 @@ func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (d
 	grant := domain.SecretGrant{
 		ID: grantID, Env: secret.Env, Namespace: secret.Namespace,
 		ServiceIdentity: strings.TrimSpace(in.ServiceIdentity), SecretID: secret.ID,
-		Permission: "pending", ExpiresAt: in.ExpiresAt,
+		Permission: "resolve", ExpiresAt: in.ExpiresAt,
 		CreatedBy: in.Actor.SubjectID, CreatedAt: now,
 	}
 	if err := grant.Validate(); err != nil {
@@ -643,44 +437,35 @@ func (s *SecretService) CreateGrant(ctx context.Context, in CreateGrantInput) (d
 		}
 		return domain.SecretGrant{}, apperr.Internal("create grant failed", err)
 	}
-	expected := secret.Version
-	secret.PendingAction = domain.PendingActionGrant
-	secret.PendingPayload = strconv.FormatInt(grantID, 10)
-	secret.SubmittedBy = in.Actor.SubjectID
-	secret.UpdatedBy = in.Actor.SubjectID
-	secret.UpdatedAt = now
-	secret.Version++
-	if err := s.secrets.UpdateCAS(ctx, secret, expected); err != nil {
-		return domain.SecretGrant{}, mapSecretErr(err)
-	}
 	if err := s.requireAudit(ctx, in.Actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
-		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, "submitted", map[string]string{
+		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 			"secret_id":        strconv.FormatInt(secret.ID, 10),
 			"service_identity": grant.ServiceIdentity, "op": "create",
 		}); err != nil {
 		return domain.SecretGrant{}, err
 	}
-	if !in.Actor.IsSystemAdmin() {
-		return grant, nil
-	}
-	if _, err := s.ApproveSecret(ctx, ApproveSecretInput{
-		ID: secret.ID, Decision: domain.DecisionApproved,
-		Comment: "system_admin: skip dual approval", Actor: in.Actor,
-	}); err != nil {
-		return domain.SecretGrant{}, err
-	}
-	updated, err := s.grants.GetByID(ctx, grant.ID)
-	if err != nil {
-		return domain.SecretGrant{}, mapSecretErr(err)
-	}
-	return updated, nil
+	return grant, nil
+}
+
+// RevokeGrantInput 吊销授权入参。
+type RevokeGrantInput struct {
+	SecretID int64
+	GrantID  int64
+	Reason   string
+	Actor    Actor
 }
 
 // RevokeGrant 收回授权。
-func (s *SecretService) RevokeGrant(ctx context.Context, secretID, grantID int64, actor Actor) (domain.SecretGrant, error) {
-	if err := requireActor(actor); err != nil {
+func (s *SecretService) RevokeGrant(ctx context.Context, in RevokeGrantInput) (domain.SecretGrant, error) {
+	if err := requireActor(in.Actor); err != nil {
 		return domain.SecretGrant{}, err
 	}
+	reason, err := normalizeAuditReason(in.Reason)
+	if err != nil {
+		return domain.SecretGrant{}, err
+	}
+	secretID, grantID, actor := in.SecretID, in.GrantID, in.Actor
 	grant, err := s.grants.GetByID(ctx, grantID)
 	if err != nil {
 		return domain.SecretGrant{}, mapSecretErr(err)
@@ -688,13 +473,18 @@ func (s *SecretService) RevokeGrant(ctx context.Context, secretID, grantID int64
 	if grant.SecretID != secretID {
 		return domain.SecretGrant{}, apperr.NotFound("grant not found")
 	}
+	secret, err := s.secrets.GetByID(ctx, secretID)
+	if err != nil {
+		return domain.SecretGrant{}, mapSecretErr(err)
+	}
 	now := s.now().UTC()
 	if err := s.grants.Revoke(ctx, grantID, now); err != nil {
 		return domain.SecretGrant{}, mapSecretErr(err)
 	}
 	grant.RevokedAt = &now
-	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretGrant, ResourceTypeGrant,
-		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, "", map[string]string{
+	if err := s.requireAudit(ctx, actor, audit.ActionConfigSecretGrantRevoke, ResourceTypeGrant,
+		strconv.FormatInt(grantID, 10), audit.OutcomeSuccess, reason, map[string]string{
+			"env": secret.Env, "namespace": secret.Namespace, "name": secret.Name,
 			"secret_id": strconv.FormatInt(secretID, 10), "op": "revoke",
 		}); err != nil {
 		return domain.SecretGrant{}, err
@@ -761,7 +551,8 @@ func (s *SecretService) Resolve(ctx context.Context, in ResolveInput) ([]Resolve
 			if auditErr := s.requireAudit(ctx, Actor{SubjectID: in.ServiceIdentity, ActorType: "service", TraceID: in.TraceID},
 				audit.ActionConfigSecretResolve, ResourceTypeSecret, strconv.FormatInt(secret.ID, 10),
 				audit.OutcomeDenied, "missing grant", map[string]string{
-					"name": name, "service_identity": in.ServiceIdentity,
+					"env": in.Env, "namespace": in.Namespace, "name": name,
+					"service_identity": in.ServiceIdentity,
 				}); auditErr != nil {
 				observe("error")
 				return nil, auditErr
@@ -804,7 +595,8 @@ func (s *SecretService) Resolve(ctx context.Context, in ResolveInput) ([]Resolve
 		if auditErr := s.requireAudit(ctx, Actor{SubjectID: in.ServiceIdentity, ActorType: "service", TraceID: in.TraceID},
 			audit.ActionConfigSecretResolve, ResourceTypeSecret, strconv.FormatInt(secret.ID, 10),
 			audit.OutcomeSuccess, "", map[string]string{
-				"name": name, "version": strconv.FormatInt(version.Version, 10),
+				"env": in.Env, "namespace": in.Namespace, "name": name,
+				"version":          strconv.FormatInt(version.Version, 10),
 				"service_identity": in.ServiceIdentity,
 			}); auditErr != nil {
 			observe("error")
@@ -844,12 +636,38 @@ func (s *SecretService) Get(ctx context.Context, secretID int64) (domain.Secret,
 	if err != nil {
 		return domain.Secret{}, mapSecretErr(err)
 	}
-	return secret, nil
+	loaded := []domain.Secret{secret}
+	if err := s.attachLastRotated(ctx, loaded); err != nil {
+		return domain.Secret{}, err
+	}
+	return loaded[0], nil
 }
 
 // List 分页列出密钥元数据。
 func (s *SecretService) List(ctx context.Context, env, namespace string, status domain.SecretStatus, limit, offset int) ([]domain.Secret, int, error) {
-	return s.secrets.List(ctx, env, namespace, status, limit, offset)
+	items, total, err := s.secrets.List(ctx, env, namespace, status, limit, offset)
+	if err != nil {
+		return nil, 0, mapSecretErr(err)
+	}
+	if err := s.attachLastRotated(ctx, items); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (s *SecretService) CountByEnv(ctx context.Context, env string, status domain.SecretStatus) (int, error) {
+	if !domain.ValidEnv(env) {
+		return 0, apperr.BadRequest("invalid env")
+	}
+	if status != "" && !status.Valid() {
+		return 0, apperr.BadRequest(fmt.Sprintf("invalid secret status %q", status))
+	}
+	total, err := s.secrets.CountByEnv(ctx, env, status)
+	if err != nil {
+		return 0, mapSecretErr(err)
+	}
+	return total, nil
 }
 
 // ListVersions 分页列出密文版本元数据。
@@ -865,7 +683,96 @@ func (s *SecretService) ListGrants(ctx context.Context, secretID int64) ([]domai
 	if _, err := s.secrets.GetByID(ctx, secretID); err != nil {
 		return nil, mapSecretErr(err)
 	}
-	return s.grants.ListBySecret(ctx, secretID)
+	grants, err := s.grants.ListBySecret(ctx, secretID)
+	if err != nil {
+		return nil, mapSecretErr(err)
+	}
+	active := grants[:0]
+	for _, grant := range grants {
+		if grant.RevokedAt == nil {
+			active = append(active, grant)
+		}
+	}
+	return active, nil
+}
+
+func (s *SecretService) lookupRule(namespace, name string) *domain.SecretRule {
+	if s.specs == nil {
+		return nil
+	}
+	keySpec, ok := s.specs.Lookup(namespace, name)
+	if !ok {
+		return nil
+	}
+	return keySpec.SecretRule
+}
+
+func (s *SecretService) materialForRotate(secret domain.Secret, source, plaintext string) (string, error) {
+	source = strings.ToLower(strings.TrimSpace(source))
+	rule := s.lookupRule(secret.Namespace, secret.Name)
+	switch source {
+	case "":
+		// 安装向导覆盖：空 source 仍接受明文，不受 AllowedSources 约束。
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
+		}
+		return plaintext, nil
+	case domain.SecretSourceGenerate, domain.SecretSourcePlaintext, domain.SecretSourceFile, domain.SecretSourceRef:
+		if rule == nil || !rule.AllowsSource(source) {
+			return "", apperr.BadRequest("source=" + source + " is not allowed for this secret")
+		}
+	default:
+		return "", apperr.BadRequest("invalid source")
+	}
+
+	switch source {
+	case domain.SecretSourceGenerate:
+		value, err := rule.GenerateMaterial()
+		if err != nil {
+			return "", apperr.BadRequest(err.Error())
+		}
+		return value, nil
+	case domain.SecretSourcePlaintext, domain.SecretSourceRef:
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
+		}
+		return plaintext, nil
+	case domain.SecretSourceFile:
+		if domain.DisplayAlgorithm(rule) == domain.SecretAlgorithmFCMSAJSON {
+			if err := domain.ValidateServiceAccountJSON(plaintext); err != nil {
+				return "", apperr.BadRequest(err.Error())
+			}
+		}
+		if strings.TrimSpace(plaintext) == "" {
+			return "", apperr.BadRequest("plaintext is required")
+		}
+		return plaintext, nil
+	default:
+		return "", apperr.BadRequest("invalid source")
+	}
+}
+
+func (s *SecretService) attachLastRotated(ctx context.Context, secrets []domain.Secret) error {
+	if len(secrets) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(secrets))
+	for i, secret := range secrets {
+		ids[i] = secret.ID
+	}
+	rotated, err := s.secrets.LastRotatedAt(ctx, ids)
+	if err != nil {
+		return mapSecretErr(err)
+	}
+	for i := range secrets {
+		at, ok := rotated[secrets[i].ID]
+		if !ok {
+			continue
+		}
+		stamp := at
+		secrets[i].LastRotatedAt = &stamp
+	}
+	return nil
 }
 
 // ListAccesses 分页列出密钥访问审计。

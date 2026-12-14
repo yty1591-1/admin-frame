@@ -12,7 +12,7 @@ import type {
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from '../configcenter/types';
+import { toPageQuery } from '../pagination';
 
 export * from './types';
 

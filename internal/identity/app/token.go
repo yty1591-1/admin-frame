@@ -78,14 +78,16 @@ type TokenPair struct {
 //   - 令牌不携带 roles，避免 IAM 撤权滞后；
 //   - 刷新令牌只出现一次，库内只存 SHA-256 摘要。
 type TokenService struct {
-	signer     TokenSigner
-	parser     TokenParser
-	channel    domain.Channel
-	accessTTL  time.Duration
-	refreshTTL time.Duration
-	clientTTL  time.Duration
-	ids        IDGenerator
-	clock      Clock
+	signer  TokenSigner
+	parser  TokenParser
+	channel domain.Channel
+	// accessAudience 覆盖访问令牌 aud；空则回退为 channel（配置台用 config-console）。
+	accessAudience []string
+	accessTTL      time.Duration
+	refreshTTL     time.Duration
+	clientTTL      time.Duration
+	ids            IDGenerator
+	clock          Clock
 }
 
 // NewTokenService 构造令牌服务；signer / ids 必填，TTL 须为正。
@@ -153,6 +155,29 @@ func WithClientTokenTTL(ttl time.Duration) TokenServiceOption {
 	return func(s *TokenService) {
 		if ttl > 0 {
 			s.clientTTL = ttl
+		}
+	}
+}
+
+// WithAccessAudience 覆盖访问令牌与短期票据（MFA / 改密）的 aud；M2M 仍用 channel。
+//
+// 配置台注入 config-console，与管理台 admin 令牌按 aud 隔离（§9.2）；
+// 票据必须同 aud，否则本面 SigningManager 无法校验。
+func WithAccessAudience(audience []string) TokenServiceOption {
+	return func(s *TokenService) {
+		if len(audience) == 0 {
+			return
+		}
+		out := make([]string, 0, len(audience))
+		for _, item := range audience {
+			trimmed := strings.TrimSpace(item)
+			if trimmed == "" {
+				continue
+			}
+			out = append(out, trimmed)
+		}
+		if len(out) > 0 {
+			s.accessAudience = out
 		}
 	}
 }
@@ -236,7 +261,7 @@ func (s *TokenService) signAccessToken(account *domain.Account, sessionID, curre
 	}
 	claims := jwt.Claims{
 		Subject:   account.ID,
-		Audience:  []string{string(s.channel)},
+		Audience:  s.accessTokenAudience(),
 		IssuedAt:  now,
 		ExpiresAt: now.Add(s.accessTTL),
 		ID:        jti,
@@ -247,6 +272,14 @@ func (s *TokenService) signAccessToken(account *domain.Account, sessionID, curre
 		return "", apperr.Internal("sign access token failed", err)
 	}
 	return access, nil
+}
+
+// accessTokenAudience 返回访问令牌 aud；未覆盖时与 channel 同值。
+func (s *TokenService) accessTokenAudience() []string {
+	if len(s.accessAudience) > 0 {
+		return append([]string(nil), s.accessAudience...)
+	}
+	return []string{string(s.channel)}
 }
 
 // IssueClientToken 为 M2M 客户端签发机器令牌（docs/design/identity/identity-authn.md §21.2.3）。

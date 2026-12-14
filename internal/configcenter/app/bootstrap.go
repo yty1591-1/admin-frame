@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -57,7 +58,7 @@ func NewBootstrapService(items domain.ItemRepository, releases domain.ReleaseRep
 		releases: releases,
 		pointers: pointers,
 		specs:    specs,
-		audit:    auditContext{emitter: emitter, ids: ids, service: opts.Service, now: now},
+		audit:    newAuditContext(emitter, ids, opts, now),
 		ids:      ids,
 		now:      now,
 	}, nil
@@ -113,7 +114,7 @@ func (s *BootstrapService) EnsureBaseline(ctx context.Context, in BootstrapInput
 	entries := make([]domain.ReleaseItem, 0, len(specs))
 	for _, keySpec := range specs {
 		seedValue := resolveSeedValue(in.Env, keySpec, in.Overrides)
-		if keySpec.Sensitive || seedValue == "" {
+		if keySpec.Sensitive || len(seedValue) == 0 {
 			// 敏感值走 config_secret（M2）；无解析取值无法自动播种。
 			result.SkippedKeys = append(result.SkippedKeys, keySpec.Key)
 			continue
@@ -128,11 +129,15 @@ func (s *BootstrapService) EnsureBaseline(ctx context.Context, in BootstrapInput
 		if appendErr := s.items.AppendVersion(ctx, version); appendErr != nil {
 			return BootstrapResult{}, translate(appendErr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return BootstrapResult{}, hashErr
+		}
 		entries = append(entries, domain.ReleaseItem{
 			ItemID:      item.ID,
 			ItemVersion: version.Version,
 			ConfigKey:   item.Key,
-			ValueHash:   version.ValueHash,
+			ValueHash:   hash,
 		})
 	}
 	if len(entries) == 0 {
@@ -191,7 +196,7 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 	replaced := make(map[string]domain.ReleaseItem)
 	for _, keySpec := range specs {
 		seedValue := resolveSeedValue(in.Env, keySpec, in.Overrides)
-		if keySpec.Sensitive || seedValue == "" {
+		if keySpec.Sensitive || len(seedValue) == 0 {
 			if _, ok := inRelease[keySpec.Key]; !ok {
 				result.SkippedKeys = append(result.SkippedKeys, keySpec.Key)
 			}
@@ -224,9 +229,13 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 			if uerr := s.items.UpdateCAS(ctx, updated, item.Version); uerr != nil {
 				return BootstrapResult{}, translate(uerr)
 			}
+			hash, hashErr := valueHashFromJSON(version.ValueJSON)
+			if hashErr != nil {
+				return BootstrapResult{}, hashErr
+			}
 			replaced[keySpec.Key] = domain.ReleaseItem{
 				ItemID: item.ID, ItemVersion: nextVersion,
-				ConfigKey: item.Key, ValueHash: version.ValueHash,
+				ConfigKey: item.Key, ValueHash: hash,
 			}
 			continue
 		case getErr == nil:
@@ -250,9 +259,13 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		if verErr != nil {
 			return BootstrapResult{}, translate(verErr)
 		}
+		hash, hashErr := valueHashFromJSON(version.ValueJSON)
+		if hashErr != nil {
+			return BootstrapResult{}, hashErr
+		}
 		added = append(added, domain.ReleaseItem{
 			ItemID: item.ID, ItemVersion: version.Version,
-			ConfigKey: item.Key, ValueHash: version.ValueHash,
+			ConfigKey: item.Key, ValueHash: hash,
 		})
 	}
 	if len(added) == 0 && len(replaced) == 0 {
@@ -268,6 +281,11 @@ func (s *BootstrapService) reconcileMissingDefaults(ctx context.Context, in Boot
 		merged = append(merged, entry)
 	}
 	merged = append(merged, added...)
+	aligned, alignErr := realignReleaseItemHashes(ctx, s.items, merged)
+	if alignErr != nil {
+		return BootstrapResult{}, alignErr
+	}
+	merged = aligned
 	itemCount := len(added) + len(replaced)
 
 	release, err := s.buildSeedRelease(ctx, in, merged, now, seedReleaseName(in, false),
@@ -318,7 +336,7 @@ func (s *BootstrapService) emitBootstrapAudit(ctx context.Context, in BootstrapI
 
 // buildSeededItem 按声明与解析后的取值生成一条 active 配置键与版本 1。
 func (s *BootstrapService) buildSeededItem(keySpec domain.KeySpec, in BootstrapInput,
-	seedValue string, now time.Time) (domain.Item, domain.ItemVersion, error) {
+	seedValue json.RawMessage, now time.Time) (domain.Item, domain.ItemVersion, error) {
 	if err := keySpec.ValidateValue(seedValue); err != nil {
 		return domain.Item{}, domain.ItemVersion{}, apperr.BadRequest(
 			fmt.Sprintf("seed value for %s: %v", keySpec.Key, err))
@@ -378,8 +396,6 @@ func (s *BootstrapService) buildSeedRelease(ctx context.Context, in BootstrapInp
 		SnapshotHash: SnapshotHash(entries),
 		SnapshotSize: len(entries),
 		CreatedBy:    in.Actor.SubjectID,
-		ApprovedBy:   in.Actor.SubjectID,
-		ApprovedAt:   &now,
 		PublishedAt:  &now,
 		CreatedAt:    now,
 		UpdatedAt:    now,
@@ -602,7 +618,15 @@ func (s *BootstrapService) activeValues(ctx context.Context, env, namespace stri
 		if verErr != nil {
 			return nil, false, translate(verErr)
 		}
-		values[entry.ConfigKey] = version.ValueText
+		item, itemErr := s.items.GetByID(ctx, entry.ItemID)
+		if itemErr != nil {
+			return nil, false, translate(itemErr)
+		}
+		text, textErr := domain.LegacyDisplayText(item.ValueType, version.ValueJSON)
+		if textErr != nil {
+			return nil, false, apperr.Internal("decode active value failed", textErr)
+		}
+		values[entry.ConfigKey] = text
 	}
 	return values, true, nil
 }

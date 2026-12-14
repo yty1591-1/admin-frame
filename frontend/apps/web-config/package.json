@@ -27,6 +27,7 @@
     "@vben/stores": "workspace:*",
     "@vben/types": "workspace:*",
     "ant-design-vue": "catalog:",
+    "dayjs": "catalog:",
     "pinia": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:"

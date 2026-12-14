@@ -3,17 +3,47 @@ import { useAppConfig } from '@vben/hooks';
 
 import { useAuthStore } from '#/store';
 
-const { apiURL } = useAppConfig(import.meta.env, import.meta.env.PROD);
+import { ensureIdempotencyHeader } from './idempotency';
+
+const { apiURL, configApiURL: configuredConfigApiURL } = useAppConfig(
+  import.meta.env,
+  import.meta.env.PROD,
+);
+
+/** 配置业务面前缀；控制台 :8086 同时挂 /admin/v1 与 /config/v1。 */
+const configApiURL = configuredConfigApiURL?.trim() || '/config/v1';
 
 /**
- * 应用请求客户端（鉴权/刷新/错误呈现在内核；B 端不注入幂等头）。
+ * 鉴权 / IAM / 审计客户端（baseURL = /admin/v1）。
  */
-const { baseRequestClient, requestClient } = createAppRequestClient({
-  apiURL,
+const { baseRequestClient, requestClient: adminRequestClient } =
+  createAppRequestClient({
+    apiURL,
+    ensureIdempotencyHeader,
+    getAuthStore: () => useAuthStore(),
+    // 延迟解析，避免 api/request 与 api/core/auth 的模块环
+    refreshTokenApi: (refreshToken: string) =>
+      import('./core/auth').then((m) => m.refreshTokenApi(refreshToken)),
+  });
+
+/**
+ * 配置中心业务客户端（baseURL = /config/v1）。
+ * 与 admin 客户端共享鉴权 store 与刷新逻辑。
+ */
+const { requestClient: configRequestClient } = createAppRequestClient({
+  apiURL: configApiURL,
+  ensureIdempotencyHeader,
   getAuthStore: () => useAuthStore(),
-  // 延迟解析，避免 api/request 与 api/core/auth 的模块环（FE-T-04 发现：prd 产物登录 undefined.post）
   refreshTokenApi: (refreshToken: string) =>
     import('./core/auth').then((m) => m.refreshTokenApi(refreshToken)),
 });
 
-export { baseRequestClient, requestClient };
+/** 兼容旧名：默认指向 admin 面（登录 / me / 权限 / 审计）。 */
+const requestClient = adminRequestClient;
+
+export {
+  adminRequestClient,
+  baseRequestClient,
+  configRequestClient,
+  requestClient,
+};

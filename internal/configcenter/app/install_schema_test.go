@@ -2,7 +2,7 @@ package app_test
 
 import (
 	"context"
-	"os"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -23,16 +23,18 @@ func schemaSpecs(t *testing.T) *spec.Registry {
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "db.driver", ValueType: domain.ValueTypeString,
-			Default: "memory", Description: "数据库驱动", Owner: "team-platform",
+			Default: json.RawMessage(`"memory"`), Description: "数据库驱动", Owner: "team-platform",
+			EnvDefaults: map[string]json.RawMessage{"non-prod": json.RawMessage(`"memory"`), "prod-like": json.RawMessage(`"mysql"`)},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
-			Enum: []string{"debug", "info", "warn"},
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
+			Enum:        []string{"debug", "info", "warn"},
+			EnvDefaults: map[string]json.RawMessage{"non-prod": json.RawMessage(`"debug"`), "prod-like": json.RawMessage(`"info"`)},
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "http.timeout", ValueType: domain.ValueTypeDuration,
-			Default: "10s", Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
+			Default: json.RawMessage(`"10s"`), Description: "HTTP 超时", Owner: "team-platform", Reloadable: true,
 		},
 		domain.KeySpec{
 			Namespace: "platform", Key: "smtp.password", ValueType: domain.ValueTypeString,
@@ -58,7 +60,6 @@ func schemaSpecs(t *testing.T) *spec.Registry {
 
 func newSchemaServices(t *testing.T) (*app.InstallService, *memory.Repositories, *fakeEmitter) {
 	t.Helper()
-	t.Setenv("CONFIG_INSTALL_SETUP_TOKEN", "test-setup-token-32chars-xxxxxx")
 	repos := memory.New()
 	registry := schemaSpecs(t)
 	emitter := &fakeEmitter{}
@@ -72,8 +73,7 @@ func newSchemaServices(t *testing.T) (*app.InstallService, *memory.Repositories,
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options:  options,
-		SetupTok: os.Getenv("CONFIG_INSTALL_SETUP_TOKEN"),
+		Options: options,
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

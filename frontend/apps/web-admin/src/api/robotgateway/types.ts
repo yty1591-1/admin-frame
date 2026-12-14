@@ -1,4 +1,4 @@
-import type { PageQuery } from '../configcenter/types';
+import type { PageQuery } from '../pagination';
 
 /** 设备注册状态。停用只影响隧道登录与令牌签发，记录与公钥保留。 */
 export type RobotDeviceStatus = 'active' | 'disabled';

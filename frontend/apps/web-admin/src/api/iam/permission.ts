@@ -1,8 +1,9 @@
-import type { PageQuery, Permission, PermissionListData } from './types';
+import type { PageQuery } from '../pagination';
+import type { Permission, PermissionListData } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from './types';
+import { toPageQuery } from '../pagination';
 
 export interface PermissionListParams extends PageQuery {
   channel?: 'admin' | 'biz';

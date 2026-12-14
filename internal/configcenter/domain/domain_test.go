@@ -1,9 +1,12 @@
 package domain
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/admin-frame/admin-frame/pkg/configjson"
 )
 
 var testNow = time.Date(2026, 11, 12, 9, 0, 0, 0, time.UTC)
@@ -101,12 +104,13 @@ func TestItemStatusTransitions(t *testing.T) {
 }
 
 func TestItemVersionValidate(t *testing.T) {
+	raw := json.RawMessage(`"10s"`)
 	version := ItemVersion{
 		ID:        1,
 		ItemID:    1,
 		Version:   1,
-		ValueText: "10s",
-		ValueHash: HashValue("10s"),
+		ValueJSON: raw,
+		ValueHash: HashValueJSON(raw),
 		CreatedBy: "admin",
 		CreatedAt: testNow,
 	}
@@ -115,7 +119,7 @@ func TestItemVersionValidate(t *testing.T) {
 	}
 
 	mismatch := version
-	mismatch.ValueHash = HashValue("20s")
+	mismatch.ValueHash = HashValueJSON(json.RawMessage(`"20s"`))
 	if err := mismatch.Validate(); err == nil {
 		t.Fatal("value_hash mismatch must be rejected")
 	}
@@ -124,6 +128,13 @@ func TestItemVersionValidate(t *testing.T) {
 	badHash.ValueHash = "ABC"
 	if err := badHash.Validate(); err == nil {
 		t.Fatal("non sha256 hash must be rejected")
+	}
+
+	invalidJSON := version
+	invalidJSON.ValueJSON = json.RawMessage(`{not-json}`)
+	invalidJSON.ValueHash = HashValueJSON(json.RawMessage(`"10s"`))
+	if err := invalidJSON.Validate(); err == nil {
+		t.Fatal("invalid value_json must be rejected")
 	}
 }
 
@@ -172,10 +183,8 @@ func TestReleaseValidate(t *testing.T) {
 
 func TestReleaseStatusTransitions(t *testing.T) {
 	allowed := []struct{ from, to ReleaseStatus }{
-		{ReleaseStatusDraft, ReleaseStatusPendingReview},
-		{ReleaseStatusPendingReview, ReleaseStatusApproved},
-		{ReleaseStatusPendingReview, ReleaseStatusRejected},
-		{ReleaseStatusApproved, ReleaseStatusActive},
+		{ReleaseStatusDraft, ReleaseStatusActive},
+		{ReleaseStatusDraft, ReleaseStatusCancelled},
 		{ReleaseStatusActive, ReleaseStatusSuperseded},
 		{ReleaseStatusActive, ReleaseStatusRolledBack},
 	}
@@ -185,10 +194,10 @@ func TestReleaseStatusTransitions(t *testing.T) {
 		}
 	}
 	denied := []struct{ from, to ReleaseStatus }{
-		{ReleaseStatusDraft, ReleaseStatusActive},
-		{ReleaseStatusApproved, ReleaseStatusSuperseded},
-		{ReleaseStatusRejected, ReleaseStatusActive},
+		{ReleaseStatusActive, ReleaseStatusDraft},
 		{ReleaseStatusSuperseded, ReleaseStatusActive},
+		{ReleaseStatusRolledBack, ReleaseStatusActive},
+		{ReleaseStatusCancelled, ReleaseStatusDraft},
 	}
 	for _, tc := range denied {
 		if tc.from.CanTransitionTo(tc.to) {
@@ -203,7 +212,7 @@ func TestReleaseItemValidate(t *testing.T) {
 		ItemID:      2,
 		ItemVersion: 3,
 		ConfigKey:   "http.timeout",
-		ValueHash:   HashValue("10s"),
+		ValueHash:   HashValueJSON(json.RawMessage(`"10s"`)),
 	}
 	if err := item.Validate(); err != nil {
 		t.Fatalf("valid release item rejected: %v", err)
@@ -219,31 +228,6 @@ func TestReleaseItemValidate(t *testing.T) {
 	badHash.ValueHash = ""
 	if err := badHash.Validate(); err == nil {
 		t.Fatal("empty value hash must be rejected")
-	}
-}
-
-func TestReleaseReviewValidate(t *testing.T) {
-	review := ReleaseReview{
-		ID:        1,
-		ReleaseID: 1,
-		Reviewer:  "reviewer",
-		Decision:  DecisionApproved,
-		CreatedAt: testNow,
-	}
-	if err := review.Validate(); err != nil {
-		t.Fatalf("valid review rejected: %v", err)
-	}
-
-	badDecision := review
-	badDecision.Decision = "abstain"
-	if err := badDecision.Validate(); err == nil {
-		t.Fatal("invalid decision must be rejected")
-	}
-
-	missingReviewer := review
-	missingReviewer.Reviewer = ""
-	if err := missingReviewer.Validate(); err == nil {
-		t.Fatal("missing reviewer must be rejected")
 	}
 }
 
@@ -280,16 +264,23 @@ func TestPointerValidate(t *testing.T) {
 	}
 }
 
-func TestHashValue(t *testing.T) {
-	const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	got := HashValue("")
-	if got != emptySHA256 {
-		t.Fatalf("empty value hash mismatch: got %q", got)
+func TestHashValueJSON(t *testing.T) {
+	raw := json.RawMessage(`{"b":1,"a":2}`)
+	want, err := configjson.Hash(json.RawMessage(`{"a":2,"b":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := HashValueJSON(raw)
+	if got != want {
+		t.Fatalf("HashValueJSON = %q, want %q", got, want)
 	}
 	if !ValidSHA256(got) {
 		t.Fatalf("hash must be 64 lowercase hex, got %q", got)
 	}
-	if HashValue("a") == HashValue("b") {
-		t.Fatal("different values must not collide")
+	if HashValueJSON(json.RawMessage(`{not-json}`)) != "" {
+		t.Fatal("invalid JSON must return empty hash")
+	}
+	if HashValueJSON(json.RawMessage(`{"z":true,"a":1}`)) != HashValueJSON(json.RawMessage(`{"a":1,"z":true}`)) {
+		t.Fatal("reordered object keys must yield same hash")
 	}
 }

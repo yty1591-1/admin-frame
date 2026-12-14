@@ -15,110 +15,89 @@ import (
 	"github.com/admin-frame/admin-frame/pkg/health"
 )
 
-// InstallPendingJWTSecret 仅供安装未完成时让业务进程通过 Validate；非业务签发密钥。
+// InstallPendingJWTSecret 仅供控制台面在非 prod 且 JWT 尚未就绪时的占位校验密钥。
 const InstallPendingJWTSecret = "install-pending-process-jwt-secret-32b"
 
-// InstallSetupTokenHeader 与 config-api 写路径鉴权头一致（ADR-0017）。
-const InstallSetupTokenHeader = "X-Config-Install-Token" //nolint:gosec // G101: 请求头名常量，非凭据。
-
-// InstallStatus 是 config-api 安装态查询结果。
-type InstallStatus struct {
-	Env    string
-	Status string
-}
-
-// FetchInstallStatus 查询 GET /internal/v1/install/status。
-func FetchInstallStatus(ctx context.Context, baseURL string, httpClient *http.Client) (InstallStatus, error) {
+// PingConfigAPIReady 探测 config-api /readyz；非 2xx 视为未就绪。
+func PingConfigAPIReady(ctx context.Context, baseURL string, httpClient *http.Client) error {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
-		return InstallStatus{}, fmt.Errorf("configboot: empty config-api url")
+		return fmt.Errorf("configboot: empty config-api url")
 	}
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 5 * time.Second}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/internal/v1/install/status", http.NoBody) //nolint:gosec // G704: baseURL 来自受控环境变量 CONFIG_API_URL。
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", http.NoBody)
 	if err != nil {
-		return InstallStatus{}, err
+		return err
 	}
-	resp, err := httpClient.Do(req) //nolint:gosec // G704: 同上，请求目标是受控的 config-api 内部地址。
+	resp, err := httpClient.Do(req)
 	if err != nil {
-		return InstallStatus{}, err
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode != http.StatusOK {
-		return InstallStatus{}, fmt.Errorf("configboot: install status http %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("configboot: config-api readyz http %d: %s",
+			resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	var envelope struct {
-		Data struct {
-			Env    string `json:"env"`
-			Status string `json:"status"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return InstallStatus{}, fmt.Errorf("configboot: decode install status: %w", err)
-	}
-	return InstallStatus{Env: envelope.Data.Env, Status: envelope.Data.Status}, nil
+	return nil
 }
 
-// IsInstallReady 报告 status 是否为 ready。
-func IsInstallReady(status string) bool {
-	return strings.EqualFold(strings.TrimSpace(status), "ready")
-}
-
-// BuildSpecDefaultValues 从 key spec 默认值构造启动 Values（安装未完成时的进程监听兜底）。
-func BuildSpecDefaultValues() (map[string]string, error) {
+// BuildSpecDefaultValues 从 key spec 默认值构造 Values（测试与诊断用）。
+func BuildSpecDefaultValues() (map[string]json.RawMessage, error) {
 	registry, err := spec.Platform()
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]string)
+	out := make(map[string]json.RawMessage)
 	for _, ns := range registry.Namespaces() {
 		for _, keySpec := range registry.List(ns) {
-			if keySpec.Sensitive || keySpec.Default == "" {
+			if keySpec.Sensitive || len(keySpec.Default) == 0 {
 				continue
 			}
-			out[keySpec.Key] = keySpec.Default
+			out[keySpec.Key] = append(json.RawMessage(nil), keySpec.Default...)
 		}
 	}
 	return out, nil
 }
 
-// RegisterInstallReadyCheck 注册业务进程 /readyz 的 config_install 检查。
+// RegisterInstallReadyCheck 注册业务进程 /readyz 对 config-api 就绪的依赖检查。
 //
-// 未 ready 时返回 50351 语义错误，使 /readyz 失败；短缓存 ≤5s。
+// 名称沿用历史注册键 config_install，避免破坏现有探针消费方；语义改为探测 /readyz。
 func RegisterInstallReadyCheck(h *health.Handler, baseURL string, httpClient *http.Client) {
 	if h == nil {
 		return
 	}
 	var (
 		mu       sync.Mutex
-		cached   InstallStatus
+		cachedOK bool
 		cachedAt time.Time
+		cachedEr error
 	)
 	h.Register("config_install", func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		if time.Since(cachedAt) < 5*time.Second && cached.Status != "" {
-			if !IsInstallReady(cached.Status) {
-				return apperr.New(apperr.CodeInstallRequired,
-					"config center install not ready: "+cached.Status, nil)
+		if time.Since(cachedAt) < 5*time.Second {
+			if cachedOK {
+				return nil
 			}
-			return nil
+			if cachedEr != nil {
+				return cachedEr
+			}
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		status, err := FetchInstallStatus(ctx, baseURL, httpClient)
-		if err != nil {
-			return apperr.New(apperr.CodeInstallRequired,
-				"config center install status unavailable", err)
-		}
-		cached = status
+		err := PingConfigAPIReady(ctx, baseURL, httpClient)
 		cachedAt = time.Now()
-		if !IsInstallReady(status.Status) {
-			return apperr.New(apperr.CodeInstallRequired,
-				"config center install not ready: "+status.Status, nil)
+		if err != nil {
+			cachedOK = false
+			cachedEr = apperr.New(apperr.CodeInstallRequired,
+				"config-api not ready; check config console and deploy vars", err)
+			return cachedEr
 		}
+		cachedOK = true
+		cachedEr = nil
 		return nil
 	})
 }

@@ -45,7 +45,7 @@ func TestPipelineRateLimitUsesHotSource(t *testing.T) {
 
 	for i := 0; i < 50; i++ {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("request %d status = %d, want 200 (hot burst must apply)", i+1, rec.Code)
 		}
@@ -70,12 +70,12 @@ func TestPipelineRateLimitStaticWhenNoSource(t *testing.T) {
 	}))
 
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first status = %d, want 200", rec.Code)
 	}
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("second status = %d, want 429 (static burst=1)", rec.Code)
 	}
@@ -103,7 +103,7 @@ func TestPipelineRateLimitTightenAppliesToExistingBucket(t *testing.T) {
 
 	call := func() int {
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/admin/v1/configs/items", http.NoBody))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/config/v1/items", http.NoBody))
 		return rec.Code
 	}
 	// 用掉初始 2 个令牌。

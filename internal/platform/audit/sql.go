@@ -71,12 +71,12 @@ func (s SQLEmitter) Emit(ctx context.Context, event sharedaudit.Event) error {
 	}
 	now := time.Now().UTC()
 	query := `INSERT INTO ` + table + `
-		(event_id, action, actor_id, actor_type, channel, merchant_id,
+		(event_id, action, actor_id, actor_name, actor_type, channel, merchant_id,
 		 resource_type, resource_id, outcome, occurred_at, trace_id, service, reason, attrs, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE event_id = event_id` // #nosec G202 -- 表名来自配置/默认常量，非外部输入
 	_, err = s.DB.ExecContext(ctx, query,
-		event.EventID, event.Action, event.ActorID, nullString(event.ActorType),
+		event.EventID, event.Action, event.ActorID, nullString(event.ActorName), nullString(event.ActorType),
 		event.Channel, event.MerchantID, event.ResourceType, event.ResourceID,
 		string(event.Outcome), event.OccurredAt.UTC(), event.TraceID, event.Service,
 		nullString(event.Reason), attrs, now)

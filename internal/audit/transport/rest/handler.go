@@ -252,18 +252,21 @@ func parseFilter(r *http.Request, limit, offset int) (domain.Filter, error) {
 		return domain.Filter{}, errors.New("to must be RFC3339 timestamp")
 	}
 	return domain.Filter{
-		From:         from,
-		To:           to,
-		ActorID:      strings.TrimSpace(query.Get("actor_id")),
-		Action:       strings.TrimSpace(query.Get("action")),
-		Channel:      strings.TrimSpace(query.Get("channel")),
-		Outcome:      strings.TrimSpace(query.Get("outcome")),
-		MerchantID:   strings.TrimSpace(query.Get("merchant_id")),
-		ResourceType: strings.TrimSpace(query.Get("resource_type")),
-		ResourceID:   strings.TrimSpace(query.Get("resource_id")),
-		TraceID:      strings.TrimSpace(query.Get("trace_id")),
-		Limit:        limit,
-		Offset:       offset,
+		From:            from,
+		To:              to,
+		ActorID:         strings.TrimSpace(query.Get("actor_id")),
+		Action:          strings.TrimSpace(query.Get("action")),
+		ActionPrefix:    strings.TrimSpace(query.Get("action_prefix")),
+		ActorName:       strings.TrimSpace(query.Get("actor_name")),
+		ResourceKeyword: strings.TrimSpace(query.Get("resource_keyword")),
+		Channel:         strings.TrimSpace(query.Get("channel")),
+		Outcome:         strings.TrimSpace(query.Get("outcome")),
+		MerchantID:      strings.TrimSpace(query.Get("merchant_id")),
+		ResourceType:    strings.TrimSpace(query.Get("resource_type")),
+		ResourceID:      strings.TrimSpace(query.Get("resource_id")),
+		TraceID:         strings.TrimSpace(query.Get("trace_id")),
+		Limit:           limit,
+		Offset:          offset,
 	}, nil
 }
 
@@ -286,6 +289,7 @@ func toEventDTO(event audit.Event) EventDTO {
 		EventID:      event.EventID,
 		Action:       event.Action,
 		ActorID:      event.ActorID,
+		ActorName:    event.ActorName,
 		ActorType:    event.ActorType,
 		Channel:      event.Channel,
 		MerchantID:   event.MerchantID,

@@ -47,13 +47,11 @@ func (r *secretMySQL) Create(ctx context.Context, secret domain.Secret, version 
 	_, err := q.ExecContext(ctx, `
 INSERT INTO config_secret (
   id, env, namespace, name, description, owner, status, active_version, version,
-  rotate_interval_days, dual_version, submitted_by, pending_action, pending_payload,
-  expires_at, created_by, updated_by, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  rotate_interval_days, dual_version, expires_at, created_by, updated_by, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		secret.ID, secret.Env, secret.Namespace, secret.Name, secret.Description, secret.Owner,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), secret.SubmittedBy, secret.PendingAction, secret.PendingPayload,
-		nullTime(secret.ExpiresAt),
+		boolToTiny(secret.DualVersion), nullTime(secret.ExpiresAt),
 		secret.CreatedBy, secret.UpdatedBy, secret.CreatedAt, secret.UpdatedAt)
 	if err != nil {
 		if isDuplicate(err) {
@@ -86,8 +84,7 @@ func (r *secretMySQL) GetByName(ctx context.Context, env, namespace, name string
 
 //nolint:gosec // G101: SQL 列清单常量，非凭据。
 const secretSelectCols = `id, env, namespace, name, description, owner, status, active_version, version,
- rotate_interval_days, dual_version, submitted_by, pending_action, pending_payload,
- expires_at, created_by, updated_by, created_at, updated_at`
+ rotate_interval_days, dual_version, expires_at, created_by, updated_by, created_at, updated_at`
 
 func (r *secretMySQL) scanOne(ctx context.Context, query string, args ...any) (domain.Secret, error) {
 	row := r.conn(ctx).QueryRowContext(ctx, query, args...)
@@ -136,16 +133,74 @@ func (r *secretMySQL) List(ctx context.Context, env, namespace string, status do
 	return out, total, rows.Err()
 }
 
+// CountByEnv 统计某环境下指定状态的密钥数量，跨命名空间。
+func (r *secretMySQL) CountByEnv(ctx context.Context, env string, status domain.SecretStatus) (int, error) {
+	query := `SELECT COUNT(1) FROM config_secret WHERE env=?`
+	args := []any{env}
+	if status != "" {
+		query += ` AND status=?`
+		args = append(args, string(status))
+	}
+	var total int
+	if err := r.conn(ctx).QueryRowContext(ctx, query, args...).Scan(&total); err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+// LastRotatedAt 返回版本号大于 1 的最新版本创建时间。
+func (r *secretMySQL) LastRotatedAt(ctx context.Context, ids []int64) (map[int64]time.Time, error) {
+	out := make(map[int64]time.Time, len(ids))
+	const chunk = 200
+	for start := 0; start < len(ids); start += chunk {
+		end := start + chunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		holders := strings.TrimRight(strings.Repeat("?,", len(part)), ",")
+		args := make([]any, len(part))
+		for i, id := range part {
+			args[i] = id
+		}
+		rows, err := r.conn(ctx).QueryContext(ctx, `
+SELECT v.secret_id, v.created_at
+  FROM config_secret_version v
+  INNER JOIN (
+    SELECT secret_id, MAX(version) AS version
+      FROM config_secret_version
+     WHERE version > 1 AND secret_id IN (`+holders+`)
+     GROUP BY secret_id
+  ) latest ON latest.secret_id = v.secret_id AND latest.version = v.version`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var at time.Time
+			if err := rows.Scan(&id, &at); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			out[id] = at
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+	}
+	return out, nil
+}
+
 // UpdateCAS 按期望版本号条件更新密钥元数据。
 func (r *secretMySQL) UpdateCAS(ctx context.Context, secret domain.Secret, expectedVersion int64) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `
 UPDATE config_secret SET status=?, active_version=?, version=?, rotate_interval_days=?, dual_version=?,
-  submitted_by=?, pending_action=?, pending_payload=?, expires_at=?, updated_by=?, updated_at=?,
-  description=?, owner=?
+  expires_at=?, updated_by=?, updated_at=?, description=?, owner=?
  WHERE id=? AND version=?`,
 		string(secret.Status), secret.ActiveVersion, secret.Version, secret.RotateIntervalDays,
-		boolToTiny(secret.DualVersion), secret.SubmittedBy, secret.PendingAction, secret.PendingPayload,
-		nullTime(secret.ExpiresAt),
+		boolToTiny(secret.DualVersion), nullTime(secret.ExpiresAt),
 		secret.UpdatedBy, secret.UpdatedAt, secret.Description, secret.Owner,
 		secret.ID, expectedVersion)
 	if err != nil {
@@ -250,39 +305,6 @@ UPDATE config_secret_version SET status=?, revoked_at=CASE WHEN ?='revoked' THEN
 	return nil
 }
 
-// AppendReview 追加一条密钥审批记录。
-func (r *secretMySQL) AppendReview(ctx context.Context, review domain.SecretReview) error {
-	_, err := r.conn(ctx).ExecContext(ctx, `
-INSERT INTO config_secret_review (id, secret_id, action, reviewer, decision, comment, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		review.ID, review.SecretID, string(review.Action), review.Reviewer,
-		string(review.Decision), review.Comment, review.CreatedAt)
-	return err
-}
-
-// ListReviews 列出密钥审批记录。
-func (r *secretMySQL) ListReviews(ctx context.Context, secretID int64) ([]domain.SecretReview, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, `
-SELECT id, secret_id, action, reviewer, decision, comment, created_at
-  FROM config_secret_review WHERE secret_id=? ORDER BY created_at ASC`, secretID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []domain.SecretReview
-	for rows.Next() {
-		var rev domain.SecretReview
-		var action, decision string
-		if err := rows.Scan(&rev.ID, &rev.SecretID, &action, &rev.Reviewer, &decision, &rev.Comment, &rev.CreatedAt); err != nil {
-			return nil, err
-		}
-		rev.Action = domain.SecretReviewAction(action)
-		rev.Decision = domain.ReviewDecision(decision)
-		out = append(out, rev)
-	}
-	return out, rows.Err()
-}
-
 type grantMySQL struct{ db *sql.DB }
 
 func (r *grantMySQL) conn(ctx context.Context) db.Querier {
@@ -322,7 +344,7 @@ SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, 
 func (r *grantMySQL) ListBySecret(ctx context.Context, secretID int64) ([]domain.SecretGrant, error) {
 	rows, err := r.conn(ctx).QueryContext(ctx, `
 SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, created_by, created_at, revoked_at
-  FROM config_secret_grant WHERE secret_id=? ORDER BY id ASC`, secretID)
+  FROM config_secret_grant WHERE secret_id=? AND revoked_at IS NULL ORDER BY id ASC`, secretID)
 	if err != nil {
 		return nil, err
 	}
@@ -352,21 +374,6 @@ SELECT id, env, namespace, service_identity, secret_id, permission, expires_at, 
 		return domain.SecretGrant{}, domain.ErrNotFound
 	}
 	return g, err
-}
-
-// Activate 将待审授权转为可 resolve。
-func (r *grantMySQL) Activate(ctx context.Context, id int64) error {
-	res, err := r.conn(ctx).ExecContext(ctx, `
-UPDATE config_secret_grant SET permission='resolve'
- WHERE id=? AND permission='pending' AND revoked_at IS NULL`, id)
-	if err != nil {
-		return err
-	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return domain.ErrStateConflict
-	}
-	return nil
 }
 
 // Revoke 吊销授权。
@@ -425,8 +432,7 @@ func scanSecret(row secretScanner) (domain.Secret, error) {
 	var dual int
 	var expires sql.NullTime
 	err := row.Scan(&s.ID, &s.Env, &s.Namespace, &s.Name, &s.Description, &s.Owner, &status,
-		&active, &s.Version, &s.RotateIntervalDays, &dual, &s.SubmittedBy,
-		&s.PendingAction, &s.PendingPayload, &expires,
+		&active, &s.Version, &s.RotateIntervalDays, &dual, &expires,
 		&s.CreatedBy, &s.UpdatedBy, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return domain.Secret{}, err

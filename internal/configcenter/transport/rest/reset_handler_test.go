@@ -25,7 +25,7 @@ func newResetFixture(t *testing.T) *rest.ResetDefaultsHandler {
 	registry.MustRegister(
 		domain.KeySpec{
 			Namespace: "platform", Key: "log.level", ValueType: domain.ValueTypeString,
-			Default: "info", Description: "日志级别", Owner: "team-platform",
+			Default: json.RawMessage(`"info"`), Description: "日志级别", Owner: "team-platform",
 		},
 	)
 	emitter := quietEmitter{}
@@ -41,7 +41,7 @@ func newResetFixture(t *testing.T) *rest.ResetDefaultsHandler {
 	install, err := app.NewInstallService(app.InstallServiceConfig{
 		Install: repos.Install, Pointers: repos.Pointers, Bootstrap: bootstrap,
 		Specs: registry, Emitter: emitter, IDs: ids,
-		Options: options, SetupTok: "test-setup-token-32chars-xxxxxx",
+		Options: options,
 	})
 	if err != nil {
 		t.Fatalf("install: %v", err)

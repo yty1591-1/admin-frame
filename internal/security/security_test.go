@@ -62,6 +62,12 @@ func TestJWTConfigValidate(t *testing.T) {
 	if err := valid.Validate("admin"); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
 	}
+	// 配置台独立 aud 可与进程 channel 不同。
+	isolated := valid
+	isolated.Audience = []string{"config-console"}
+	if err := isolated.Validate("admin"); err != nil {
+		t.Fatalf("config-console audience rejected: %v", err)
+	}
 
 	cases := []struct {
 		name string
@@ -71,7 +77,7 @@ func TestJWTConfigValidate(t *testing.T) {
 		{"bad alg", security.JWTConfig{Alg: "none", Issuer: "i", Audience: []string{"admin"}, Secret: strings.Repeat("s", 32)}, "alg unsupported"},
 		{"no issuer", security.JWTConfig{Audience: []string{"admin"}, Secret: strings.Repeat("s", 32)}, "issuer is required"},
 		{"no audience", security.JWTConfig{Issuer: "i", Secret: strings.Repeat("s", 32)}, "audience is required"},
-		{"audience mismatch", security.JWTConfig{Issuer: "i", Audience: []string{"biz"}, Secret: strings.Repeat("s", 32)}, "must contain channel"},
+		{"empty audience entry", security.JWTConfig{Issuer: "i", Audience: []string{"  "}, Secret: strings.Repeat("s", 32)}, "must not be empty"},
 		{"short secret", security.JWTConfig{Issuer: "i", Audience: []string{"admin"}, Secret: "short"}, "at least 32 bytes"},
 		{"rsa without key", security.JWTConfig{Alg: security.JWTAlgRS256, Issuer: "i", Audience: []string{"admin"}}, "public_key_file is required"},
 	}

@@ -2,7 +2,7 @@ import type { Tenant, TenantListData, TenantListParams } from './types';
 
 import { requestClient } from '#/api/request';
 
-import { toPageQuery } from '../configcenter/types';
+import { toPageQuery } from '../pagination';
 
 export * from './types';
 

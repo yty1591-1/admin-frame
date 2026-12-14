@@ -225,6 +225,33 @@ func TestLoginGuardRecordFailureLocksAtThreshold(t *testing.T) {
 	}
 }
 
+// TestLoginGuardDoesNotLockRootAccount 验证根账号不会因失败次数达阈值被自动锁定（§9.4）。
+func TestLoginGuardDoesNotLockRootAccount(t *testing.T) {
+	policy := app.LockoutPolicy{MaxFailures: 3, Window: 15 * time.Minute, Duration: 15 * time.Minute}
+	fixture := newGuardFixture(t, policy)
+	account := fixture.newActiveAccount(t)
+	account.IsRoot = true
+	if err := fixture.accounts.Save(context.Background(), account, account.Version); err != nil {
+		t.Fatalf("mark root: %v", err)
+	}
+	account.Version++
+	ctx := context.Background()
+
+	for i := 1; i <= policy.MaxFailures; i++ {
+		now := guardBaseTime.Add(time.Duration(i) * time.Minute)
+		locked, err := fixture.guard.RecordFailure(ctx, account, domain.LoginReasonBadCredential, "iphash", "uahash", now)
+		if err != nil {
+			t.Fatalf("RecordFailure(#%d) error = %v", i, err)
+		}
+		if locked {
+			t.Fatalf("root must not lock on failure #%d", i)
+		}
+		if account.Status == domain.AccountStatusLocked {
+			t.Fatalf("root status became locked after failure #%d", i)
+		}
+	}
+}
+
 func TestLoginGuardRecordFailureIgnoresWindow(t *testing.T) {
 	policy := app.LockoutPolicy{MaxFailures: 2, Window: 15 * time.Minute, Duration: 15 * time.Minute}
 	fixture := newGuardFixture(t, policy)

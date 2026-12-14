@@ -132,7 +132,15 @@ type AuthServiceConfig struct {
 	// 由 cmd 注入租户域守卫（结构化接口，identity 不 import 租户域）；
 	// nil 表示本进程没有租户能力（A/C 端、内存模式），登录跳过校验。
 	TenantCheck TenantStatusChecker
+	// LoginGate 在签发访问令牌前做准入校验（配置台 config:console:access）；
+	// nil 表示不额外拦截。identity 不 import iam，由 cmd 注入。
+	LoginGate LoginGate
 }
+
+// LoginGate 在登录完成与刷新签发访问令牌前校验准入。
+//
+// 返回 Forbidden（40300）时不签发；依赖不可用时应返回 Unavailable，由上层失败关闭。
+type LoginGate func(ctx context.Context, account *domain.Account) error
 
 // AuthService 编排登录、刷新、登出与会话撤销（docs/design/identity/identity-authn.md §5）。
 type AuthService struct {
@@ -179,6 +187,7 @@ type AuthService struct {
 	temporaryPasswordLength int
 	deleteReauthWindow      time.Duration
 	passwordPolicyFor       func(merchantID string) PasswordPolicy
+	loginGate               LoginGate
 }
 
 // mfaEnabled 报告当前端别是否允许 MFA（BIZ-03）。
@@ -363,8 +372,17 @@ func NewAuthService(cfg AuthServiceConfig) (*AuthService, error) {
 		temporaryPasswordLength: tempPasswordLength,
 		deleteReauthWindow:      deleteReauthWindow,
 		passwordPolicyFor:       cfg.PasswordPolicyFor,
+		loginGate:               cfg.LoginGate,
 	}
 	return svc, nil
+}
+
+// ensureLoginGate 在签发访问令牌前执行准入钩子；未配置时直接通过。
+func (s *AuthService) ensureLoginGate(ctx context.Context, account *domain.Account) error {
+	if s == nil || s.loginGate == nil {
+		return nil
+	}
+	return s.loginGate(ctx, account)
 }
 
 // withinTx 在事务中执行 fn；未配置 UnitOfWork 时直接执行（内存仓储无法回滚）。
@@ -1441,6 +1459,9 @@ func (s *AuthService) createSession(
 	device domain.DeviceInfo,
 	traceID string,
 ) (LoginResult, error) {
+	if err := s.ensureLoginGate(ctx, account); err != nil {
+		return LoginResult{}, err
+	}
 	if err := s.evictFamilies(ctx, account, now, traceID); err != nil {
 		return LoginResult{}, err
 	}
@@ -1570,6 +1591,10 @@ func (s *AuthService) issueNewSession(
 	now time.Time,
 	device domain.DeviceInfo,
 ) (TokenPair, string, *SessionState, error) {
+	// 准入失败不得推进设备 Touch，避免无权限刷新仍改写会话状态。
+	if err := s.ensureLoginGate(ctx, account); err != nil {
+		return TokenPair{}, "", nil, err
+	}
 	family, err := s.sessions.FindFamily(ctx, familyID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) {

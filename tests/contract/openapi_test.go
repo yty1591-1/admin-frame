@@ -30,6 +30,7 @@ var routeExpr = regexp.MustCompile(`mux\.(?:Handle|HandleFunc)\(\s*"(GET|POST|PU
 // specFiles 是业务契约文件（与 check-openapi.sh 的 SPECS 对齐）+ 内部 config-api。
 var specFiles = []string{
 	"api/openapi/admin.yaml",
+	"api/openapi/config.yaml",
 	"api/openapi/biz.yaml",
 	"api/openapi/c.yaml",
 	"api/openapi/internal.yaml",

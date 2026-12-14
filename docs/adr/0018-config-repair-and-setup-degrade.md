@@ -1,8 +1,8 @@
 # ADR-0018：配置中心重配置态与启动降级（repair）
 
-- 状态：Proposed（草案，待评审，2026-11-21）
+- 状态：**Superseded（已被取代，2026-12-11）**——setup-only、安装向导 repair 与 SETUP_TOKEN 主路径由 M4 启动自举 + 配置台治理取代；缺键改为 fail-fast。探测降级（ready→failed）与 `reset-defaults` 自愈仍可保留。见 [`../standards/config-standards.md`](../standards/config-standards.md) §4。
 - 日期：2026-11-21
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)（本 ADR 修订其「dev 自动播种」）、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0017](0017-config-center-install-state.md)、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
 
 ## 背景
 
@@ -27,7 +27,7 @@ ADR-0017 把 prod-like 的首次配置收敛成「安装态 + setup token」，�
 6. **首次安装全量可配置**：新增目录 API，返回 6 个 namespace（platform / iam / identity / audit / tenant / notification）的 `KeySpec` 元数据——类型、默认值、是否必填、枚举、区间、正则、说明、是否敏感、是否热更、是否弃用；向导按目录渲染分域表单，默认值预填，留空即默认。服务端仍用 `Registry.ValidateValues` 做整体校验，不信任前端。
 7. **敏感项自动生成 + 可选覆盖**：`Sensitive` 键默认按 `SecretRule` 自动生成并写入信封加密存储；允许向导填写覆盖值（同样加密入库）；任何接口都不回显明文或密文。
 8. **补齐写入保持不可变**：repair 为阻塞键生成新的 item version 与新的 release（`reason=install-repair`），再以指针 CAS 切换；不原地修改历史版本，回滚语义与普通发布一致。
-9. **非阻塞变更不进向导**：带默认值的新键由 `reconcileMissingDefaults` 自动入快照；运行期改值走 `/admin/v1/configs/*`，不需要 setup token，也不受安装态限制。
+9. **非阻塞变更不进向导**：带默认值的新键由 `reconcileMissingDefaults` 自动入快照；运行期改值走 `/config/v1/*`，不需要 setup token，也不受安装态限制。
 10. **所有环境共用一条安装路径**：删除「dev 自动播种并直接 ready」分支，`NewConfigAPI` 一律只 `EnsureState(pending)`，由安装向导（`begin → apply → complete`）完成播种；`RequireSetupTokenConfigured` 对所有环境都要求 `CONFIG_INSTALL_SETUP_TOKEN`，缺失即启动失败。dev/test 的便利性由本地脚本提供（账号内固定 token + 启动时自动驱动向导），而不是由后端保留第二条代码路径。`ready` 之后每次启动仍做幂等 `bootstrap`/`bootstrapSecrets`（补齐新增键），与旧 dev 行为一致。
 
 ## 状态机

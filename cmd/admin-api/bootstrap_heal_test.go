@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/admin-frame/admin-frame/cmd/internal/configboot"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 )
 
 // snapshotConfigAPI 在 fakeConfigAPI 的基础上补出配置快照与自愈重置两个端点，
@@ -19,7 +20,7 @@ import (
 // configboot.Load 的 HTTP 拉取与 configboot.ResetInvalidValues 的上报。
 type snapshotConfigAPI struct {
 	mu     sync.Mutex
-	values map[string]string
+	values map[string]json.RawMessage
 	// level 是 log.level 的声明默认值：重置时把它写回快照，模拟 config-api 生效。
 	level string
 
@@ -31,11 +32,6 @@ type snapshotConfigAPI struct {
 
 func (f *snapshotConfigAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case r.URL.Path == "/internal/v1/install/status":
-		writeJSON(w, http.StatusOK, map[string]any{
-			"code": 0,
-			"data": map[string]any{"env": "dev", "status": "ready"},
-		})
 	case r.URL.Path == "/internal/v1/configs/repair/reset-defaults":
 		f.handleReset(w, r)
 	case strings.HasPrefix(r.URL.Path, "/internal/v1/configs/"):
@@ -49,16 +45,17 @@ func (f *snapshotConfigAPI) handleSnapshot(w http.ResponseWriter, r *http.Reques
 	namespace := strings.TrimPrefix(r.URL.Path, "/internal/v1/configs/dev/")
 	f.mu.Lock()
 	f.pulls++
-	values := make(map[string]string, len(f.values))
+	values := make(map[string]json.RawMessage, len(f.values))
 	for key, value := range f.values {
-		values[key] = value
+		values[key] = append(json.RawMessage(nil), value...)
 	}
 	f.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"code": 0,
 		"data": map[string]any{
 			"env": "dev", "namespace": namespace,
-			"release_id": 1, "release_no": 1, "pointer_version": 1,
+			"schema_version": 2,
+			"release_id":     "1", "release_no": 1, "pointer_version": 1,
 			"release_key": "1:1", "values": values,
 		},
 	})
@@ -83,7 +80,7 @@ func (f *snapshotConfigAPI) handleReset(w http.ResponseWriter, r *http.Request) 
 	}
 	for _, ref := range body.Refs {
 		if ref == "platform/log.level" {
-			f.values["log.level"] = f.level
+			f.values["log.level"] = configboot.JSONString(f.level)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -115,7 +112,7 @@ func setConfigAPIEnv(t *testing.T, baseURL string) {
 	t.Setenv("CONFIG_API_MTLS", "off")
 }
 
-func specDefaults(t *testing.T) map[string]string {
+func specDefaults(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
 	values, err := configboot.BuildSpecDefaultValues()
 	if err != nil {
@@ -127,8 +124,8 @@ func specDefaults(t *testing.T) map[string]string {
 	return values
 }
 
-func cloneValues(values map[string]string) map[string]string {
-	out := make(map[string]string, len(values))
+func cloneValues(values map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(values))
 	for key, value := range values {
 		out[key] = value
 	}
@@ -136,9 +133,9 @@ func cloneValues(values map[string]string) map[string]string {
 }
 
 // levelParse 用 log.level 的枚举语义模拟 pkg/config 的校验：只接受声明默认值。
-func levelParse(valid string) func(map[string]string) error {
-	return func(values map[string]string) error {
-		if got := strings.TrimSpace(values["log.level"]); got != valid {
+func levelParse(valid string) func(map[string]json.RawMessage) error {
+	return func(values map[string]json.RawMessage) error {
+		if got := strings.TrimSpace(configclient.ValueAsString(values["log.level"])); got != valid {
 			return fmt.Errorf("config: invalid config: config validation failed: log.level: unsupported value %q", got)
 		}
 		return nil
@@ -146,8 +143,8 @@ func levelParse(valid string) func(map[string]string) error {
 }
 
 // driverParse 模拟「键存在但为空」的必填校验失败。
-func driverParse(values map[string]string) error {
-	if strings.TrimSpace(values["db.driver"]) == "" {
+func driverParse(values map[string]json.RawMessage) error {
+	if strings.TrimSpace(configclient.ValueAsString(values["db.driver"])) == "" {
 		return fmt.Errorf("config: invalid config: config validation failed: db.driver is required")
 	}
 	return nil
@@ -155,12 +152,12 @@ func driverParse(values map[string]string) error {
 
 func TestHealStartupConfigResetsInvalidValuesAndReloads(t *testing.T) {
 	defaults := specDefaults(t)
-	level := defaults["log.level"]
+	level := configclient.ValueAsString(defaults["log.level"])
 	if level == "" {
 		t.Fatal("log.level 缺少声明默认值，夹具不可用")
 	}
 	values := cloneValues(defaults)
-	values["log.level"] = "verbose"
+	values["log.level"] = configboot.JSONString("verbose")
 
 	api := &snapshotConfigAPI{values: values, level: level}
 	srv := httptest.NewServer(api)
@@ -211,7 +208,7 @@ func TestHealStartupConfigReportsMissingValues(t *testing.T) {
 	values := cloneValues(defaults)
 	delete(values, "db.driver")
 
-	api := &snapshotConfigAPI{values: values, level: defaults["log.level"]}
+	api := &snapshotConfigAPI{values: values, level: configclient.ValueAsString(defaults["log.level"])}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
 	setConfigAPIEnv(t, srv.URL)
@@ -246,15 +243,15 @@ func TestHealStartupConfigReportsMissingValues(t *testing.T) {
 func TestHealStartupConfigKeepsFailFastWhenResetFails(t *testing.T) {
 	defaults := specDefaults(t)
 	values := cloneValues(defaults)
-	values["log.level"] = "verbose"
+	values["log.level"] = configboot.JSONString("verbose")
 
-	api := &snapshotConfigAPI{values: values, level: defaults["log.level"], resetFail: true}
+	api := &snapshotConfigAPI{values: values, level: configclient.ValueAsString(defaults["log.level"]), resetFail: true}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
 	setConfigAPIEnv(t, srv.URL)
 
 	ctx := context.Background()
-	parse := levelParse(defaults["log.level"])
+	parse := levelParse(configclient.ValueAsString(defaults["log.level"]))
 	boot, err := configboot.Load(ctx)
 	if err != nil {
 		t.Fatalf("configboot.Load: %v", err)
@@ -278,14 +275,14 @@ func TestHealStartupConfigKeepsFailFastWhenResetFails(t *testing.T) {
 
 func TestHealStartupConfigStaysFailFastWhenUndiagnosable(t *testing.T) {
 	defaults := specDefaults(t)
-	api := &snapshotConfigAPI{values: cloneValues(defaults), level: defaults["log.level"]}
+	api := &snapshotConfigAPI{values: cloneValues(defaults), level: configclient.ValueAsString(defaults["log.level"])}
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
 	setConfigAPIEnv(t, srv.URL)
 
 	ctx := context.Background()
 	// 文案里没有键名、重置任何单键也救不回来：判不出就保持 fail-fast。
-	parse := func(map[string]string) error {
+	parse := func(map[string]json.RawMessage) error {
 		return fmt.Errorf("config: invalid config: config validation failed: unsupported combination of storage settings")
 	}
 	boot, err := configboot.Load(ctx)

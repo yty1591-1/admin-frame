@@ -1,0 +1,544 @@
+# M1-3：配置中心管理端 Schema（仅 A 端）。
+#
+# 敏感项（sensitive=true）的明文不进入管理面：Item / ItemVersion 响应
+# 只返回 value_hash，value 字段不出现。时间均为 UTC RFC3339。
+components:
+  schemas:
+    ConfigOverview:
+      type: object
+      description: 配置台概览计数。命名空间数来自代码声明，其余三项按 env 跨命名空间统计。
+      required: [item_total, namespaces, active_secrets, pending_releases]
+      properties:
+        item_total:
+          type: integer
+          description: 当前环境配置项总数。
+        namespaces:
+          type: integer
+          description: 代码声明的命名空间数。
+        active_secrets:
+          type: integer
+          description: 当前环境 status=active 的密钥数。
+        pending_releases:
+          type: integer
+          description: 当前环境 status=draft 的发布单数。
+
+    ConfigNamespace:
+      type: object
+      description: 代码 key spec 已声明的 namespace 及其键数量。
+      properties:
+        namespace:
+          type: string
+          description: 小写命名空间标识（如 platform、identity）。
+          example: platform
+        title:
+          type: string
+          description: 中文名，用于命名空间条提示。未单独登记时回退为 namespace 本身。
+          example: 平台与基础设施
+        key_count:
+          type: integer
+          description: 该 namespace 已声明的键数量。
+      required: [namespace, title, key_count]
+
+    ConfigNamespaceListData:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigNamespace"
+        total:
+          type: integer
+
+    ConfigValueType:
+      type: string
+      description: 配置值类型；array/map/object 为复合类型。
+      enum: [string, int, number, bool, duration, json, array, map, object]
+
+    ConfigScalarValueType:
+      type: string
+      description: 可用于 array 元素 / map 值 / object 子字段的标量类型。
+      enum: [string, int, number, bool, duration]
+
+    ConfigObjectField:
+      type: object
+      description: object 类型的子字段声明（不嵌套 array/map/object）。
+      required: [name, value_type]
+      properties:
+        name:
+          type: string
+        value_type:
+          $ref: "#/components/schemas/ConfigScalarValueType"
+        required:
+          type: boolean
+        enum:
+          type: array
+          items:
+            type: string
+        min_int:
+          type: integer
+          format: int64
+        max_int:
+          type: integer
+          format: int64
+        min_number:
+          type: number
+        max_number:
+          type: number
+        pattern:
+          type: string
+
+    ConfigDeclaredKey:
+      type: object
+      description: 代码 key spec 声明（不含敏感默认值）。
+      properties:
+        key:
+          type: string
+        group:
+          type: string
+          description: 分组，配置项页按它折叠。未显式声明时取键名最后一个点之前的部分。
+        value_type:
+          $ref: "#/components/schemas/ConfigValueType"
+        default:
+          description: 代码默认值（任意 JSON）；敏感键省略或为空。
+          nullable: true
+        description:
+          type: string
+        owner:
+          type: string
+        reload_mode:
+          type: string
+          enum: [startup, hot]
+          description: KeySpec 声明的 reloadable 枚举（CFG-02）。
+        hot_whitelist:
+          type: boolean
+          description: |
+            是否属于 ADR-0015 运行期热更白名单（HotKeySet）。
+            仅 true 时发布后可在刷新周期内热更；false 表示需重启进程才生效。
+        sensitive:
+          type: boolean
+        required:
+          type: boolean
+        deprecated:
+          type: boolean
+        enum:
+          type: array
+          items:
+            type: string
+        related_keys:
+          type: array
+          items:
+            type: string
+          description: 仅 bool 键使用。开关为 true 时这些键必须非空。
+        element_type:
+          allOf:
+            - $ref: "#/components/schemas/ConfigScalarValueType"
+          description: 仅 value_type=array 有意义。
+        map_value_type:
+          allOf:
+            - $ref: "#/components/schemas/ConfigScalarValueType"
+          description: 仅 value_type=map 有意义。
+        unique_items:
+          type: boolean
+          description: 仅 array；为 true 时按 canonical JSON 去重。
+        min_items:
+          type: integer
+          description: 仅 array 长度下界。
+        max_items:
+          type: integer
+          description: 仅 array 长度上界。
+        min_keys:
+          type: integer
+          description: 仅 map 键数量下界。
+        max_keys:
+          type: integer
+          description: 仅 map 键数量上界。
+        object_fields:
+          type: array
+          description: 仅 value_type=object 有意义。
+          items:
+            $ref: "#/components/schemas/ConfigObjectField"
+      required: [key, group, value_type, description, owner, reload_mode, hot_whitelist, sensitive, required, deprecated]
+
+    ConfigDeclaredKeyListData:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigDeclaredKey"
+        total:
+          type: integer
+
+    ConfigItem:
+      type: object
+      description: |
+        配置键元数据。敏感项不返回 value。
+        详情返回 value_hash；列表仅在 include_value=true 时对非敏感项返回 value 与 value_hash。
+      properties:
+        id:
+          type: string
+        env:
+          type: string
+          enum: [local, dev, test, staging, prod]
+        namespace:
+          type: string
+        key:
+          type: string
+          description: 小写点分配置键（如 http.timeout）。
+        value_type:
+          $ref: "#/components/schemas/ConfigValueType"
+        description:
+          type: string
+        owner:
+          type: string
+        status:
+          type: string
+          enum: [draft, active, deprecated, archived]
+        current_version:
+          type: integer
+          format: int64
+          description: 最近一次写入的版本号；0 表示尚无值。
+        version:
+          type: integer
+          format: int64
+          description: 元数据乐观锁版本。
+        sensitive:
+          type: boolean
+          description: true 时不返回 value。详情仍返回 value_hash；列表不返回 value 与 value_hash。
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_by:
+          type: string
+        updated_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        value_hash:
+          type: string
+          description: 当前版本值的 SHA-256。详情含敏感项也返回；列表仅 include_value=true 的非敏感项返回。
+        value:
+          description: |
+            仅非敏感项返回当前值（任意 JSON）。列表还要求 include_value=true。
+            敏感项不出现该字段。
+          nullable: true
+      required:
+        - id
+        - env
+        - namespace
+        - key
+        - value_type
+        - status
+        - current_version
+        - version
+        - sensitive
+        - created_by
+        - updated_by
+        - created_at
+        - updated_at
+
+    ConfigItemListData:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigItem"
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    ConfigItemCreate:
+      type: object
+      required: [env, namespace, key]
+      properties:
+        env:
+          type: string
+          enum: [local, dev, test, staging, prod]
+        namespace:
+          type: string
+        key:
+          type: string
+          description: 必须已在代码 key spec 声明；未声明返回 40000。
+        value:
+          description: 可选初始值（任意 JSON）；提供时同时写入版本 1。
+          nullable: true
+        description:
+          type: string
+        owner:
+          type: string
+        status:
+          type: string
+          enum: [draft, active, deprecated, archived]
+          default: draft
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        change_summary:
+          type: string
+
+    ConfigItemUpdate:
+      type: object
+      required: [value]
+      properties:
+        value:
+          description: 只追加新版本，不原地修改；任意 JSON。
+        change_summary:
+          type: string
+        expected_version:
+          type: integer
+          format: int64
+          description: 元数据乐观锁版本；不匹配返回 40900。
+
+    ConfigItemTransition:
+      type: object
+      required: [to]
+      properties:
+        to:
+          type: string
+          enum: [draft, active, deprecated, archived]
+          description: 目标治理状态；须符合状态机（如 active→deprecated→archived）。
+        expected_version:
+          type: integer
+          format: int64
+          description: 元数据乐观锁版本；不匹配返回 40900。
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: to=archived 时必填，写入审计。
+
+    ConfigItemVersion:
+      type: object
+      description: |
+        不可变版本快照。列表与单版本都返回非敏感项的 value；
+        敏感项不出现 value。
+      properties:
+        id:
+          type: string
+        item_id:
+          type: string
+        version:
+          type: integer
+          format: int64
+        value_hash:
+          type: string
+          description: 值的 SHA-256；敏感项也返回。
+        change_summary:
+          type: string
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        value:
+          description: 列表与单版本都返回（任意 JSON）。仅非敏感项出现；敏感项不出现该字段。
+          nullable: true
+      required: [id, item_id, version, value_hash, created_by, created_at]
+
+    ConfigItemVersionListData:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigItemVersion"
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    ConfigReleaseItem:
+      type: object
+      description: 发布快照中的一条键版本映射；只含摘要，不含明文。
+      properties:
+        item_id:
+          type: string
+        item_version:
+          type: integer
+          format: int64
+        config_key:
+          type: string
+        value_hash:
+          type: string
+      required: [item_id, item_version, config_key, value_hash]
+
+    ConfigRelease:
+      type: object
+      description: 不可变发布快照头；生效切换只改释放指针。无审批流。
+      properties:
+        id:
+          type: string
+        env:
+          type: string
+          enum: [local, dev, test, staging, prod]
+        namespace:
+          type: string
+        release_no:
+          type: integer
+          format: int64
+        name:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [draft, active, superseded, rolled_back, cancelled]
+        strategy:
+          type: string
+          enum: [all, percentage, tenant_list, channel_list, instance_list]
+          description: M1 只产生 all（发布即全量生效）；其余取值保留给 P1，当前服务端不会签发。
+        target_rule_json:
+          type: string
+          description: 灰度规则 JSON；M1 恒为空，为 P1 预留。
+        snapshot_hash:
+          type: string
+        snapshot_size:
+          type: integer
+        snapshot_key_id:
+          type: string
+          description: 快照签名 Ed25519 密钥版本；未配置签名密钥时省略。
+        snapshot_signature:
+          type: string
+          description: 快照 Ed25519 签名（base64）；未配置签名密钥时省略。
+        based_on_release_id:
+          type: string
+          nullable: true
+          description: 回滚产生的发布单指向被恢复的历史快照 ID。
+        created_by:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        item_count:
+          type: integer
+          description: 快照成员条数。列表不返回 items，用本字段展示条目数。
+        items:
+          type: array
+          description: 仅详情返回。
+          items:
+            $ref: "#/components/schemas/ConfigReleaseItem"
+      required:
+        - id
+        - env
+        - namespace
+        - release_no
+        - name
+        - status
+        - strategy
+        - snapshot_hash
+        - snapshot_size
+        - created_by
+        - created_at
+        - updated_at
+        - item_count
+
+    ConfigReleaseListData:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigRelease"
+        total:
+          type: integer
+        page:
+          type: integer
+        page_size:
+          type: integer
+
+    ConfigReleaseEntry:
+      type: object
+      required: [item_id, item_version]
+      properties:
+        item_id:
+          type: string
+        item_version:
+          type: integer
+          format: int64
+
+    ConfigReleaseCreate:
+      type: object
+      required: [env, namespace, name, entries]
+      properties:
+        env:
+          type: string
+          enum: [local, dev, test, staging, prod]
+        namespace:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        strategy:
+          type: string
+          enum: [all]
+          default: all
+          description: M1 仅支持 all（全量发布）；percentage / tenant_list / channel_list / instance_list 为 P1，传入即 40000。
+        target_rule_json:
+          type: string
+          description: 灰度规则 JSON；M1 不接受，仅为 P1 预留字段。
+        entries:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/ConfigReleaseEntry"
+        based_on_release_id:
+          type: string
+          nullable: true
+
+    ConfigReleasePublish:
+      type: object
+      properties:
+        expected_pointer_version:
+          type: integer
+          format: int64
+          nullable: true
+          description: 释放指针乐观锁；不匹配返回 40900。
+
+    ConfigReleaseRollback:
+      type: object
+      required: [reason]
+      properties:
+        expected_pointer_version:
+          type: integer
+          format: int64
+          nullable: true
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 回滚原因，写入审计。
+
+    ConfigReleaseCancel:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 取消原因；写入审计。

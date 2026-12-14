@@ -339,7 +339,12 @@ func (g *LoginGuard) unlockExpired(ctx context.Context, account *domain.Account,
 }
 
 // lockAccount 锁定账号；版本冲突时重读并重试一次，仍冲突按「并发方已处理」返回。
+//
+// 根账号永不因登录失败自动锁定（§9.4）；失败计数仍写入尝试表，仅跳过状态迁移。
 func (g *LoginGuard) lockAccount(ctx context.Context, account *domain.Account, now time.Time) (bool, error) {
+	if account != nil && account.IsRoot {
+		return false, nil
+	}
 	candidate := *account
 	if err := candidate.Lock(now.Add(g.policy.Duration), now); err != nil {
 		return false, err

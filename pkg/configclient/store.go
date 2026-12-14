@@ -8,6 +8,15 @@ import (
 	"path/filepath"
 )
 
+// discardInvalidSchema 在 schema_version 不合规时删除缓存文件。
+func discardInvalidSchema(path string, snapshot Snapshot) error {
+	if snapshot.SchemaVersion == RequiredSchemaVersion {
+		return nil
+	}
+	_ = os.Remove(path)
+	return ErrSnapshotSchemaVersion
+}
+
 // SnapshotStore 持久化快照，供中心不可用时冷启动兜底（CC-F-37 / ADR-0016）。
 type SnapshotStore interface {
 	Load(ctx context.Context) (Snapshot, error)
@@ -55,6 +64,9 @@ func (f *FileStore) Load(_ context.Context) (Snapshot, error) {
 	var snapshot Snapshot
 	if err := json.Unmarshal(raw, &snapshot); err != nil {
 		return Snapshot{}, fmt.Errorf("configclient: decode snapshot file: %w", err)
+	}
+	if err := discardInvalidSchema(f.Path, snapshot); err != nil {
+		return Snapshot{}, err
 	}
 	return snapshot, nil
 }

@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -51,12 +52,12 @@ type Options[T any] struct {
 	EnvPathAllowlist []string
 	// LookupEnv 读取环境变量；nil 时使用 os.LookupEnv。
 	LookupEnv func(key string) (value string, ok bool)
-	// Values 返回配置中心快照的扁平取值（yaml 路径 → 字符串）。
+	// Values 返回配置中心快照的扁平取值（yaml 路径 → 原生 JSON）。
 	//
 	// 在默认值与可选文件之后、白名单环境变量之前覆盖（CFG-04：配置中心 >
 	// 代码默认值；db/redis 基础设施 env 作为补充通道可再覆盖）。
 	// nil 表示不接入配置中心；返回错误则整体加载失败。
-	Values func() (map[string]string, error)
+	Values func() (map[string]json.RawMessage, error)
 	// AllowMissingFiles 允许 opts.Files 中的文件不存在（无文件启动）。
 	//
 	// 仅跳过顶层文件缺失；include 缺失仍然报错，避免静默丢模块。开启后

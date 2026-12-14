@@ -39,7 +39,7 @@ func NewSQLReader(db *sql.DB, table string) (*SQLReader, error) {
 }
 
 // selectColumns 是审计事件查询列，顺序与 scanEvent 一一对应。
-const selectColumns = `event_id, action, actor_id, actor_type, channel, merchant_id,
+const selectColumns = `event_id, action, actor_id, actor_name, actor_type, channel, merchant_id,
 	resource_type, resource_id, outcome, occurred_at, trace_id, service, reason, attrs`
 
 // List 按条件分页返回事件，按 occurred_at 倒序。
@@ -152,7 +152,33 @@ func (r *SQLReader) buildWhere(filter domain.Filter) (where string, args []any) 
 			args = append(args, value)
 		}
 	}
+	if prefix := strings.TrimSpace(filter.ActionPrefix); prefix != "" {
+		conditions = append(conditions, `action LIKE ? ESCAPE '\\'`)
+		args = append(args, escapeLike(prefix)+"%")
+	}
+	if keyword := strings.TrimSpace(filter.ResourceKeyword); keyword != "" {
+		conditions = append(conditions, `(INSTR(LOWER(resource_id), LOWER(?)) > 0
+			OR INSTR(LOWER(IFNULL(JSON_UNQUOTE(JSON_EXTRACT(attrs, '$.resource_path')), '')), LOWER(?)) > 0)`)
+		args = append(args, keyword, keyword)
+	}
+	if name := strings.TrimSpace(filter.ActorName); name != "" {
+		// 精确匹配且忽略大小写，与契约 / domain.Filter 注释一致。
+		conditions = append(conditions, "LOWER(actor_name) = LOWER(?)")
+		args = append(args, name)
+	}
 	return strings.Join(conditions, " AND "), args
+}
+
+// escapeLike 转义 LIKE 通配符。前缀匹配只应匹配字面前缀。
+func escapeLike(value string) string {
+	var b strings.Builder
+	for _, r := range value {
+		if r == '\\' || r == '%' || r == '_' {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // table 返回实际查询表名。
@@ -173,18 +199,20 @@ func scanEvent(row rowScanner) (audit.Event, error) {
 	var (
 		event      audit.Event
 		actorType  sql.NullString
+		actorName  sql.NullString
 		reason     sql.NullString
 		attrs      []byte
 		outcomeRaw string
 	)
 	if err := row.Scan(
-		&event.EventID, &event.Action, &event.ActorID, &actorType, &event.Channel, &event.MerchantID,
+		&event.EventID, &event.Action, &event.ActorID, &actorName, &actorType, &event.Channel, &event.MerchantID,
 		&event.ResourceType, &event.ResourceID, &outcomeRaw, &event.OccurredAt,
 		&event.TraceID, &event.Service, &reason, &attrs,
 	); err != nil {
 		return audit.Event{}, fmt.Errorf("scan audit event: %w", err)
 	}
 	event.ActorType = actorType.String
+	event.ActorName = actorName.String
 	event.Reason = reason.String
 	event.Outcome = audit.Outcome(outcomeRaw)
 	if len(attrs) > 0 {

@@ -57,6 +57,12 @@ spec:
             - name: http
               containerPort: {{ $w.port }}
               protocol: TCP
+            {{- if and (eq $key "config") $w.consolePort }}
+            # 配置台控制台面（浏览器）；内部拉配置仍走 http 端口。
+            - name: console
+              containerPort: {{ $w.consolePort }}
+              protocol: TCP
+            {{- end }}
             {{- if and $w.tunnel $w.tunnel.enabled }}
             # 机器人网关 mTLS 隧道端口：只在显式启用时暴露。
             - name: robot-tunnel
@@ -90,7 +96,6 @@ spec:
           resources:
             {{- toYaml $w.resources | nindent 12 }}
           {{- $ccEnabled := and $root.Values.configCenter.enabled (ne $key "config") }}
-          {{- $installTok := and (eq $key "config") $root.Values.configCenter.installSetupToken.secretName }}
           {{- $tunnelTLS := and $w.tunnel $w.tunnel.enabled (($w.tunnel).tls).secretName }}
           {{- $tunnelServer := and $w.tunnel $w.tunnel.enabled }}
           {{- $tunnelChart := (($root.Values.workloads).tunnel) }}
@@ -111,6 +116,10 @@ spec:
             {{- if or $tunnelServer (eq $key "admin") }}
             - name: ROBOT_TUNNEL_AFFINITY
               value: {{ $root.Values.robotTunnelAffinity.mode | quote }}
+            {{- end }}
+            {{- if and (eq $key "config") $w.consolePort }}
+            - name: CONFIG_API_CONSOLE_ADDR
+              value: {{ printf ":%d" (int $w.consolePort) | quote }}
             {{- end }}
             {{- with $root.Values.env }}
             {{- toYaml . | nindent 12 }}
@@ -144,13 +153,6 @@ spec:
             {{- end }}
             - name: CONFIGCENTER_CACHE_DIR
               value: {{ $root.Values.configCenter.cacheDir | quote }}
-            {{- end }}
-            {{- if $installTok }}
-            - name: CONFIG_INSTALL_SETUP_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $root.Values.configCenter.installSetupToken.secretName }}
-                  key: {{ $root.Values.configCenter.installSetupToken.key | default "setup_token" }}
             {{- end }}
             {{- if $tunnelClient }}
             # 亲和开启时，此Service仅提供注册表查询入口，随后直连目标Pod。

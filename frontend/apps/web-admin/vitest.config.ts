@@ -38,7 +38,6 @@ export default defineConfig({
       reporter: ['text-summary', 'json-summary'],
       reportsDirectory: './.coverage',
       include: [
-        'src/api/configcenter/errors.ts',
         'src/api/idempotency.ts',
         'src/router/access.ts',
         'src/store/auth.ts',

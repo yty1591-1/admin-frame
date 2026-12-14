@@ -1,8 +1,8 @@
 # ADR-0017：配置中心 prod-like 首次安装态
 
-- 状态：Accepted（已接受，2026-11-21）；**部分修订**：dev/test 自动播种已由 [ADR-0018](0018-config-repair-and-setup-degrade.md) 决策 10 取消（所有环境统一走安装向导）
+- 状态：**Superseded（已被取代，2026-12-11）**——安装 HTTP / SETUP_TOKEN / 向导主路径由模块字段规划 M4 启动自举取代；见 [`../standards/config-standards.md`](../standards/config-standards.md) §4 与 [`../plans/configcenter/module-config-field-plan.md`](../plans/configcenter/module-config-field-plan.md) M4。安装态表可暂留为内部就绪标记。
 - 日期：2026-11-21
-- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
+- 关联：[ADR-0013](0013-config-center-in-process-snapshot.md)、[ADR-0016](0016-config-service-pull-model.md)、[ADR-0018](0018-config-repair-and-setup-degrade.md)、[`../CONFIG_STANDARDS.md`](../standards/config-standards.md) §4、[`../config-center-plan.md`](../plans/configcenter/config-center-plan.md) D16
 
 ## 背景
 

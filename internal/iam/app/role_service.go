@@ -11,6 +11,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/iam/domain"
 	"github.com/admin-frame/admin-frame/internal/shared/apperr"
 	"github.com/admin-frame/admin-frame/internal/shared/audit"
+	"github.com/admin-frame/admin-frame/internal/shared/authz"
 	"github.com/admin-frame/admin-frame/pkg/id"
 )
 
@@ -141,6 +142,9 @@ func (s *RoleService) CreateRole(ctx context.Context, cmd CreateRoleCommand) (*d
 	parentID := strings.TrimSpace(cmd.ParentID)
 	if strings.TrimSpace(cmd.Actor) == "" {
 		return nil, apperr.BadRequest("actor is required")
+	}
+	if strings.TrimSpace(cmd.Code) == authz.RoleCodeSystemAdmin {
+		return nil, apperr.Forbidden("system_admin role is immutable")
 	}
 	if len(cmd.Permissions) > s.limits.MaxPermissionsPerRole {
 		return nil, apperr.BadRequest("permissions exceed iam.limits.max_permissions_per_role")
@@ -291,6 +295,9 @@ func (s *RoleService) UpdateRole(ctx context.Context, cmd UpdateRoleCommand) (*d
 	if err != nil {
 		return nil, err
 	}
+	if isSystemAdminRole(role) {
+		return nil, denySystemAdminRoleWrite(ctx, s.recorder, s.audit, role, cmd.Actor, opUpdate, cmd.Reason)
+	}
 	operation := opUpdate
 	previousParent := role.ParentID
 	if cmd.Name != nil || cmd.Description != nil {
@@ -383,6 +390,9 @@ func (s *RoleService) ReplacePermissions(ctx context.Context, cmd ReplacePermiss
 	if err != nil {
 		return nil, domain.PermissionChange{}, err
 	}
+	if isSystemAdminRole(role) {
+		return nil, domain.PermissionChange{}, denySystemAdminRoleWrite(ctx, s.recorder, s.audit, role, cmd.Actor, opReplacePermission, cmd.Reason)
+	}
 	if role.Type == domain.RoleTypeBreakglass {
 		// 破玻璃角色不持有权限点：超级权限只由快照在审批有效期内展开，
 		// 允许写入权限点会把临时超级权限变成永久授权。
@@ -440,12 +450,18 @@ type CloneRoleCommand struct {
 
 // CloneRole 复制角色权限与数据范围，新角色默认停用，必须显式启用后才参与鉴权。
 func (s *RoleService) CloneRole(ctx context.Context, cmd CloneRoleCommand) (*domain.Role, error) {
+	if strings.TrimSpace(cmd.Code) == authz.RoleCodeSystemAdmin {
+		return nil, apperr.Forbidden("system_admin role is immutable")
+	}
 	source, err := s.roles.FindByID(ctx, cmd.SourceID)
 	if err != nil {
 		return nil, err
 	}
 	if source.IsDeleted() {
 		return nil, apperr.NotFound("role not found")
+	}
+	if isSystemAdminRole(source) {
+		return nil, denySystemAdminRoleWrite(ctx, s.recorder, s.audit, source, cmd.Actor, opClone, "")
 	}
 	roleID, err := s.ids.NextString()
 	if err != nil {
@@ -501,6 +517,9 @@ func (s *RoleService) DeleteRole(ctx context.Context, cmd DeleteRoleCommand) err
 	role, err := roleForGrant(ctx, s.roles, cmd.ID, cmd.Version)
 	if err != nil {
 		return err
+	}
+	if isSystemAdminRole(role) {
+		return denySystemAdminRoleWrite(ctx, s.recorder, s.audit, role, cmd.Actor, opDelete, cmd.Reason)
 	}
 	if s.limits.RequireReason && strings.TrimSpace(cmd.Reason) == "" {
 		return apperr.BadRequest("reason is required")

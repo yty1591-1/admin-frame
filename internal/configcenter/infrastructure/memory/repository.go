@@ -43,7 +43,6 @@ type store struct {
 	releases   map[int64]domain.Release
 	releaseNos map[string]int64
 	relItems   map[int64][]domain.ReleaseItem
-	reviews    map[int64][]domain.ReleaseReview
 	pointers   map[string]domain.Pointer
 	installs   map[string]domain.InstallState
 }
@@ -56,7 +55,6 @@ func newStore() *store {
 		releases:   make(map[int64]domain.Release),
 		releaseNos: make(map[string]int64),
 		relItems:   make(map[int64][]domain.ReleaseItem),
-		reviews:    make(map[int64][]domain.ReleaseReview),
 		pointers:   make(map[string]domain.Pointer),
 		installs:   make(map[string]domain.InstallState),
 	}
@@ -117,16 +115,22 @@ func (r *itemRepository) GetByKey(_ context.Context, env, namespace, key string)
 	return cloneItem(r.store.items[id]), nil
 }
 
-// List 按状态过滤列出配置键，按 key 升序稳定分页；status 为空表示全部。
-func (r *itemRepository) List(_ context.Context, env, namespace string, status domain.ItemStatus, limit, offset int) ([]domain.Item, int, error) {
+// List 按状态与关键字过滤列出配置键，按 key 升序稳定分页；status 为空表示全部。
+func (r *itemRepository) List(_ context.Context, filter domain.ItemListFilter, limit, offset int) ([]domain.Item, int, error) {
 	r.store.mu.RLock()
 	defer r.store.mu.RUnlock()
+	keyword := strings.ToLower(strings.TrimSpace(filter.Keyword))
 	all := make([]domain.Item, 0, len(r.store.items))
 	for _, item := range r.store.items {
-		if item.Env != env || item.Namespace != namespace {
+		if item.Env != filter.Env || item.Namespace != filter.Namespace {
 			continue
 		}
-		if status != "" && item.Status != status {
+		if filter.Status != "" && item.Status != filter.Status {
+			continue
+		}
+		if keyword != "" &&
+			!strings.Contains(strings.ToLower(item.Key), keyword) &&
+			!strings.Contains(strings.ToLower(item.Description), keyword) {
 			continue
 		}
 		all = append(all, cloneItem(item))
@@ -138,6 +142,19 @@ func (r *itemRepository) List(_ context.Context, env, namespace string, status d
 		return all[i].Key < all[j].Key
 	})
 	return paginate(all, limit, offset)
+}
+
+// CountByEnv 统计某环境下的配置项数量，跨命名空间。
+func (r *itemRepository) CountByEnv(_ context.Context, env string) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, item := range r.store.items {
+		if item.Env == env {
+			total++
+		}
+	}
+	return total, nil
 }
 
 // UpdateCAS 以 expectedVersion 做乐观锁更新；版本不匹配返回 domain.ErrVersionConflict。
@@ -190,6 +207,22 @@ func (r *itemRepository) GetVersion(_ context.Context, itemID, version int64) (d
 		}
 	}
 	return domain.ItemVersion{}, domain.ErrNotFound
+}
+
+// CurrentValues 按 (item_id, version) 批量读取版本值。
+func (r *itemRepository) CurrentValues(_ context.Context, refs []domain.VersionRef) (map[int64]domain.ItemVersion, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	out := make(map[int64]domain.ItemVersion, len(refs))
+	for _, ref := range refs {
+		for _, existing := range r.store.versions[ref.ItemID] {
+			if existing.Version == ref.Version {
+				out[ref.ItemID] = existing
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // ListVersions 按版本升序列出并稳定分页。
@@ -280,6 +313,23 @@ func (r *releaseRepository) List(_ context.Context, filter domain.ReleaseListFil
 	return paginate(all, limit, offset)
 }
 
+// CountByEnv 统计某环境下指定状态的发布单数量，跨命名空间。
+func (r *releaseRepository) CountByEnv(_ context.Context, env string, status domain.ReleaseStatus) (int, error) {
+	r.store.mu.RLock()
+	defer r.store.mu.RUnlock()
+	total := 0
+	for _, release := range r.store.releases {
+		if release.Env != env {
+			continue
+		}
+		if status != "" && release.Status != status {
+			continue
+		}
+		total++
+	}
+	return total, nil
+}
+
 // NextReleaseNo 返回同 (env, namespace) 的下一个候选发布号。
 func (r *releaseRepository) NextReleaseNo(_ context.Context, env, namespace string) (int64, error) {
 	r.store.mu.RLock()
@@ -310,15 +360,10 @@ func (r *releaseRepository) Transition(_ context.Context, id int64, from, to dom
 	}
 	release.Status = to
 	release.UpdatedAt = at
-	switch to {
-	case domain.ReleaseStatusPendingReview:
-		release.SubmittedBy = actor
-	case domain.ReleaseStatusApproved:
-		release.ApprovedBy = actor
-		release.ApprovedAt = timePtr(at)
-	case domain.ReleaseStatusActive:
+	if to == domain.ReleaseStatusActive {
 		release.PublishedAt = timePtr(at)
 	}
+	_ = actor // 接口保留 actor；状态迁移本身不写主体列
 	r.store.releases[id] = release
 	return nil
 }
@@ -345,33 +390,6 @@ func (r *releaseRepository) ListItems(_ context.Context, releaseID int64) ([]dom
 	items := append([]domain.ReleaseItem(nil), r.store.relItems[releaseID]...)
 	sort.Slice(items, func(i, j int) bool { return items[i].ItemID < items[j].ItemID })
 	return items, nil
-}
-
-// AppendReview 追加审批记录；ID 冲突返回 domain.ErrDuplicateKey。
-func (r *releaseRepository) AppendReview(_ context.Context, review domain.ReleaseReview) error {
-	r.store.mu.Lock()
-	defer r.store.mu.Unlock()
-	for _, existing := range r.store.reviews[review.ReleaseID] {
-		if existing.ID == review.ID {
-			return domain.ErrDuplicateKey
-		}
-	}
-	r.store.reviews[review.ReleaseID] = append(r.store.reviews[review.ReleaseID], review)
-	return nil
-}
-
-// ListReviews 返回审批记录（按 created_at、id 升序）。
-func (r *releaseRepository) ListReviews(_ context.Context, releaseID int64) ([]domain.ReleaseReview, error) {
-	r.store.mu.RLock()
-	defer r.store.mu.RUnlock()
-	reviews := append([]domain.ReleaseReview(nil), r.store.reviews[releaseID]...)
-	sort.Slice(reviews, func(i, j int) bool {
-		if reviews[i].CreatedAt.Equal(reviews[j].CreatedAt) {
-			return reviews[i].ID < reviews[j].ID
-		}
-		return reviews[i].CreatedAt.Before(reviews[j].CreatedAt)
-	})
-	return reviews, nil
 }
 
 // pointerRepository 实现 domain.PointerRepository。
@@ -459,7 +477,6 @@ func cloneItem(item domain.Item) domain.Item {
 
 func cloneRelease(release domain.Release) domain.Release {
 	release.BasedOnReleaseID = cloneInt64(release.BasedOnReleaseID)
-	release.ApprovedAt = cloneTime(release.ApprovedAt)
 	release.PublishedAt = cloneTime(release.PublishedAt)
 	return release
 }

@@ -35,7 +35,7 @@ func TestRefreshLoggerDedupsPerNamespace(t *testing.T) {
 			Loaded: true,
 			Snapshot: configclient.Snapshot{
 				Env: "prod", Namespace: ns, ReleaseID: release, ReleaseNo: 1,
-				Values: map[string]string{"k": "v"},
+				Values: jsonStringValues(map[string]string{"k": "v"}),
 			},
 		})
 	}
@@ -85,8 +85,9 @@ func TestNewRefreshClientWithoutSource(t *testing.T) {
 
 func TestRefreshClientLoadsSnapshot(t *testing.T) {
 	snapshot := configclient.Snapshot{
-		Env: "dev", Namespace: "platform", ReleaseID: 1, ReleaseNo: 1,
-		Values: map[string]string{"server.addr": ":9000"},
+		SchemaVersion: configclient.RequiredSchemaVersion,
+		Env:           "dev", Namespace: "platform", ReleaseID: 1, ReleaseNo: 1,
+		Values: jsonStringValues(map[string]string{"server.addr": ":9000"}),
 	}
 	client, err := NewRefreshClient(RefreshConfig{
 		Source: &fakeRefreshSource{snapshot: snapshot},
@@ -105,8 +106,9 @@ func TestRefreshClientLoadsSnapshot(t *testing.T) {
 
 func TestRunRefreshStopsOnContextCancel(t *testing.T) {
 	snapshot := configclient.Snapshot{
-		Env: "dev", Namespace: "platform", ReleaseID: 1,
-		Values: map[string]string{"server.addr": ":9000"},
+		SchemaVersion: configclient.RequiredSchemaVersion,
+		Env:           "dev", Namespace: "platform", ReleaseID: 1,
+		Values: jsonStringValues(map[string]string{"server.addr": ":9000"}),
 	}
 	client, err := NewRefreshClient(RefreshConfig{
 		Source: &fakeRefreshSource{snapshot: snapshot},

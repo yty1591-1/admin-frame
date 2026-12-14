@@ -37,17 +37,32 @@ internal-v1-configs-env-namespace:
                   properties:
                     data:
                       type: object
-                      required: [env, namespace, release_id, release_no, release_key, values]
+                      required:
+                        [
+                          schema_version,
+                          env,
+                          namespace,
+                          release_id,
+                          release_no,
+                          release_key,
+                          values,
+                        ]
                       properties:
+                        schema_version:
+                          type: integer
+                          description: |
+                            快照契约版本。当前为 2：values 为任意 JSON（非展示文本）。
+                          enum: [2]
                         env: { type: string }
                         namespace: { type: string }
-                        release_id: { type: integer, format: int64 }
+                        release_id: { type: string }
                         release_no: { type: integer, format: int64 }
                         pointer_version: { type: integer, format: int64 }
                         release_key: { type: string }
                         values:
                           type: object
-                          additionalProperties: { type: string }
+                          description: 非敏感配置键到任意 JSON 值的映射。
+                          additionalProperties: {}
                         generated_at: { type: string, format: date-time }
       "304":
         description: release_key unchanged

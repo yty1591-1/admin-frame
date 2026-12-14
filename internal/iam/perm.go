@@ -11,6 +11,9 @@ type PermissionCode string
 // String 返回权限码字面量，便于日志、错误信息与测试断言。
 func (c PermissionCode) String() string { return string(c) }
 
+// AudienceConfigConsole 是配置台访问令牌的 JWT aud；与管理台 admin 令牌互不认。
+const AudienceConfigConsole = "config-console"
+
 // 权限点目录基线。命名规则：
 //   - 全小写，段间以 ":" 分隔，2～4 段；
 //   - 禁止通配符 "*"（超级权限只由 breakglass 角色在审批有效期内动态展开）；
@@ -104,20 +107,18 @@ const (
 	PermAuditRead PermissionCode = "audit:read"
 	// PermDataExport 批量导出业务数据。
 	PermDataExport PermissionCode = "data:export"
+	// PermConfigConsoleAccess 登录配置台（签发 config-console 令牌闸门）。
+	PermConfigConsoleAccess PermissionCode = "config:console:access"
 	// PermConfigRead 查看运行时配置。
 	PermConfigRead PermissionCode = "config:read"
 	// PermConfigWrite 修改运行时配置。
 	PermConfigWrite PermissionCode = "config:write"
 	// PermConfigPublish 发布配置 Release。
 	PermConfigPublish PermissionCode = "config:publish"
-	// PermConfigApprove 审批配置发布。
-	PermConfigApprove PermissionCode = "config:approve"
 	// PermConfigSecretRead 查看业务密钥元数据（不含明文）。
 	PermConfigSecretRead PermissionCode = "config:secret:read" //nolint:gosec // G101: 权限码常量，非凭据。
 	// PermConfigSecretWrite 创建、轮换、吊销业务密钥（明文一次性输入）。
 	PermConfigSecretWrite PermissionCode = "config:secret:write" //nolint:gosec // G101: 权限码常量，非凭据。
-	// PermConfigSecretApprove 审批业务密钥变更。
-	PermConfigSecretApprove PermissionCode = "config:secret:approve" //nolint:gosec // G101: 权限码常量，非凭据。
 	// PermTenantRead 查看租户（ENT-09）。
 	PermTenantRead PermissionCode = "tenant:read"
 	// PermTenantWrite 创建租户与变更租户状态（ENT-09）。

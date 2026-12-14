@@ -54,7 +54,8 @@ type JWTConfig struct {
 	Alg string `yaml:"alg"`
 	// Issuer 期望的 iss；必填。
 	Issuer string `yaml:"issuer"`
-	// Audience 期望的 aud 列表；必填且须包含进程 channel。
+	// Audience 期望的 aud 列表；必填。端别隔离另靠 token channel 声明与
+	// AuthMW ExpectedChannel；配置台可使用独立 aud（如 config-console）。
 	Audience []string `yaml:"audience"`
 	// Leeway 校验时钟偏移容忍；默认 0。
 	Leeway time.Duration `yaml:"leeway"`
@@ -74,9 +75,10 @@ type JWTConfig struct {
 	Clock jwt.Clock `yaml:"-"`
 }
 
-// Validate 校验 JWT 配置与进程 channel 的一致性（CFG-03 / SEC-04）。
+// Validate 校验 JWT 配置完备性（CFG-03 / SEC-04）。
 //
-// 错误文本只包含字段路径，不回显密钥取值。
+// channel 保留给调用方对齐 AuthMW ExpectedChannel；aud 与 channel 可不同
+// （配置台独立 audience）。错误文本只含字段路径，不回显密钥取值。
 func (c JWTConfig) Validate(channel string) error {
 	var errs []error
 	alg := c.normalizedAlg()
@@ -90,8 +92,16 @@ func (c JWTConfig) Validate(channel string) error {
 	}
 	if len(c.Audience) == 0 {
 		errs = append(errs, fmt.Errorf("auth.jwt.audience is required when auth.mode=jwt"))
-	} else if !containsFold(c.Audience, channel) {
-		errs = append(errs, fmt.Errorf("auth.jwt.audience must contain channel %q", channel))
+	} else {
+		for i, aud := range c.Audience {
+			if strings.TrimSpace(aud) == "" {
+				errs = append(errs, fmt.Errorf("auth.jwt.audience[%d] must not be empty", i))
+				break
+			}
+		}
+	}
+	if strings.TrimSpace(channel) == "" {
+		errs = append(errs, fmt.Errorf("auth.jwt validate requires non-empty channel"))
 	}
 	if c.Leeway < 0 {
 		errs = append(errs, fmt.Errorf("auth.jwt.leeway must be >= 0"))
@@ -172,16 +182,6 @@ func (c JWTConfig) validateHMACKeys() error {
 		}
 	}
 	return nil
-}
-
-// containsFold 报告列表是否包含目标值（大小写不敏感）。
-func containsFold(items []string, target string) bool {
-	for _, item := range items {
-		if strings.EqualFold(strings.TrimSpace(item), target) {
-			return true
-		}
-	}
-	return false
 }
 
 // RevocationChecker 由身份域实现，security 只依赖该接口（S-07）。

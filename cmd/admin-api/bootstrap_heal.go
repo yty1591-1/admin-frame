@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"strings"
@@ -33,9 +34,9 @@ type startupHeal struct {
 func healStartupConfig(
 	ctx context.Context,
 	boot *configboot.Result,
-	values map[string]string,
+	values map[string]json.RawMessage,
 	cause error,
-	parse func(map[string]string) error,
+	parse func(map[string]json.RawMessage) error,
 	reload func(context.Context) (*configboot.Result, error),
 ) startupHeal {
 	if gaps, ok := configboot.DiagnoseMissingValues(values, parse); ok {

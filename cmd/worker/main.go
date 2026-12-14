@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -75,38 +76,34 @@ func run(replayDLQ string, sweepCertifications bool, robotSweep robotSessionSwee
 	// prod-like 快照含 auth.mode=jwt；Validate 前须注入 secretclient 解析的签名密钥。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；解析失败不在此退出，
 	// 交由 Opening 阶段按 opts 判定（worker 无降级，缺凭据即 fail-fast）。
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
 	redisPassword, _ := secretruntime.ResolveRedisPasswordFromEnv(ctx, boot.Env)
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		// worker 是 Outbox Relay 独占宿主，进程级强制 async.enabled=true；
 		// 与 service/channel/addr/env 同属进程身份证，须在 Validate 前注入（CC-R-01）。
 		values := configboot.WithProcessIdentity(boot.Values, configboot.ProcessIdentity{
 			Service: "worker", Channel: "worker", Env: boot.Env, Addr: ":8090",
 		})
-		values["async.enabled"] = "true"
+		values["async.enabled"] = configboot.JSONBool(true)
 		configboot.ApplyChannelProcessDefaults(values, boot.Env, "worker")
 		configboot.ApplyDeployOverlays(values)
-		values[secretruntime.JWTSecretValueKey] = jwtSecret
+		values[secretruntime.JWTSecretValueKey] = configboot.JSONString(jwtSecret)
 		if storageAK != "" {
-			values[secretruntime.StorageS3AccessKeyValueKey] = storageAK
+			values[secretruntime.StorageS3AccessKeyValueKey] = configboot.JSONString(storageAK)
 		}
 		if storageSK != "" {
-			values[secretruntime.StorageS3SecretKeyValueKey] = storageSK
+			values[secretruntime.StorageS3SecretKeyValueKey] = configboot.JSONString(storageSK)
 		}
 		if redisPassword != "" {
-			values[secretruntime.RedisPasswordValueKey] = redisPassword
+			values[secretruntime.RedisPasswordValueKey] = configboot.JSONString(redisPassword)
 		}
 		if asyncBrokerURL != "" {
-			values[secretruntime.AsyncBrokerURLValueKey] = asyncBrokerURL
+			values[secretruntime.AsyncBrokerURLValueKey] = configboot.JSONString(asyncBrokerURL)
 		}
 		// 缺必填键时 fail-fast：worker 无法自行修复，等 admin 向导补齐（ADR-0018）。
 		if err := configboot.RequireComplete("worker", values); err != nil {
@@ -304,9 +301,8 @@ func startWorkerHTTP(
 			return
 		}
 		if boot != nil && boot.ConfigAPIURL != "" {
-			st, err := configboot.FetchInstallStatus(pingCtx, boot.ConfigAPIURL, boot.HTTPClient)
-			if err != nil || !configboot.IsInstallReady(st.Status) {
-				http.Error(w, "config center install not ready", http.StatusServiceUnavailable)
+			if err := configboot.PingConfigAPIReady(pingCtx, boot.ConfigAPIURL, boot.HTTPClient); err != nil {
+				http.Error(w, "config-api not ready", http.StatusServiceUnavailable)
 				return
 			}
 		}

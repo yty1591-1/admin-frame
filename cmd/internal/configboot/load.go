@@ -3,6 +3,7 @@ package configboot
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,10 +18,10 @@ import (
 
 // Result 是启动拉取结果。
 type Result struct {
-	Values map[string]string
+	Values map[string]json.RawMessage
 	Client *configclient.Client
 	Env    string
-	// InstallPending 为 true 时表示配置中心尚未 ready；Values 来自代码默认值兜底。
+	// InstallPending 已废弃：启动自举后不再以安装态兜底；字段保留为兼容旧调用，恒为 false。
 	InstallPending bool
 	HTTPClient     *http.Client
 	ConfigAPIURL   string
@@ -28,7 +29,8 @@ type Result struct {
 
 // Load 拉取配置：远端成功写缓存；失败读缓存；都没有则返回错误。
 //
-// ADR-0017：若安装态非 ready，允许用 key spec 默认值完成进程监听（InstallPending=true）。
+// M4：不再查询安装态 HTTP；config-api 启动自举未完成时由拉取失败 fail-fast，
+// 运维应检查配置台与部署变量。
 func Load(ctx context.Context) (*Result, error) {
 	base := strings.TrimSpace(os.Getenv("CONFIG_API_URL"))
 	identity := strings.TrimSpace(os.Getenv("CONFIG_SERVICE_IDENTITY"))
@@ -43,20 +45,6 @@ func Load(ctx context.Context) (*Result, error) {
 	httpClient, err := secretruntime.LoadClientHTTPFromEnvFor(env)
 	if err != nil {
 		return nil, err
-	}
-
-	statusCtx, statusCancel := context.WithTimeout(ctx, 2*time.Second)
-	installStatus, statusErr := FetchInstallStatus(statusCtx, base, httpClient)
-	statusCancel()
-	if statusErr == nil && !IsInstallReady(installStatus.Status) {
-		values, buildErr := BuildSpecDefaultValues()
-		if buildErr != nil {
-			return nil, fmt.Errorf("configboot: build defaults while install pending: %w", buildErr)
-		}
-		return &Result{
-			Values: values, Env: env, InstallPending: true,
-			HTTPClient: httpClient, ConfigAPIURL: base,
-		}, nil
 	}
 
 	source, err := configclient.NewHTTPSource(configclient.HTTPSourceConfig{
@@ -122,39 +110,44 @@ type ProcessIdentity struct {
 }
 
 // WithProcessIdentity 把进程身份证合并进拉取结果；须在 Validate 前调用。
-func WithProcessIdentity(values map[string]string, id ProcessIdentity) map[string]string {
-	out := make(map[string]string, len(values)+5)
+func WithProcessIdentity(values map[string]json.RawMessage, id ProcessIdentity) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(values)+5)
 	for key, value := range values {
-		out[key] = value
+		out[key] = append(json.RawMessage(nil), value...)
 	}
 	if env := strings.TrimSpace(id.Env); env != "" {
-		out["env"] = env
+		out["env"] = jsonString(env)
 	}
 	if service := strings.TrimSpace(id.Service); service != "" {
-		out["service"] = service
+		out["service"] = jsonString(service)
 	}
 	if channel := strings.TrimSpace(id.Channel); channel != "" {
-		out["channel"] = channel
-		if strings.TrimSpace(out["auth.expected_channel"]) == "" {
-			out["auth.expected_channel"] = channel
+		out["channel"] = jsonString(channel)
+		if rawEmpty(out["auth.expected_channel"]) {
+			out["auth.expected_channel"] = jsonString(channel)
 		}
 	}
 	if addr := strings.TrimSpace(id.Addr); addr != "" {
 		// 监听地址属部署身份：进程声明优先于快照（附录 B）。
-		out["addr"] = addr
-		out["server.addr"] = addr
+		out["addr"] = jsonString(addr)
+		out["server.addr"] = jsonString(addr)
 	}
 	return out
 }
 
 // SetIfEmpty 仅在快照未提供时写入进程默认值（CC-R-15）。
-func SetIfEmpty(values map[string]string, key, value string) {
+func SetIfEmpty(values map[string]json.RawMessage, key string, value json.RawMessage) {
 	if values == nil || strings.TrimSpace(key) == "" {
 		return
 	}
-	if strings.TrimSpace(values[key]) == "" {
-		values[key] = value
+	if rawEmpty(values[key]) {
+		values[key] = append(json.RawMessage(nil), value...)
 	}
+}
+
+// SetStringIfEmpty 写入 JSON 字符串字面量形式的进程默认值。
+func SetStringIfEmpty(values map[string]json.RawMessage, key, value string) {
+	SetIfEmpty(values, key, jsonString(value))
 }
 
 // ApplyChannelProcessDefaults 为端别强制项补齐快照缺失值。
@@ -172,50 +165,75 @@ func SetIfEmpty(values map[string]string, key, value string) {
 // 所以 iam.mode 对 admin/biz 不是「生产才要开」的开关，而是端别固有前提：
 // 非 prod-like 用 SetIfEmpty 让快照可显式覆盖（例如测试里故意测降级路径），
 // prod-like 仍强制赋值。c / worker 不在此列，保持 off。
-func ApplyChannelProcessDefaults(values map[string]string, env, channel string) {
+func ApplyChannelProcessDefaults(values map[string]json.RawMessage, env, channel string) {
 	if values == nil {
 		return
 	}
 	ch := strings.TrimSpace(channel)
 	if !platformconfig.IsProdLikeEnv(env) {
 		if ch == "admin" || ch == "biz" {
-			SetIfEmpty(values, "iam.mode", "enforce")
+			SetStringIfEmpty(values, "iam.mode", "enforce")
 		}
 		return
 	}
-	SetIfEmpty(values, "auth.mode", "jwt")
-	SetIfEmpty(values, "auth.jwt.alg", "HS256")
-	SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
+	SetStringIfEmpty(values, "auth.mode", "jwt")
+	SetStringIfEmpty(values, "auth.jwt.alg", "HS256")
+	SetStringIfEmpty(values, "auth.jwt.issuer", "admin-frame")
 	SetIfEmpty(values, "auth.jwt.audience",
-		`["admin","biz","c","worker","internal"]`)
+		json.RawMessage(`["admin","biz","c","worker","internal"]`))
 
 	switch strings.TrimSpace(channel) {
 	case "admin", "biz":
 		// 与 identity.enabled 同理：共享快照是 KeySpec 跨端安全默认值
 		// （approval=false / cache=memory），admin/biz 在 prod 必须强制覆盖，
 		// 不能 SetIfEmpty（否则永远吃到快照默认值，Validate 失败）。
-		values["iam.mode"] = "enforce"
-		values["iam.approval.enabled"] = "true"
-		values["iam.cache.driver"] = "redis"
+		values["iam.mode"] = jsonString("enforce")
+		values["iam.approval.enabled"] = json.RawMessage(`true`)
+		values["iam.cache.driver"] = jsonString("redis")
 		// prod-like 播种 identity.mfa.admin_required=true（A 端门禁）；
 		// biz 进程必须关掉，否则 Validate 拒绝 channel=biz。
 		if strings.TrimSpace(channel) == "biz" {
-			values["identity.mfa.admin_required"] = "false"
+			values["identity.mfa.admin_required"] = json.RawMessage(`false`)
 		}
 	case "c":
 		// 共享快照默认 sms.enabled=false / driver=memory；C 端 prod 必须强制覆盖。
-		values["identity.sms.enabled"] = "true"
-		values["identity.sms.driver"] = "aliyun"
-		SetIfEmpty(values, "identity.sms.template_id", "bootstrap-placeholder")
-		SetIfEmpty(values, "identity.sms.sign_name", "bootstrap-placeholder")
-		if strings.TrimSpace(values["identity.sms.daily_budget"]) == "" ||
-			strings.TrimSpace(values["identity.sms.daily_budget"]) == "0" {
-			values["identity.sms.daily_budget"] = "1000"
+		values["identity.sms.enabled"] = json.RawMessage(`true`)
+		values["identity.sms.driver"] = jsonString("aliyun")
+		SetStringIfEmpty(values, "identity.sms.template_id", "bootstrap-placeholder")
+		SetStringIfEmpty(values, "identity.sms.sign_name", "bootstrap-placeholder")
+		budget := configclient.ValueAsString(values["identity.sms.daily_budget"])
+		if strings.TrimSpace(budget) == "" || strings.TrimSpace(budget) == "0" {
+			values["identity.sms.daily_budget"] = json.RawMessage(`1000`)
 		}
-		values["identity.mfa.admin_required"] = "false"
+		values["identity.mfa.admin_required"] = json.RawMessage(`false`)
 	case "worker":
-		values["identity.mfa.admin_required"] = "false"
+		values["identity.mfa.admin_required"] = json.RawMessage(`false`)
 	}
+}
+
+// JSONString 将 Go 字符串编码为 JSON 字符串字面量，供进程补齐 Values 使用。
+func JSONString(value string) json.RawMessage {
+	return jsonString(value)
+}
+
+// JSONBool 将布尔值编码为 JSON true/false。
+func JSONBool(value bool) json.RawMessage {
+	if value {
+		return json.RawMessage(`true`)
+	}
+	return json.RawMessage(`false`)
+}
+
+func jsonString(value string) json.RawMessage {
+	b, err := json.Marshal(value)
+	if err != nil {
+		return json.RawMessage(`""`)
+	}
+	return b
+}
+
+func rawEmpty(raw json.RawMessage) bool {
+	return strings.TrimSpace(configclient.ValueAsString(raw)) == ""
 }
 
 func namespacesFromEnv() []string {

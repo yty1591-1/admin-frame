@@ -43,7 +43,7 @@ func TestPlatformCatalog(t *testing.T) {
 	if !ok {
 		t.Fatal("iam.mode must be declared")
 	}
-	if mode.Default != "" || mode.Required {
+	if len(mode.Default) != 0 || mode.Required {
 		t.Fatalf("iam.mode must stay undeclared by default: %+v", mode)
 	}
 
@@ -74,7 +74,7 @@ func assertKeySpec(t *testing.T, keySpec domain.KeySpec) {
 	if keySpec.Sensitive && keySpec.SecretRule == nil {
 		t.Fatalf("sensitive key %s must declare secret_rule (M2)", keySpec.Key)
 	}
-	if keySpec.Default != "" {
+	if len(keySpec.Default) != 0 {
 		if err := keySpec.ValidateValue(keySpec.Default); err != nil {
 			t.Fatalf("default of %s is invalid: %v", keySpec.Key, err)
 		}
@@ -113,6 +113,36 @@ func TestPlatformCatalogExcludesSecrets(t *testing.T) {
 	}
 }
 
+func TestPlatformUpgradedCompositeKeys(t *testing.T) {
+	registry, err := spec.Platform()
+	if err != nil {
+		t.Fatalf("platform registry: %v", err)
+	}
+	audience, ok := registry.Lookup(spec.NamespacePlatform, "auth.jwt.audience")
+	if !ok || audience.ValueType != domain.ValueTypeArray ||
+		audience.ElementType != domain.ValueTypeString || !audience.UniqueItems {
+		t.Fatalf("auth.jwt.audience upgrade mismatch: %+v", audience)
+	}
+	scopes, ok := registry.Lookup(spec.NamespaceIdentity, "identity.m2m.allowed_scopes")
+	if !ok || scopes.ValueType != domain.ValueTypeArray ||
+		scopes.ElementType != domain.ValueTypeString || !scopes.UniqueItems {
+		t.Fatalf("allowed_scopes upgrade mismatch: %+v", scopes)
+	}
+	roleMap, ok := registry.Lookup(spec.NamespaceIdentity, "identity.scim.group_role_map")
+	if !ok || roleMap.ValueType != domain.ValueTypeMap ||
+		roleMap.MapValueType != domain.ValueTypeString {
+		t.Fatalf("group_role_map upgrade mismatch: %+v", roleMap)
+	}
+	categories, ok := registry.Lookup(spec.NamespaceFilestore, "filestore.allowed_categories")
+	if !ok || categories.ValueType != domain.ValueTypeArray ||
+		categories.ElementType != domain.ValueTypeString || !categories.UniqueItems {
+		t.Fatalf("allowed_categories upgrade mismatch: %+v", categories)
+	}
+	if _, ok := registry.Lookup("test", "demo.endpoint"); ok {
+		t.Fatal("object fixture must not enter production Platform registry")
+	}
+}
+
 func TestPlatformDefaultsExcludeRequiredKeys(t *testing.T) {
 	registry, err := spec.Platform()
 	if err != nil {
@@ -122,7 +152,7 @@ func TestPlatformDefaultsExcludeRequiredKeys(t *testing.T) {
 	if _, ok := defaults["auth.jwt.issuer"]; ok {
 		t.Fatal("required key auth.jwt.issuer must not be seeded")
 	}
-	if defaults["server.addr"] != ":8080" || defaults["log.level"] != "info" {
+	if string(defaults["server.addr"]) != `":8080"` || string(defaults["log.level"]) != `"info"` {
 		t.Fatalf("unexpected defaults: %+v", defaults)
 	}
 

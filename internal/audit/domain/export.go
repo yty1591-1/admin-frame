@@ -52,48 +52,57 @@ func (s ExportStatus) Terminal() bool {
 // 时间统一存 RFC3339（UTC），避免不同驱动的时区解析差异；Limit/Offset 不入库，
 // 执行时按 audit.export.max_rows 重新收敛。
 type FilterSnapshot struct {
-	From         time.Time `json:"from"`
-	To           time.Time `json:"to"`
-	ActorID      string    `json:"actor_id,omitempty"`
-	Action       string    `json:"action,omitempty"`
-	Channel      string    `json:"channel,omitempty"`
-	Outcome      string    `json:"outcome,omitempty"`
-	MerchantID   string    `json:"merchant_id,omitempty"`
-	ResourceType string    `json:"resource_type,omitempty"`
-	ResourceID   string    `json:"resource_id,omitempty"`
-	TraceID      string    `json:"trace_id,omitempty"`
+	From            time.Time `json:"from"`
+	To              time.Time `json:"to"`
+	ActorID         string    `json:"actor_id,omitempty"`
+	Action          string    `json:"action,omitempty"`
+	ActionPrefix    string    `json:"action_prefix,omitempty"`
+	ActorName       string    `json:"actor_name,omitempty"`
+	ResourceKeyword string    `json:"resource_keyword,omitempty"`
+	Channel         string    `json:"channel,omitempty"`
+	Outcome         string    `json:"outcome,omitempty"`
+	MerchantID      string    `json:"merchant_id,omitempty"`
+	ResourceType    string    `json:"resource_type,omitempty"`
+	ResourceID      string    `json:"resource_id,omitempty"`
+	TraceID         string    `json:"trace_id,omitempty"`
 }
 
 // Snapshot 把查询条件转为可持久化快照。
 func Snapshot(filter Filter) FilterSnapshot {
 	return FilterSnapshot{
-		From:         filter.From.UTC(),
-		To:           filter.To.UTC(),
-		ActorID:      filter.ActorID,
-		Action:       filter.Action,
-		Channel:      filter.Channel,
-		Outcome:      filter.Outcome,
-		MerchantID:   filter.MerchantID,
-		ResourceType: filter.ResourceType,
-		ResourceID:   filter.ResourceID,
-		TraceID:      filter.TraceID,
+		From:            filter.From.UTC(),
+		To:              filter.To.UTC(),
+		ActorID:         filter.ActorID,
+		Action:          filter.Action,
+		ActionPrefix:    filter.ActionPrefix,
+		ActorName:       filter.ActorName,
+		ResourceKeyword: filter.ResourceKeyword,
+		Channel:         filter.Channel,
+		Outcome:         filter.Outcome,
+		MerchantID:      filter.MerchantID,
+		ResourceType:    filter.ResourceType,
+		ResourceID:      filter.ResourceID,
+		TraceID:         filter.TraceID,
 	}
 }
 
 // Filter 还原为查询条件；limit 由执行方按配置给定。
 func (s FilterSnapshot) Filter(limit int) Filter {
 	return Filter{
-		From:         s.From,
-		To:           s.To,
-		ActorID:      s.ActorID,
-		Action:       s.Action,
-		Channel:      s.Channel,
-		Outcome:      s.Outcome,
-		MerchantID:   s.MerchantID,
-		ResourceType: s.ResourceType,
-		ResourceID:   s.ResourceID,
-		TraceID:      s.TraceID,
-		Limit:        limit,
+		From:            s.From,
+		To:              s.To,
+		ActorID:         s.ActorID,
+		Action:          s.Action,
+		ActionPrefix:    s.ActionPrefix,
+		ActorName:       s.ActorName,
+		ResourceKeyword: s.ResourceKeyword,
+		Channel:         s.Channel,
+		Outcome:         s.Outcome,
+		MerchantID:      s.MerchantID,
+		ResourceType:    s.ResourceType,
+		ResourceID:      s.ResourceID,
+		TraceID:         s.TraceID,
+		Limit:           limit,
 	}
 }
 

@@ -1,10 +1,10 @@
 # 配置中心管理台接口与字段设计（web-config）
 
 > **状态**：已评审通过（2026-12-09），生效中。
-> **适用范围**：`frontend/apps/web-config` 五个页面（概览、配置项、发布单、审计；版本历史并入配置项抽屉）所需的 A 端管理接口 `/admin/v1/configs/*` 与审计查询 `/admin/v1/audit/events`，以及配置台登录鉴权与超级管理员引导（§9）。
+> **适用范围**：`frontend/apps/web-config` 五个页面（概览、配置项、发布单、审计；版本历史并入配置项抽屉）所需的配置台接口 `/config/v1/*` 与审计查询 `/admin/v1/audit/events`，以及配置台登录鉴权与超级管理员引导（§9）。
 > **承载进程**：目标态由 **config-api 控制台面**承载上述接口与登录接口，admin-api 不再注册配置管理路由；其它服务取配置的方式不变（§9.1）。
 > **效力**：前端联调与后端改造的依据。与 [配置中心规划与评审](../../plans/configcenter/config-center-plan.md) §6.7「M0 冻结契约」冲突的条目已在本文拍板，实施时按 §7 同步修订 OpenAPI 与规划文档。
-> **关联**：OpenAPI `api/openapi/paths/admin/configcenter.yaml`、`api/openapi/schemas/admin/configcenter.yaml`；后端路由 `internal/configcenter/transport/admin/router.go`；前端 mock `frontend/apps/web-config/src/api/configcenter/*`；设计稿 `designs/config-center/config-center.pen`（Spec 帧）。
+> **关联**：OpenAPI `api/openapi/config.yaml`、`api/openapi/paths/config/configcenter.yaml`、`api/openapi/schemas/config/configcenter.yaml`；后端路由 `internal/configcenter/transport/admin/router.go`；前端 mock `frontend/apps/web-config/src/api/configcenter/*`；设计稿 `designs/config-center/config-center.pen`（Spec 帧）。
 
 ## 0. 结论摘要
 
@@ -63,7 +63,7 @@
 ### 2.3 时间与编码
 
 - 时间字段一律 RFC 3339 UTC 字符串（如 `2026-12-07T08:20:00.000Z`），前端按 Asia/Shanghai 显示到分钟。
-- 主键是雪花 ID，**JSON 中一律以字符串传输（已定）**，与 iam、tenant、notification 等域一致。配置中心现状是 `int64` 数字（OpenAPI `type: integer`），需改为字符串，属契约变更（§7 第 17 项）；请求路径与请求体里的 ID 同样按字符串处理。前端类型由 `number` 改为 `string`。
+- 主键是雪花 ID，**JSON 中一律以字符串传输（已定，§7 第 17 项已落地）**，与 iam、tenant、notification 等域一致。配置台契约 `4.0.0` / 内部面 `2.0.0`：雪花 ID 为 `type: string`；乐观锁 `version`、`release_no`、`item_version`、指针版本等计数仍为 integer。
 
 ### 2.4 错误码
 
@@ -95,8 +95,6 @@
 | `config:console:access`（新增） | 登录配置台；无此码不签发令牌（§9.2） |
 
 - 无权限的按钮**直接不渲染**，不画禁用态。前端从当前用户权限码列表判断。
-- `config:approve`、`config:secret:approve` 随审批流一起下线（§7）。
-
 ### 2.6 写操作原因
 
 - 回滚、密钥轮换、新增授权、归档、吊销授权必须带原因；原因为空前端不可提交，后端也要校验（返回 `40000`）。
@@ -114,17 +112,33 @@
 - 密钥接口永不返回明文、密文、`nonce`、`wrapped_dek`、`kek_key_id`；只返回指纹、版本、算法、状态与时间。
 - 审计事件的 `reason` / `attrs` 不得包含明文。
 
+### 2.9 快照 schema_version 与值哈希
+
+- 内部拉取与本地灾备快照 JSON **必填** `schema_version`（本期恒为 `2`）。`Values` 为 `map[string]json.RawMessage`（原生 JSON，非字符串包一层）。
+- 缺失或小于 2：客户端丢弃本地缓存并重新拉取；不把旧 `map[string]string` 解读为 typed 值。
+- 迁移 `000066` 将 `value_text` 转为 `value_json` 后，**历史行的 `value_hash` 仍可能是旧文本哈希**；Task 3 对 legacy 展示串的过渡兼容在 `schema_version=2` 后已结束。快照 Load / 发布组装 **必须** 按 `ValueJSON` 重算条目哈希与 `snapshot_hash`，禁止照抄存量 `value_hash`。部署后仍建议对受影响 env/namespace **重新发布或重建生效快照**，把 release 行落成 canonical 哈希；顺序见 [config-center runbook](../../runbooks/config-center.md#原生-json-值模型schema_version2)。
+
 ## 3. 枚举
 
 | 枚举 | 取值 | 中文 | 说明 |
 |---|---|---|---|
 | `env` | `local` `dev` `test` `staging` `prod` | 同值 | 顶部环境切换 |
-| `value_type` | `string` `int` `bool` `duration` `json` | 字符串 / 整数 / 开关 / 时长 / JSON | 决定行内控件：`bool` 开关、`int` 数字框、`json` 弹窗编辑，其余输入框 |
+| `value_type` | `string` `int` `number` `bool` `duration` `json` `array` `map` `object` | 字符串 / 整数 / 小数 / 开关 / 时长 / 开放 JSON / 数组 / 映射 / 对象 | 决定行内控件，见下方控件表；复合类型约束见声明键字段 |
 | `reload_mode` | `hot` `startup` | 热更 / 需重启 | 新建发布单的「生效方式」列与影响面统计 |
+
+配置值统一为**原生 JSON**（非二次转义字符串）：标量按字面量（`string`/`duration` → JSON string；`int`/`number` → JSON number；`bool` → JSON boolean）；`array`/`map`/`object`/`json` 为对应 JSON 结构。`value_hash` = `SHA-256(canonical JSON 字节)`（对象键字典序、无多余空白）。快照线协议必填 `schema_version=2`（见 §2.9）。
+
+| `value_type` | 配置台控件 | 提交形态 |
+|---|---|---|
+| 标量（`string`/`int`/`number`/`bool`/`duration`） | 沿用现有行内控件；有 `enum` 时下拉 | 原生 JSON 字面量 |
+| `json` | 代码弹窗 | 解析后的 JSON 文档 |
+| `array` | 列表编辑器（按 `element_type`）；增删排序；`unique_items` 前端拦截 | JSON 数组 |
+| `map` | 键值表；禁空键 | JSON 对象 |
+| `object` | 按 `object_fields[]` 固定表单；required 标星 | 仅已知字段的 JSON 对象 |
 | 配置项 `status` | `draft` `active` `deprecated` `archived` | 草稿 / 生效 / 废弃 / 归档 | 迁移见 §6.12 |
 | 发布单 `status`（目标态） | `draft` `active` `superseded` `rolled_back` `cancelled` | 草稿 / 已生效 / 已替换 / 已回滚 / 已取消 | `pending_review` `approved` `rejected` 下线 |
 | 发布 `strategy` | `all` | 全量 | 灰度为 P1，本期只有全量 |
-| 密钥 `status` | `draft` `active` `revoked` `destroyed` | 草稿 / 生效 / 已吊销 / 已销毁 | `pending_review` `rejected` 下线 |
+| 密钥 `status` | `draft` `active` `revoked` `destroyed` `cancelled` | 草稿 / 生效 / 已吊销 / 已销毁 / 已取消 | `pending_review` `rejected` 不再产生；存量转 `cancelled` |
 | 密钥版本 `status` | `active` `grace` `revoked` `destroyed` | 生效 / 宽限 / 已吊销 / 已销毁 | 轮换后旧版本进入 `grace` |
 | 密钥 `algorithm` | `random-bytes` `rsa-pem` `fcm-sa-json` | 随机字节 / RSA 密钥对 / FCM 服务账号 | 决定轮换弹窗形态，见 §6.8 |
 | 审计 `outcome` | `success` `failure` 等（以审计域为准） | 成功 / 失败 | 前端只区分成功与否 |
@@ -137,35 +151,34 @@
 
 | # | 方法 | 路径 | 权限 | 用途 | 现状 |
 |---|---|---|---|---|---|
-| 1 | GET | `/admin/v1/configs/namespaces` | `config:read` | 命名空间列表与键数量 | 需改：补 `title` |
-| 2 | GET | `/admin/v1/configs/namespaces/{namespace}/keys` | `config:read` | 代码声明的配置键（元数据） | 需改：补 `group`、`related_keys` |
-| 3 | GET | `/admin/v1/configs/items` | `config:read` | 配置项分页列表 | 需改：支持 `keyword`；支持 `include_value=true` 返回非敏感值；支持 `all=true` 整命名空间返回 |
-| 4 | POST | `/admin/v1/configs/items` | `config:write` | 新建配置键（首版本） | 已有 |
-| 5 | GET | `/admin/v1/configs/items/{id}` | `config:read` | 配置项详情（含当前值） | 已有 |
-| 6 | PUT | `/admin/v1/configs/items/{id}` | `config:write` | 改值，追加新版本 | 已有 |
-| 7 | POST | `/admin/v1/configs/items/{id}/transition` | `config:write` | 状态迁移（含归档） | 需改：补 `reason` |
-| 8 | GET | `/admin/v1/configs/items/{id}/versions` | `config:read` | 版本历史 | 需改：列表返回非敏感 `value`（对比用） |
-| 9 | GET | `/admin/v1/configs/items/{id}/versions/{version}` | `config:read` | 单版本详情 | 已有 |
-| 10 | POST | `/admin/v1/configs/releases` | `config:write` | 创建发布单（草稿） | 已有 |
-| 11 | GET | `/admin/v1/configs/releases` | `config:read` | 发布单分页列表 | 需改：补 `item_count` |
-| 12 | GET | `/admin/v1/configs/releases/{id}` | `config:read` | 发布单详情（含成员） | 需改：`reviews` 字段下线 |
-| 13 | POST | `/admin/v1/configs/releases/{id}/publish` | `config:publish` | 发布，切换生效指针 | 需改：允许从 `draft` 直接发布 |
-| 13b | POST | `/admin/v1/configs/releases/{id}/rollback` | `config:publish` | 回滚到 `{id}` 指向的历史快照（可选任意历史快照） | 需改：`reason` 必填；下线 `break_glass` |
-| 13c | POST | `/admin/v1/configs/releases/{id}/cancel` | `config:write` | 取消草稿 | 已有（前端暂未接入，见 §8） |
-| — | POST | `/admin/v1/configs/releases/{id}/submit` | `config:write` | 送审 | **废弃** |
-| — | POST | `/admin/v1/configs/releases/{id}/approve` | `config:approve` | 审批 | **废弃** |
-| 14 | GET | `/admin/v1/configs/secrets` | `config:secret:read` | 密钥元数据列表 | 需改：补 `algorithm`、`last_rotated_at`；支持 `all=true` |
-| 15 | GET | `/admin/v1/configs/secrets/{id}` | `config:secret:read` | 密钥详情 | 需改：同 #14 |
-| 16 | GET | `/admin/v1/configs/secrets/{id}/versions` | `config:secret:read` | 密钥版本元数据 | 已有 |
-| 17 | POST | `/admin/v1/configs/secrets/{id}/rotate` | `config:secret:write` | 轮换 | 需改：按算法支持生成 / 明文 / 文件三种来源；文件走 `multipart/form-data` |
-| 18 | GET | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 | 需改：只返回未吊销授权 |
-| 19 | POST | `/admin/v1/configs/secrets/{id}/grants` | `config:secret:write` | 新增授权 | 需改：补 `reason` |
-| 20 | POST | `/admin/v1/configs/secrets/{id}/grants/{grant_id}/revoke` | `config:secret:write` | 吊销授权 | 需改：`reason` 必填 |
-| 21 | GET | `/admin/v1/configs/secrets/{id}/accesses` | `config:secret:read` | 解析访问记录 | 已有 |
-| — | POST | `/admin/v1/configs/secrets/{id}/submit` | `config:secret:write` | 送审 | **废弃** |
-| — | POST | `/admin/v1/configs/secrets/{id}/approve` | `config:secret:approve` | 审批 | **废弃** |
+| 1 | GET | `/config/v1/namespaces` | `config:read` | 命名空间列表与键数量 | 需改：补 `title` |
+| 2 | GET | `/config/v1/namespaces/{namespace}/keys` | `config:read` | 代码声明的配置键（元数据） | 需改：补 `group`、`related_keys` |
+| 3 | GET | `/config/v1/items` | `config:read` | 配置项分页列表 | 需改：支持 `keyword`；支持 `include_value=true` 返回非敏感值；支持 `all=true` 整命名空间返回 |
+| 4 | POST | `/config/v1/items` | `config:write` | 新建配置键（首版本） | 已有 |
+| 5 | GET | `/config/v1/items/{id}` | `config:read` | 配置项详情（含当前值） | 已有 |
+| 6 | PUT | `/config/v1/items/{id}` | `config:write` | 改值，追加新版本 | 已有 |
+| 7 | POST | `/config/v1/items/{id}/transition` | `config:write` | 状态迁移（含归档） | 需改：补 `reason` |
+| 8 | GET | `/config/v1/items/{id}/versions` | `config:read` | 版本历史 | 需改：列表返回非敏感 `value`（对比用） |
+| 9 | GET | `/config/v1/items/{id}/versions/{version}` | `config:read` | 单版本详情 | 已有 |
+| 10 | POST | `/config/v1/releases` | `config:write` | 创建发布单（草稿） | 已有 |
+| 11 | GET | `/config/v1/releases` | `config:read` | 发布单分页列表 | 需改：补 `item_count` |
+| 12 | GET | `/config/v1/releases/{id}` | `config:read` | 发布单详情（含成员） | 需改：`reviews` 字段下线 |
+| 13 | POST | `/config/v1/releases/{id}/publish` | `config:publish` | 发布，切换生效指针 | 需改：允许从 `draft` 直接发布 |
+| 13b | POST | `/config/v1/releases/{id}/rollback` | `config:publish` | 回滚到 `{id}` 指向的历史快照（可选任意历史快照） | 需改：`reason` 必填；下线 `break_glass` |
+| 13c | POST | `/config/v1/releases/{id}/cancel` | `config:write` | 取消草稿 | 已有（前端暂未接入，见 §8） |
+| — | POST | `/config/v1/releases/{id}/submit` | `config:write` | 送审 | **废弃** |
+| 14 | GET | `/config/v1/secrets` | `config:secret:read` | 密钥元数据列表 | 需改：补 `algorithm`、`last_rotated_at`；支持 `all=true` |
+| 15 | GET | `/config/v1/secrets/{id}` | `config:secret:read` | 密钥详情 | 需改：同 #14 |
+| 16 | GET | `/config/v1/secrets/{id}/versions` | `config:secret:read` | 密钥版本元数据 | 已有 |
+| 17 | POST | `/config/v1/secrets/{id}/rotate` | `config:secret:write` | 轮换 | 需改：按算法支持生成 / 明文 / 文件三种来源；文件走 `multipart/form-data` |
+| 18 | GET | `/config/v1/secrets/{id}/grants` | `config:secret:read` | 服务授权列表 | 需改：只返回未吊销授权 |
+| 19 | POST | `/config/v1/secrets/{id}/grants` | `config:secret:write` | 新增授权 | 需改：补 `reason` |
+| 20 | POST | `/config/v1/secrets/{id}/grants/{grant_id}/revoke` | `config:secret:write` | 吊销授权 | 需改：`reason` 必填 |
+| 21 | GET | `/config/v1/secrets/{id}/accesses` | `config:secret:read` | 解析访问记录 | 已有 |
+| — | POST | `/config/v1/secrets/{id}/submit` | `config:secret:write` | 送审 | **废弃** |
+| — | POST | `/config/v1/secrets/{id}/approve` | `config:secret:approve` | 审批 | **废弃** |
 | 22 | GET | `/admin/v1/audit/events` | `audit:read` | 审计事件查询 | 需改：支持 `action_prefix`、`resource_keyword`、`actor_name`；返回 `actor_name`；见 §6.11 |
-| 23 | GET | `/admin/v1/configs/overview` | `config:read` | 概览统计 | **新增（可选）** |
+| 23 | GET | `/config/v1/overview` | `config:read` | 概览统计 | **新增（可选）** |
 
 > 后端已有但本期页面不用的接口（`POST /secrets`、`/secrets/{id}/revoke`、`/secrets/{id}/versions/{version}/activate`）保持不动，不在本文展开。
 
@@ -204,8 +217,8 @@
 |---|---|---|---|---|
 | `key` | string | 必 | 完整键名，如 `notification.channels.email.from` | |
 | `group` | string | 必 | 分组，列表树按它折叠；缺省取 `key` 最后一个点之前的部分 | **新增** |
-| `value_type` | enum | 必 | 见 §3 | |
-| `default` | string | 选 | 代码默认值，开关抽屉展示 | |
+| `value_type` | enum | 必 | 见 §3（含 `array` / `map` / `object`） | |
+| `default` | any (JSON) | 选 | 代码默认值（typed JSON）；敏感键省略；开关抽屉展示 | |
 | `description` | string | 必 | 中文说明，列表第二行与校验提示用 | |
 | `owner` | string | 必 | 负责团队 | |
 | `reload_mode` | enum | 必 | `hot` / `startup` | |
@@ -215,6 +228,11 @@
 | `deprecated` | bool | 必 | 已废弃声明 | |
 | `enum` | string[] | 选 | 枚举可选值；有值时行内渲染下拉 | |
 | `related_keys` | string[] | 选 | **开关的关联键**：本键为 `bool` 且值为 `true` 时，这些键必须非空。见 §6.3 | **新增** |
+| `element_type` | enum | `array` 必 | 元素标量类型：`string`/`int`/`number`/`bool`/`duration` | **新增** |
+| `unique_items` / `min_items` / `max_items` | bool / int | 选 | 仅 `array` | **新增** |
+| `map_value_type` | enum | `map` 必 | 映射值标量类型（键恒为 string） | **新增** |
+| `min_keys` / `max_keys` | int | 选 | 仅 `map` | **新增** |
+| `object_fields` | object[] | `object` 必 | 子字段：`name`、`value_type`、`required` 及标量约束；本期不嵌套 array/map/object | **新增** |
 
 ### 5.3 配置项
 
@@ -234,8 +252,8 @@
 | `version` | int | 必 | **乐观锁版本**，改值、迁移时作为 `expected_version` 回传；与 `current_version` 不是一回事 |
 | `sensitive` | bool | 必 | 为真时不返回 `value` |
 | `expires_at` | time | 选 | 开关到期时间；`null` 表示永久开关 |
-| `value` | string | 选 | 当前值。详情必返回（非敏感）；**列表仅在 `include_value=true` 时返回** |
-| `value_hash` | string | 选 | 当前值哈希（`sha256:` 前缀），版本抽屉与发布单成员展示 |
+| `value` | any (JSON) | 选 | 当前值（原生 JSON）。详情必返回（非敏感）；**列表仅在 `include_value=true` 时返回** |
+| `value_hash` | string | 选 | 当前值哈希（canonical JSON 的 SHA-256；展示可加 `sha256:` 前缀），版本抽屉与发布单成员展示 |
 | `created_by` / `updated_by` | string | 必 | 操作人 |
 | `created_at` / `updated_at` | time | 必 | 时间 |
 
@@ -257,7 +275,7 @@
 | `env` | enum | 必 | 取页面当前环境 |
 | `namespace` | string | 必 | 取页面当前命名空间 |
 | `key` | string | 必 | 必须是该命名空间已声明且未登记的键；`sensitive=true` 的键拒绝（`40000`，提示走密钥） |
-| `value` | string | 选 | 按声明的 `value_type` / `enum` 校验；为空时取 `default` |
+| `value` | any (JSON) | 选 | 按声明的 `value_type` / 复合约束 / `enum` 校验；缺省取声明 `default` |
 | `description` | string | 选 | 缺省取声明说明 |
 | `owner` | string | 选 | 缺省取声明 owner |
 | `status` | enum | 选 | 缺省 `active` |
@@ -270,7 +288,7 @@
 
 | 字段 | 类型 | 必 | 校验 |
 |---|---|---|---|
-| `value` | string | 必 | 按 `value_type` 校验：`int` 整数；`bool` 仅 `true`/`false`；`duration` Go duration 格式（如 `10s`）；`json` 可解析；有 `enum` 时必须命中 |
+| `value` | any (JSON) | 必 | 按 `value_type` 校验：标量为原生 JSON 字面量；`duration` 为 Go duration 字符串（如 `"10s"`）；`array`/`map`/`object` 按声明约束；`json` 可解析；有 `enum` 时必须命中；空集合 `[]`/`{}` 为合法显式值 |
 | `expected_version` | int | 必 | 前端始终传 |
 | `change_summary` | string | 选 | 前端默认「保存配置值」 |
 
@@ -291,8 +309,8 @@
 | `id` | id | 必 | |
 | `item_id` | id | 必 | |
 | `version` | int | 必 | 版本号，倒序 |
-| `value_hash` | string | 必 | 前端缩写显示 `sha256:9c…ab` |
-| `value` | string | 选 | 非敏感项返回；版本抽屉的「查看 / 对比」弹窗用。**列表需返回**（现状仅单版本返回） |
+| `value_hash` | string | 必 | 前端缩写显示 `sha256:9c…ab`（canonical JSON 哈希） |
+| `value` | any (JSON) | 选 | 非敏感项返回（原生 JSON）；版本抽屉的「查看 / 对比」弹窗用。**列表需返回** |
 | `change_summary` | string | 必 | 变更摘要 |
 | `created_by` | string | 必 | 作者 |
 | `created_at` | time | 必 | |
@@ -499,8 +517,8 @@
 
 ### 6.2 行内保存与冲突
 
-1. 行内控件按 `value_type` / `enum` 渲染；前端先做类型校验，不合法不提交。
-2. 调 #6，`expected_version` 取该行 `version`。
+1. 行内控件按 `value_type` / `enum` / 复合约束渲染（§3 控件表）；`array`/`map`/`object` 打开对应编辑器，元数据须带齐约束，前端不猜测。前端先做类型校验，不合法不提交；后端 `ValidateValue` 为准。
+2. 调 #6，请求体 `value` 为原生 JSON；`expected_version` 取该行 `version`。
 3. 成功：轻提示，用响应替换该行，留在当前位置。
 4. `40900`：打开冲突弹窗「{键名} 的版本已经变了，不能覆盖刚才的修改。」，主动作「查看变更」重新拉 #3，取消则保留本地草稿。
 
@@ -592,36 +610,49 @@ draft ──► active ──► deprecated
 
 禁止：`active → draft`、`rolled_back → active`、`cancelled → *`。
 
-密钥（去掉审批）：`draft → active → revoked → destroyed`；轮换不改密钥状态，只新增版本。
+密钥（去掉审批）：`draft → active → revoked → destroyed`；`cancelled` 只由迁移写入。轮换不改密钥状态，只新增版本。
 
 ## 7. 后端改造清单
 
-按依赖顺序，建议拆为独立 MR：
+按依赖顺序，建议拆为独立 MR（**对账日期 2026-12-12**：1～18 后端主路径均已落地，见下表与「真实缺口」）：
 
 | 序 | 改造 | 涉及 | 破坏性 |
 |---|---|---|---|
-| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由与 `config:approve`；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`，写迁移审计） | **是**，需 `!` 与 `BREAKING CHANGE` |
-| 2 | 密钥去审批：轮换 / 授权直接生效；下线 `secrets/{id}/submit` / `approve` 与 `config:secret:approve` | 同上（存量 `pending_review` 同样转 `cancelled`） | **是** |
-| 3 | 写操作统一 `reason`：回滚、轮换、授权、吊销授权、归档均必填；兼容 `comment` 一个版本 | handler 请求体、app 入参、审计 `reason` | 否（兼容期内） |
-| 4 | 配置项 / 密钥列表：`keyword`、`include_value`、`all=true` 整命名空间返回 | `ListItems`、`ListSecrets`、仓储查询 | 否 |
-| 5 | 版本列表返回非敏感 `value` | `ListVersions` | 否 |
-| 6 | 声明键补 `group`、`related_keys`；命名空间补 `title` | `spec` 注册表、`ListDeclaredKeys`、`ListNamespaces` | 否 |
-| 7 | 开关关联键服务端校验 | `app` 改值入口 | 否（行为收紧，需在 body 说明） |
-| 8 | 密钥 VO 补 `algorithm`、`last_rotated_at`；轮换支持 `source`，文件来源走 `multipart/form-data`；发布单列表补 `item_count`；授权列表只返回未吊销 | `secretResponse`、`RotateSecret`、`secret_rule` 生成器、`ListReleases`、`ListBySecret` | 否 |
-| 9 | 审计查询 `action_prefix`、`resource_keyword`、`actor_name`；审计事件新增 `actor_name` 列（展示名快照）；配置中心审计 `attrs.resource_path`；补齐缺失的 `config.*` 动作常量 | `internal/audit`（迁移加列与索引）、`internal/shared/audit/actions.go`、`configcenter/app` | 否 |
-| 10 | （可选）`GET /admin/v1/configs/overview` | 新 handler | 否 |
-| 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **是**（管理接口换承载进程与域名） |
-| 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | 否（新增能力，ADR-0016 需修订） |
-| 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | 否（新增 audience 与权限码） |
-| 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **是**（移除固定默认账号） |
-| 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | 否（行为收紧，需在 body 说明） |
-| 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | 否 |
-| 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **是** |
-| 18 | 安装向导迁到配置台：控制台面注册 `/admin/v1/install/*`；admin-api 移除安装代理；向导页面从 web-admin 迁到 web-config | `cmd/config-api`、`cmd/internal/configboot/install_proxy.go`、`cmd/admin-api/register.go`、`frontend/apps/web-admin/src/api/configcenter/install.ts`、ADR-0017 / 0018、运行手册与 compose 安装脚本 | **是**（安装入口换域名） |
+| 1 | 发布单去审批：`publish` 接受 `draft`；下线 `submit` / `approve` 路由；`pending_review` / `approved` / `rejected` 不再产生；详情去掉 `reviews`；回滚下线 `break_glass`，允许回滚到任意曾发布的快照 | `domain/release.go`、`app`、`transport/admin/router.go`、OpenAPI、迁移（存量 `pending_review` / `approved` 一律转 `cancelled`） | **已完成**：publish 仅 draft；路由无 submit/approve；迁移 `000060` 取消旧态 |
+| 2 | 密钥去审批：轮换 / 授权直接生效；下线 `secrets/{id}/submit` / `approve` 与 `config:secret:approve` | 同上（存量 `pending_review` 同样转 `cancelled`） | **已完成**：轮换/授权即生效；权限码已删（迁移 `000062`） |
+| 3 | 写操作统一 `reason`：回滚、轮换、授权、吊销授权、归档均必填；兼容 `comment` 一个版本 | handler 请求体、app 入参、审计 `reason` | **已完成**：五类写路径 `reason` 必填；`comment` 兼容窗已在 config API `3.0.0` 关闭 |
+| 4 | 配置项 / 密钥列表：`keyword`、`include_value`、`all=true` 整命名空间返回 | `ListItems`、`ListSecrets`、仓储查询 | **已完成**：`all=true` 上限 5000 |
+| 5 | 版本列表返回非敏感 `value` | `ListVersions` | **已完成**：敏感项省略 `value` |
+| 6 | 声明键补 `group`、`related_keys`；命名空间补 `title` | `spec` 注册表、`ListDeclaredKeys`、`ListNamespaces` | **已完成** |
+| 7 | 开关关联键服务端校验 | `app` 改值入口 | **已完成**：`ensureRelatedValues` / 开关联键 |
+| 8 | 密钥 VO 补 `algorithm`、`last_rotated_at`；轮换支持 `source`，文件来源走 `multipart/form-data`；发布单列表补 `item_count`；授权列表只返回未吊销 | `secretResponse`、`RotateSecret`、`secret_rule` 生成器、`ListReleases`、`ListBySecret` | **已完成** |
+| 9 | 审计查询 `action_prefix`、`resource_keyword`、`actor_name`；审计事件新增 `actor_name` 列（展示名快照）；配置中心审计 `attrs.resource_path`；补齐缺失的 `config.*` 动作常量 | `internal/audit`（迁移加列与索引）、`internal/shared/audit/actions.go`、`configcenter/app` | **已完成**：迁移 `000063`；查询三字段与 `resource_path` 已接 |
+| 10 | （可选）`GET /config/v1/overview` | 新 handler | **已完成**（config API `3.6.0`） |
+| 11 | config-api 增加控制台监听，装配 identity / iam / configcenter 管理面；admin-api 移除 `configcenteradmin.Register` | `cmd/config-api`、`cmd/admin-api/register.go`、部署清单 | **已完成**：`:8086` 控制台面；admin-api 仅保留热更装配 |
+| 12 | config-api 本地加载身份域密钥与 Redis 连接（不经 HTTP 自取快照） | `cmd/internal/configboot`、`configcenterruntime` | **已完成**：`LoadConsoleBootstrap` / Peek；ADR-0016 已修订 |
+| 13 | 配置台令牌隔离与准入：签发 / 校验独立 audience；配置台登录 / 刷新签发前校验准入权限码 | config-api 鉴权配置、`identity/app` 登录钩子、`iam` 权限目录与种子迁移 | **已完成（2026-12-11）**：aud=`config-console`；LoginGate 校验 `config:console:access` |
+| 14 | 超级管理员引导：参数化 `bootstrap.EnsureAdmin`，环境变量提供主体与初始口令，标记根账号 | `internal/identity/bootstrap`、`identityruntime`、迁移 | **已完成（M4，2026-12-11）**（破坏性：移除固定默认账号） |
+| 15 | 根账号不可变约束：账号处置、角色绑定、`system_admin` 角色写路径全部拦截 | `identity/app/account_service.go`、`iam/app` | **已完成（2026-12-11）**：根账号处置 / 目标会话、`system_admin` 独占与角色写路径返回 40300 |
+| 16 | 根账号离线恢复命令 | `cmd/` 下运维子命令、运行手册 | **已完成（2026-12-11）**：`bootstrap.RecoverRoot` + `cmd/root-admin-recover`；runbook `docs/runbooks/root-admin-recover.md` |
+| 17 | 配置中心 ID 改为 JSON 字符串，与其他域一致 | `transport/rest` 各 VO / DTO、OpenAPI schema `type: string` | **已完成（2026-12-11）**：config API `4.0.0` / internal `2.0.0`；雪花 ID 改 string，乐观锁计数仍为 integer |
+| 18 | 启动时按模块声明补齐托管配置，下线安装向导、旧安装接口及代理，移除 `CONFIG_INSTALL_SETUP_TOKEN` | `cmd/config-api`、`cmd/internal/configboot`、`cmd/admin-api`、web-admin、web-config、OpenAPI、相关 ADR、部署清单和运行手册 | **已完成（M4，2026-12-11）** |
 
-每项改造须同步 `api/openapi/paths/admin/configcenter.yaml` 与 schema，`make openapi` 通过；1、2 两项还须修订规划 §6.3、§6.7 与附录 B 的冻结条目。
+#### 真实缺口（对账后勿重复开工主路径）
 
-前端对应改造（接真实接口时）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；回滚弹窗加目标下拉；轮换按 `source` 组装请求，文件走 `multipart/form-data`；吊销授权补 420 原因弹窗；审计改调 `/admin/v1/audit/events`，筛选区补时间范围（默认 7 天），操作者按用户名过滤并显示 `actor_name`；新增安装向导页与首登改密引导页。
+后端 §7 主能力已齐；对账缺口表已清空。本机联调见 [admin-console-acceptance.md](./admin-console-acceptance.md)（2026-12-12：迁移 000065 干净重建，冒烟与 actor_name 落库均已通过）。
+
+| 优先级 | 缺口 | 说明 |
+|---|---|---|
+| P1 | 前端接真实接口 | **已完成（本轮）**：web-config 双客户端 `/admin/v1`+`/config/v1`→`:8086`；鉴权接真；配置/发布/密钥/审计 HTTP；`all=true`/`include_value`/`item_count`/`40900`；`VITE_USE_MOCK` 可回退 |
+| P2 | 规划文档滞后 | **已完成（本轮）**：`config-center-plan.md` 升 v0.5，去审批权限/状态机/附录说明与 §7 对齐 |
+| P3 | domain 审批死字段 | **已完成（本轮）**：删除 `SubmittedBy`/`ApprovedBy`/`ApprovedAt`/`ReviewDecision`；仓储停读写；迁移 `000065` 删列与 review 表 |
+| P3 | 整密钥吊销仍用 `comment` | **已完成（本轮）**：`POST /secrets/{id}/revoke` 改为必填 `reason`；config API `5.0.0`；不再接受 `comment` |
+| P3 | `actor_name` 过滤大小写 | **已完成（本轮）**：查询改为 `LOWER(actor_name) = LOWER(?)`，与「精确匹配且忽略大小写」口径一致 |
+| P3 | 根账号空 `display_name` 导致审计无 `actor_name` | **已完成（本轮）**：引导默认写入「根管理员」；已有根账号空昵称启动幂等补齐；不覆盖用户已改昵称 |
+| P3 | 配置台 UX 边角 | **已完成（本轮）**：回滚目标下拉（path id=历史快照）、吊销授权 420 原因弹窗、审计时间范围（默认 7 天）+ `actor_name` 筛选/展示 |
+| 已收口 | OpenAPI 发布详情文案 | 曾误写「返回 reviews」，已改为无审批表述 |
+
+前端对应改造（接真实接口时，**主路径已落地**）：冲突判断改 `code === 40900`；ID 类型改 `string`；配置项与密钥列表改用 `all=true`；发布单状态补「已替换」，「条目」列读 `item_count`；轮换按 `source` 组装请求，文件走 `multipart/form-data`；审计改调 `/admin/v1/audit/events`（默认近 7 天）；安装向导已下线。边角见上表 P3 UX。
 
 ## 8. 决策记录
 
@@ -641,7 +672,7 @@ draft ──► active ──► deprecated
 | 10 | 存量 `pending_review` / `approved` | 转 `cancelled` | §7 第 1、2 项 |
 | 11 | 配置台准入权限码 | `config:console:access` | §2.5、§9.2 |
 | 12 | 引导环境变量 | `CONFIG_BOOTSTRAP_ADMIN_SUBJECT`、`CONFIG_BOOTSTRAP_ADMIN_PASSWORD`，口令接受明文 | §9.3 |
-| 13 | 安装向导入口 | 直连 config-api 控制台面 | §9.1、§7 第 18 项 |
+| 13 | config-api 启动自举（2026-12-10 修订） | 从部署环境读取最小参数，在启动时自动补齐配置，移除安装向导及 Token | §9.1、§7 第 18 项 |
 | 14 | 根账号创建时机 | 启动落库并强制改密（方案 A） | §9.3 |
 | 15 | 两端令牌 | 不互通，按 audience 隔离、各自登录 | §9.2 |
 | 16 | `system_admin` | 由根账号独占 | §9.4 |
@@ -660,16 +691,13 @@ config-api 一个进程开两个监听，职责隔离：
 | 监听 | 地址（暂定） | 路由 | 传输 | 访问方 |
 |---|---|---|---|---|
 | 内部面（现状） | `:8085` | `/internal/v1/configs/*`、`/internal/v1/configs/repair/*` | mTLS | 各服务拉配置 |
-| 控制台面（新增） | `:8086` | §4 A1～A8、`/admin/v1/configs/*`、`/admin/v1/audit/events`、`/admin/v1/install/*` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
+| 控制台面（新增） | `:8086` | §4 A1～A8、`/config/v1/*`、`/admin/v1/audit/events` | 服务端 TLS，不要求客户端证书 | 浏览器（web-config） |
 
-安装向导（已定：直连控制台面）：
+config-api 从部署环境读取 `CONFIGCENTER_ENV`、`ADMIN_FRAME_DB_DRIVER`、`ADMIN_FRAME_DB_DSN`、`ADMIN_FRAME_ID_NODE_ID` 等自举参数，验证环境、数据库连通性及迁移状态，再按模块声明和当前环境补齐数据库中缺失的托管配置。默认值优先级见[模块配置字段重构规划 §2](../../plans/configcenter/module-config-field-plan.md#2-字段声明契约)，启动顺序和幂等规则见[同一规划 §4](../../plans/configcenter/module-config-field-plan.md#4-config-api-启动自举)。
 
-- 控制台面注册 `/admin/v1/install/{status,schema,begin,apply,import,complete}`，复用现有安装 handler；写接口仍用 `CONFIG_INSTALL_SETUP_TOKEN`（请求头 `X-Config-Install-Token`）鉴权，`ready` 后拒绝写接口，不需要登录（此时还没有根账号）。
-- web-config 在未安装时只渲染安装向导，`ready` 后进入登录页；根账号首登改密引导紧随其后。
-- admin-api 移除安装代理（`registerInstallProxy`），web-admin 下线安装向导页面；内部面的 `/internal/v1/install/*` 在迁移完成后移除，避免两条入口。
-- 安装接口不需要 mTLS 后，Token 成为唯一防线：控制台面对 `/admin/v1/install/*` 单独限流，`ready` 后返回 `40900`；部署侧应在安装完成后轮换或移除该 Token。
+第 18 项移除内部面的 `/internal/v1/install/*`、admin-api 安装代理、web-admin 安装页面及部署脚本中的 `CONFIG_INSTALL_SETUP_TOKEN`。web-config 直接进入登录页，根账号沿用 §9.3 的首登改密流程。
 
-- 不能把控制台挂在内部面上：浏览器出示不了 mTLS 客户端证书（与 ADR-0017 安装代理同一原因），且内部面不应暴露给入口网关。
+- 控制台面与内部 mTLS 面独立监听。入口网关仅暴露控制台面。
 - 两个监听共用进程但限流、请求体上限、数据库连接池上限分开配置，避免控制台流量挤占服务拉配置。
 - 其它服务（admin / biz / c / worker）取配置方式不变（ADR-0016 拉取模型）。
 - 审计查询在 config-api 只开放配置中心动作（服务端强制 `action_prefix=config.`），全量审计仍在 admin 端。
@@ -677,8 +705,8 @@ config-api 一个进程开两个监听，职责隔离：
 ### 9.2 认证复用与登录闸门
 
 - config-api 装配 identity 运行时（channel `admin`），与 admin-api 共用 `identity_*`、`iam_*` 表和 Redis。账号在 admin 端创建、授权，在配置台登录。
-- **密钥前提**：登录主体是加密存储的，config-api 必须与 admin-api 使用同一套 `subject.keys`、PII 摘要密钥和业务 JWT 密钥，否则同一账号两端查不到。config-api 现在只用自举占位 JWT 密钥、不消费快照，需新增「从本地库读取身份域密钥与 `redis.addr`」的自举路径。
-- **时序后果**：这些值在安装向导完成后才齐备，因此配置台登录与根账号创建都在安装 `ready` 之后；安装期仍走 `CONFIG_INSTALL_SETUP_TOKEN`。
+- **密钥前提**：登录主体是加密存储的，config-api 必须与 admin-api 使用同一套 `subject.keys`、PII 摘要密钥和业务 JWT 密钥，否则同一账号两端查不到。实现上由 `LoadConsoleBootstrap` 在启动补齐后进程内 `PeekActivePlaintext` / `Snapshots.Load` 读取（不经 HTTP 自调用）；内部 mTLS 面仍用占位自举、不消费快照。
+- **启动顺序**：启动补齐完成并验证本地快照、身份密钥与 Redis 后，按 §9.3 检查并按需创建根账号，再开放配置台登录。
 - **令牌隔离（已定：不互通）**：配置台令牌使用独立 audience（暂定 `config-console`），管理台令牌 audience 不变；两端各自登录，令牌互不认。各进程的 AuthMW 只接受本端 audience，管理台令牌调配置台直接 `40100`，反之亦然。账号、会话、吊销状态仍共表，任一端禁用账号或「登出全部设备」，两端会话都失效。
 - **配置台准入（已定）**：新增权限码 `config:console:access`。由于只有配置台自己签发 `config-console` 令牌，准入**只在签发处校验**：配置台登录（A1）与刷新（A3）时读取权限快照，不含该码返回 `40300` 且不签发。管理端撤销该权限后，已签发令牌最迟在访问令牌到期、下次刷新时失效；各配置接口仍按自身权限码（`config:read` 等）逐请求校验。identity 登录流程目前不查 IAM，需要加一个登录闸门钩子。
 - **ABAC（已定：二期）**：现有数据范围只有商户维度。配置台若要「某角色只能改 dev / test」「prod 只读」，需在 iam 扩展按环境 / 命名空间的条件；首期只做 RBAC。
@@ -691,8 +719,8 @@ config-api 一个进程开两个监听，职责隔离：
 
 已定方案 A（启动落库 + 强制改密）：
 
-1. config-api 安装 `ready` 后启动引导：库中无根账号时，单事务创建账号（主体加密）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。
-2. 库中已有根账号时完全忽略环境变量，环境变量变更也不会覆盖，启动日志提示可移除。
+1. config-api 补齐配置并验证身份依赖后检查根账号。库中无根账号时，单事务创建账号（主体加密、默认展示名「根管理员」）、Argon2id 口令凭据、`must_change_password=1`、根账号标记、`system_admin` 绑定，并写 `auth.account.created` 审计（不含主体明文）。并发启动以数据库唯一约束保证全库只有一个根账号。
+2. 库中已有根账号时完全忽略环境变量，环境变量变更也不会覆盖，启动日志提示可移除；若根账号 `display_name` 仍为空则幂等补齐默认展示名（不覆盖用户已设置昵称），保证后续审计可落 `actor_name`。
 3. 无根账号且环境变量缺失或口令不满足密码策略：prod-like 环境启动失败（失败关闭），不提供默认值。
 4. 首次登录返回 `password_change_ticket`（现有流程：5 分钟、一次性）；前端进入改密引导页，调 A2 完成改密。新口令须满足策略且不得等于初始口令；成功后清除标记、撤销旧会话、签发令牌（或进入 MFA 绑定）。
 5. 改密完成前该账号拿不到任何访问令牌，功能上等同于「改密成功后才成为超级管理员」；初始口令在改密后即失效。
@@ -710,16 +738,17 @@ config-api 一个进程开两个监听，职责隔离：
 - 根账号本人可以：自助改密、绑定或更换 MFA、管理自己的会话。
 - 拦截点放在 identity 账号用例与 iam 角色 / 绑定写路径（应用层），返回 `40300`，拦截尝试写审计。前端对根账号隐藏相关操作按钮。
 - 「拥有平台全部权限」沿用现有基线：`system_admin` 逐项授予全部 A 端权限，不写通配符（`iam.security.allow_wildcard=false`，见 `migrations/000005` 注释）。新增权限的迁移必须同时授予 `system_admin`，建议补一项启动对账或 CI 检查，防止漏授。
-- 恢复：不提供在线找回。根账号丢失口令或 MFA 时，用离线运维命令（需数据库与身份密钥访问权）重置为临时口令并置强制改密，写审计。
+- 恢复：不提供在线找回。根账号丢失口令或 MFA 时，用离线运维命令 `cmd/root-admin-recover`（需数据库写权限；不改加密主体字段故可不持主体密钥）重置为临时口令、清除 MFA、撤销会话并置强制改密，写审计。处置步骤见 [`docs/runbooks/root-admin-recover.md`](../../runbooks/root-admin-recover.md)。
 
 ### 9.5 对现有代码的影响
 
 | 位置 | 现状 | 调整 |
 |---|---|---|
-| `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量 |
+| `internal/identity/bootstrap` | `EnsureAdmin` 固定主体 `admin@example.com`，写死演练口令哈希，`must_change_password=1`，绑定 `system_admin` | 保留事务骨架（账号、凭据、绑定、审计），主体与口令改为入参，增加根账号标记；删除固定主体与口令哈希常量；第 16 项新增 `RecoverRoot` 离线恢复 |
+| `cmd/root-admin-recover` | 无 | 第 16 项：离线重置临时口令 / 清 MFA / 撤会话 / 写审计；见 runbook |
 | `cmd/internal/identityruntime` `ensurePlatformAdmin` | admin-api 启动时创建默认管理员 | 移除；admin-api 首启不再建号，依赖 config-api 先完成根账号引导 |
-| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听，装配 identity / iam / 配置管理面，调用根账号引导 |
-| `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 两者都移除（§7 第 11、18 项） |
+| `cmd/config-api/main.go` | 仅内部面路由，占位 JWT 密钥 | 增加控制台监听（`:8086`），装配 identity / iam / 配置管理面；第 12 项已用本地 Peek / 快照加载 JWT、身份密钥与 Redis；根账号引导见第 14 项 |
+| `cmd/admin-api/register.go` | 注册 `configcenteradmin` 管理路由与安装代理 | 第 11 项移除配置管理路由注册（保留进程内刷新）；安装代理移除见第 18 项 |
 | `internal/testdb/mysql.go` | 测试夹具调用 `EnsureAdmin` | 改调参数化版本，测试主体与口令由夹具提供 |
 | `migrations` | `000005` 注释描述 admin-api 引导 | 新迁移增加根账号标记与配置台登录权限码，并授予 `system_admin` |
 | 文档 | ADR-0016 / 0017、identity-authn | 新增 ADR 记录「config-api 承载控制台与根管理员」，修订 ADR-0016 中 config-api 不消费快照的表述 |

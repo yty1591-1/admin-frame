@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/platform"
 	platformconfig "github.com/admin-frame/admin-frame/internal/platform/config"
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 
 	// 注册全部云存储驱动；C 端如需独立裁剪可只 import 所需驱动。
 	_ "github.com/admin-frame/admin-frame/pkg/storage/all"
@@ -52,11 +54,7 @@ func run() error {
 	// 先 Resolve 再 Validate：JWT / identity 明文只来自 secretclient。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；缺失时由装配阶段决定是否致命。
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
@@ -64,7 +62,7 @@ func run() error {
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
 	hashKey, mfaSecret, err := secretruntime.ResolveIdentitySecretsFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending || platformconfig.IsLocalDevEnv(boot.Env) {
+		if platformconfig.IsLocalDevEnv(boot.Env) {
 			hashKey, mfaSecret = "", ""
 		} else {
 			return fmt.Errorf("identity secrets: %w", err)
@@ -72,41 +70,42 @@ func run() error {
 	}
 	samlPrivateKey, _ := secretruntime.ResolveIdentitySAMLPrivateKeyFromEnv(ctx, boot.Env)
 	subjectKey, _ := secretruntime.ResolveIdentitySubjectKeyFromEnv(ctx, boot.Env)
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		// Env 必须在此注入，供 Normalize/Validate 使用（CC-R-01）。
 		values := configboot.WithProcessIdentity(boot.Values, configboot.ProcessIdentity{
 			Service: "c-api", Channel: "c", Env: boot.Env, Addr: ":8083",
 		})
 		// C 端启用登录路由；prod-like 短信渠道由 ApplyChannelProcessDefaults 补齐。
-		values["identity.enabled"] = "true"
-		configboot.SetIfEmpty(values, "auth.mode", "jwt")
-		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
-		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
-		configboot.SetIfEmpty(values, "auth.jwt.audience", "c")
+		values["identity.enabled"] = configboot.JSONBool(true)
+		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
+		values["auth.mode"] = configboot.JSONString("jwt")
+		configboot.SetStringIfEmpty(values, "auth.jwt.alg", "HS256")
+		configboot.SetStringIfEmpty(values, "auth.jwt.issuer", "admin-frame")
+		configboot.SetIfEmpty(values, "auth.jwt.audience", json.RawMessage(`["c"]`))
 		configboot.ApplyChannelProcessDefaults(values, boot.Env, "c")
 		configboot.ApplyDeployOverlays(values)
-		values[secretruntime.JWTSecretValueKey] = jwtSecret
+		values[secretruntime.JWTSecretValueKey] = configboot.JSONString(jwtSecret)
 		if storageAK != "" {
-			values[secretruntime.StorageS3AccessKeyValueKey] = storageAK
+			values[secretruntime.StorageS3AccessKeyValueKey] = configboot.JSONString(storageAK)
 		}
 		if storageSK != "" {
-			values[secretruntime.StorageS3SecretKeyValueKey] = storageSK
+			values[secretruntime.StorageS3SecretKeyValueKey] = configboot.JSONString(storageSK)
 		}
 		if redisPassword != "" {
-			values[secretruntime.RedisPasswordValueKey] = redisPassword
+			values[secretruntime.RedisPasswordValueKey] = configboot.JSONString(redisPassword)
 		}
 		if asyncBrokerURL != "" {
-			values[secretruntime.AsyncBrokerURLValueKey] = asyncBrokerURL
+			values[secretruntime.AsyncBrokerURLValueKey] = configboot.JSONString(asyncBrokerURL)
 		}
 		if hashKey != "" {
-			values[secretruntime.IdentityHashKeyValueKey] = hashKey
+			values[secretruntime.IdentityHashKeyValueKey] = configboot.JSONString(hashKey)
 		}
 		if mfaSecret != "" {
-			values[secretruntime.IdentityMFASecretValueKey] = mfaSecret
+			values[secretruntime.IdentityMFASecretValueKey] = configboot.JSONString(mfaSecret)
 		}
 		// enabled=false 时注入私钥会触发 Validate 失败（密钥仍可由配置中心托管）。
-		if samlPrivateKey != "" && strings.EqualFold(values["identity.saml.enabled"], "true") {
-			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = samlPrivateKey
+		if samlPrivateKey != "" && strings.EqualFold(configclient.ValueAsString(values["identity.saml.enabled"]), "true") {
+			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = configboot.JSONString(samlPrivateKey)
 		}
 		// 缺必填键时 fail-fast：C 端无法自行修复，等 admin 向导补齐（ADR-0018）。
 		if err := configboot.RequireComplete("c-api", values); err != nil {

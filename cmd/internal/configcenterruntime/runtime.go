@@ -2,7 +2,7 @@
 //
 // 装配语义与 featureflag / tenant runtime 一致：
 //   - 内存 / MySQL 仓储按 db.driver 切换（MySQL 缺失时退化为进程内内存仓储）；
-//   - 管理面（ItemService + ReleaseService + Handler）供 admin-api 注册；
+//   - 管理面（ItemService + ReleaseService + Handler）供 config-api 控制台面注册；
 //   - 启动时按代码 key spec 对每个 namespace 幂等播种 baseline Release；
 //   - 审计事件与业务事务同源（Outbox），失败即启动失败（fail closed）。
 package configcenterruntime
@@ -64,9 +64,7 @@ type Runtime struct {
 	Hot *hotconfig.Holder
 	// Secrets 是业务密钥用例（M2）；管理面 wrap / config-api unwrap。
 	Secrets *app.SecretService
-	// Install 是首次安装 Handler（ADR-0017）；config-api 挂载。
-	Install *configcenterrest.InstallHandler
-	// InstallService 供运行时内部查询安装态。
+	// InstallService 供运行时内部查询安装态与启动自举推进 ready。
 	InstallService *app.InstallService
 	// ResetDefaults 是启动自愈 Handler（ADR-0018）：把取值非法的键重置为声明默认值。
 	ResetDefaults *configcenterrest.ResetDefaultsHandler
@@ -123,6 +121,9 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 		return nil, err
 	}
 	appOpts := app.Options{Service: service, SecretObserver: metrics, Specs: registry}
+	if sqlDB != nil {
+		appOpts.DisplayNamer = accountDisplayNamer{db: sqlDB}
+	}
 
 	itemService, err := app.NewItemService(repos.items, registry, emitter, deps.IDs, appOpts)
 	if err != nil {
@@ -178,7 +179,6 @@ func New(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	startPendingApprovalGauge(deps, repos, registry, metrics)
 	return &Runtime{
 		Handler:          handler,
 		Snapshots:        snapshots,
@@ -196,9 +196,6 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if deps == nil || deps.Config == nil || deps.IDs == nil {
 		return nil, fmt.Errorf("configcenter config-api requires platform deps")
 	}
-	if err := app.RequireSetupTokenConfigured(deps.Config.Env); err != nil {
-		return nil, err
-	}
 	emitter := buildEmitter(deps)
 	service := opts.Service
 	if service == "" {
@@ -212,7 +209,14 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	appOpts := app.Options{Service: service, Specs: registry}
+	metrics, err := buildMetrics(deps)
+	if err != nil {
+		return nil, err
+	}
+	appOpts := app.Options{Service: service, Specs: registry, SecretObserver: metrics}
+	if sqlDB != nil {
+		appOpts.DisplayNamer = accountDisplayNamer{db: sqlDB}
+	}
 	bootstrapService, err := app.NewBootstrapService(repos.items, repos.releases, repos.pointers,
 		registry, emitter, deps.IDs, appOpts)
 	if err != nil {
@@ -227,15 +231,34 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	metrics, err := buildMetrics(deps)
+	secretService, err := app.NewSecretService(
+		secretRepos.Secrets, secretRepos.Grants, secretRepos.Access,
+		kek, emitter, deps.IDs, appOpts)
 	if err != nil {
 		return nil, err
 	}
-	secretService, err := app.NewSecretService(
-		secretRepos.Secrets, secretRepos.Grants, secretRepos.Access,
-		kek, emitter, deps.IDs, app.Options{Service: service, SecretObserver: metrics, Specs: registry})
+	itemService, err := app.NewItemService(repos.items, registry, emitter, deps.IDs, appOpts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("configcenter item service: %w", err)
+	}
+	releaseService, err := app.NewReleaseService(repos.items, repos.releases, repos.pointers,
+		emitter, deps.IDs, appOpts)
+	if err != nil {
+		return nil, fmt.Errorf("configcenter release service: %w", err)
+	}
+	handler, err := configcenterrest.NewHandler(configcenterrest.HandlerConfig{
+		Items:    itemService,
+		Releases: releaseService,
+		Secrets:  secretService,
+		Specs:    registry,
+		PageLimits: pagination.Config{
+			DefaultPageSize: defaultPageSize,
+			MaxPageSize:     maxPageSize,
+		},
+		SQLDB: sqlDB,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("configcenter handler: %w", err)
 	}
 
 	installService, err := app.NewInstallService(app.InstallServiceConfig{
@@ -246,26 +269,22 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 		return nil, fmt.Errorf("configcenter install service: %w", err)
 	}
 
-	// 安装流程对所有环境统一（ADR-0018）：启动期只保证安装态行存在，
-	// 仅已 ready 的环境做幂等播种（补齐新增键）；pending/installing/failed
-	// 一律等待安装向导，由 deploy/compose 安装步骤或 Admin /setup/install 驱动。
+	// M4 启动自举：保证安装态行存在后，无论当前 status，均按模块声明幂等补齐
+	// 普通键与密钥，再推进为 ready。安装 HTTP 与 SETUP_TOKEN 已下线。
 	if _, ensureErr := installService.EnsureState(context.Background(), deps.Config.Env, domain.InstallPending); ensureErr != nil {
 		return nil, fmt.Errorf("configcenter ensure install state: %w", ensureErr)
 	}
-	state, statusErr := installService.Status(context.Background(), deps.Config.Env)
-	if statusErr != nil {
-		return nil, fmt.Errorf("configcenter install status: %w", statusErr)
+	if err := bootstrap(deps, bootstrapService, registry, sqlDB); err != nil {
+		return nil, err
 	}
-	if state.Status == domain.InstallReady {
-		if err := bootstrap(deps, bootstrapService, registry, sqlDB); err != nil {
-			return nil, err
-		}
-		if err := bootstrapSecrets(deps, secretService, registry, sqlDB); err != nil {
-			return nil, err
-		}
-		if err := probeAndDegrade(deps, installService, bootstrapService, secretService); err != nil {
-			return nil, err
-		}
+	if err := bootstrapSecrets(deps, secretService, registry, sqlDB); err != nil {
+		return nil, err
+	}
+	if _, readyErr := installService.MarkStartupReady(context.Background(), deps.Config.Env); readyErr != nil {
+		return nil, fmt.Errorf("configcenter mark startup ready: %w", readyErr)
+	}
+	if err := probeAndDegrade(deps, installService, bootstrapService, secretService); err != nil {
+		return nil, err
 	}
 
 	snapshots, err := app.NewSnapshotService(repos.items, repos.releases, repos.pointers)
@@ -279,15 +298,6 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 	deployEnv := deps.Config.Env
 	internal, err := configcenterrest.NewInternalHandler(configcenterrest.InternalHandlerConfig{
 		Snapshots: snapshots, Watcher: watcher, Secrets: secretService, DeployEnv: deployEnv,
-	})
-	if err != nil {
-		return nil, err
-	}
-	installHandler, err := configcenterrest.NewInstallHandler(configcenterrest.InstallHandlerConfig{
-		Install: installService, DeployEnv: deployEnv,
-		WithinTx: func(ctx context.Context, fn func(context.Context) error) error {
-			return withinTx(ctx, sqlDB, fn)
-		},
 	})
 	if err != nil {
 		return nil, err
@@ -307,8 +317,8 @@ func NewConfigAPI(deps *platform.Deps, opts Options) (*Runtime, error) {
 		})
 	}
 	return &Runtime{
+		Handler:        handler,
 		Internal:       internal,
-		Install:        installHandler,
 		InstallService: installService,
 		ResetDefaults:  resetDefaultsHandler,
 		Watcher:        watcher,
@@ -691,44 +701,6 @@ func buildMetrics(deps *platform.Deps) (*observability.Metrics, error) {
 		return nil, fmt.Errorf("configcenter metrics: %w", err)
 	}
 	return metrics, nil
-}
-
-// startPendingApprovalGauge 周期刷新待审批数量（M1 审批积压告警）。
-//
-// 只在装配了后台任务的进程注册；查询失败保留上一次值，不阻断主流程。
-func startPendingApprovalGauge(deps *platform.Deps, repos repositories,
-	registry *spec.Registry, metrics *observability.Metrics) {
-	if deps.Background == nil || metrics == nil {
-		return
-	}
-	env := deps.Config.Env
-	namespaces := registry.Namespaces()
-	deps.Background(func(ctx context.Context) error {
-		refresh := func() {
-			for _, namespace := range namespaces {
-				_, total, err := repos.releases.List(ctx, domain.ReleaseListFilter{
-					Env:       env,
-					Namespace: namespace,
-					Status:    domain.ReleaseStatusPendingReview,
-				}, 1, 0)
-				if err != nil {
-					continue
-				}
-				metrics.SetPendingApproval(namespace, total)
-			}
-		}
-		refresh()
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-ticker.C:
-				refresh()
-			}
-		}
-	})
 }
 
 // buildEmitter 审计出口：优先 Outbox（与业务事务同源），退回双出口

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"github.com/admin-frame/admin-frame/internal/platform/httpserver"
 	"github.com/admin-frame/admin-frame/internal/security"
 	"github.com/admin-frame/admin-frame/internal/shared/deployenv"
+	"github.com/admin-frame/admin-frame/pkg/configclient"
 	"github.com/admin-frame/admin-frame/pkg/rbac"
 
 	// 注册全部云存储驱动；不需要多云时可按需改为单一驱动包。
@@ -56,11 +58,7 @@ func run() error {
 	// 先 Resolve 再 Validate：JWT / identity 明文只来自 secretclient。
 	jwtSecret, err := secretruntime.ResolveJWTSecretFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending {
-			jwtSecret = configboot.InstallPendingJWTSecret
-		} else {
-			return fmt.Errorf("jwt secret: %w", err)
-		}
+		return fmt.Errorf("jwt secret: %w", err)
 	}
 	// 对象存储凭据：走密钥子域（config_secret）；缺失时由装配阶段决定是否致命。
 	storageAK, storageSK, _ := secretruntime.ResolveStorageS3CredentialsFromEnv(ctx, boot.Env)
@@ -68,7 +66,7 @@ func run() error {
 	asyncBrokerURL, _ := secretruntime.ResolveAsyncBrokerURLFromEnv(ctx, boot.Env)
 	hashKey, mfaSecret, err := secretruntime.ResolveIdentitySecretsFromEnv(ctx, boot.Env)
 	if err != nil {
-		if boot.InstallPending || platformconfig.IsLocalDevEnv(boot.Env) {
+		if platformconfig.IsLocalDevEnv(boot.Env) {
 			hashKey, mfaSecret = "", ""
 		} else {
 			return fmt.Errorf("identity secrets: %w", err)
@@ -82,49 +80,50 @@ func run() error {
 	}
 	if secretErr != nil {
 		// 生产 / 预发必须启动失败：缺签名私钥意味着机器人通道整体不可用，
-		// 静默跳过只会把问题推迟成「接口 404」。本地与首次安装允许降级，
+		// 静默跳过只会把问题推迟成「接口 404」。本地允许降级，
 		// 由 registerRobotGatewayToken 登记 /readyz 检查项。
-		if deployenv.IsProdLike(boot.Env) && !boot.InstallPending {
+		if deployenv.IsProdLike(boot.Env) {
 			return fmt.Errorf("robotgateway signing key: %w", secretErr)
 		}
 		robotGatewayPrivateKey = ""
 	}
 	subjectKey, _ := secretruntime.ResolveIdentitySubjectKeyFromEnv(ctx, boot.Env)
-	appCfg, err := appconfig.LoadFromValues(func() (map[string]string, error) {
+	appCfg, err := appconfig.LoadFromValues(func() (map[string]json.RawMessage, error) {
 		// Env 必须在此注入，供 Normalize/Validate 使用（CC-R-01）。
 		values := configboot.WithProcessIdentity(boot.Values, configboot.ProcessIdentity{
 			Service: "biz-api", Channel: "biz", Env: boot.Env, Addr: ":8082",
 		})
 		// B 端须启用登录路由；与 admin 同属进程能力，不走共享快照默认。
-		values["identity.enabled"] = "true"
-		configboot.SetIfEmpty(values, "auth.mode", "jwt")
-		configboot.SetIfEmpty(values, "auth.jwt.alg", "HS256")
-		configboot.SetIfEmpty(values, "auth.jwt.issuer", "admin-frame")
-		configboot.SetIfEmpty(values, "auth.jwt.audience", "biz")
+		values["identity.enabled"] = configboot.JSONBool(true)
+		// identity 强依赖 jwt；非生产快照可能仍是 demo，须覆盖而不能 SetIfEmpty。
+		values["auth.mode"] = configboot.JSONString("jwt")
+		configboot.SetStringIfEmpty(values, "auth.jwt.alg", "HS256")
+		configboot.SetStringIfEmpty(values, "auth.jwt.issuer", "admin-frame")
+		configboot.SetIfEmpty(values, "auth.jwt.audience", json.RawMessage(`["biz"]`))
 		configboot.ApplyChannelProcessDefaults(values, boot.Env, "biz")
 		configboot.ApplyDeployOverlays(values)
-		values[secretruntime.JWTSecretValueKey] = jwtSecret
+		values[secretruntime.JWTSecretValueKey] = configboot.JSONString(jwtSecret)
 		if storageAK != "" {
-			values[secretruntime.StorageS3AccessKeyValueKey] = storageAK
+			values[secretruntime.StorageS3AccessKeyValueKey] = configboot.JSONString(storageAK)
 		}
 		if storageSK != "" {
-			values[secretruntime.StorageS3SecretKeyValueKey] = storageSK
+			values[secretruntime.StorageS3SecretKeyValueKey] = configboot.JSONString(storageSK)
 		}
 		if redisPassword != "" {
-			values[secretruntime.RedisPasswordValueKey] = redisPassword
+			values[secretruntime.RedisPasswordValueKey] = configboot.JSONString(redisPassword)
 		}
 		if asyncBrokerURL != "" {
-			values[secretruntime.AsyncBrokerURLValueKey] = asyncBrokerURL
+			values[secretruntime.AsyncBrokerURLValueKey] = configboot.JSONString(asyncBrokerURL)
 		}
 		if hashKey != "" {
-			values[secretruntime.IdentityHashKeyValueKey] = hashKey
+			values[secretruntime.IdentityHashKeyValueKey] = configboot.JSONString(hashKey)
 		}
 		if mfaSecret != "" {
-			values[secretruntime.IdentityMFASecretValueKey] = mfaSecret
+			values[secretruntime.IdentityMFASecretValueKey] = configboot.JSONString(mfaSecret)
 		}
 		// SAML 仅 channel=c；enabled=false 时注入私钥会触发 Validate 失败。
-		if samlPrivateKey != "" && strings.EqualFold(values["identity.saml.enabled"], "true") {
-			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = samlPrivateKey
+		if samlPrivateKey != "" && strings.EqualFold(configclient.ValueAsString(values["identity.saml.enabled"]), "true") {
+			values[secretruntime.IdentitySAMLPrivateKeyValueKey] = configboot.JSONString(samlPrivateKey)
 		}
 		// 缺必填键时 fail-fast：B 端无法自行修复，等 admin 向导补齐（ADR-0018）。
 		if err := configboot.RequireComplete("biz-api", values); err != nil {

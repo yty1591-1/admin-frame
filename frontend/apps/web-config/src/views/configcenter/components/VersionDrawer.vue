@@ -29,12 +29,22 @@ const emit = defineEmits<{
 const open = defineModel<boolean>('open', { default: false });
 
 const TYPE_LABELS: Record<string, string> = {
+  array: '列表',
   bool: '开关',
   duration: '时长',
   int: '整数',
   json: 'JSON',
+  map: '映射',
+  number: '数值',
+  object: '对象',
   string: '字符串',
 };
+
+function formatValue(value: unknown) {
+  if (value === undefined || value === null) return '—';
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
 
 const loading = ref(false);
 const rows = ref<ConfigItemVersion[]>([]);
@@ -50,7 +60,9 @@ const archiveOpen = ref(false);
 const archiveReason = ref('');
 const archiveSubmitting = ref(false);
 
-const title = computed(() => (props.item ? `版本 · ${props.item.key}` : '版本'));
+const title = computed(() =>
+  props.item ? `版本 · ${props.item.key}` : '版本',
+);
 
 function typeLabel(value: string) {
   return TYPE_LABELS[value] ?? value;
@@ -159,7 +171,10 @@ async function confirmArchive() {
           {{ typeLabel(item.value_type) }}
         </DescriptionsItem>
         <DescriptionsItem label="状态">
-          <Tag :bordered="false" :color="item.status === 'active' ? 'success' : undefined">
+          <Tag
+            :bordered="false"
+            :color="item.status === 'active' ? 'success' : undefined"
+          >
             {{
               item.status === 'active'
                 ? '生效'
@@ -176,10 +191,17 @@ async function confirmArchive() {
       <div v-if="loading" class="text-muted-foreground text-sm">加载中…</div>
       <Empty v-else-if="!rows.length" description="暂无版本记录" />
       <div v-else class="flex flex-col gap-2">
-        <div v-for="row in rows" :key="row.id" class="rounded-lg border px-3 py-2">
+        <div
+          v-for="row in rows"
+          :key="row.id"
+          class="rounded-lg border px-3 py-2"
+        >
           <div class="mb-1 flex items-center gap-2">
             <span class="font-mono text-sm font-medium">{{ row.version }}</span>
-            <Tag :bordered="false" :color="statusOf(row) === '当前' ? 'success' : undefined">
+            <Tag
+              :bordered="false"
+              :color="statusOf(row) === '当前' ? 'success' : undefined"
+            >
               {{ statusOf(row) }}
             </Tag>
             <code class="text-muted-foreground font-mono text-xs">
@@ -235,7 +257,9 @@ async function confirmArchive() {
         {{ formatTime(viewTarget.created_at) }}
       </DescriptionsItem>
       <DescriptionsItem label="数值">
-        <code class="font-mono text-xs">{{ viewTarget.value ?? '—' }}</code>
+        <code class="font-mono text-xs">{{
+          formatValue(viewTarget.value)
+        }}</code>
       </DescriptionsItem>
     </Descriptions>
   </Modal>
@@ -252,14 +276,14 @@ async function confirmArchive() {
         <div class="text-muted-foreground mb-1">
           {{ compareLeft?.change_summary || '—' }}
         </div>
-        <code class="font-mono">{{ compareLeft?.value ?? '—' }}</code>
+        <code class="font-mono">{{ formatValue(compareLeft?.value) }}</code>
       </div>
       <div class="rounded-md border p-3">
         <div class="mb-2 font-medium">v{{ compareRight?.version ?? '—' }}</div>
         <div class="text-muted-foreground mb-1">
           {{ compareRight?.change_summary || '—' }}
         </div>
-        <code class="font-mono">{{ compareRight?.value ?? '—' }}</code>
+        <code class="font-mono">{{ formatValue(compareRight?.value) }}</code>
       </div>
     </div>
   </Modal>
@@ -274,8 +298,12 @@ async function confirmArchive() {
     @ok="confirmArchive"
   >
     <p class="text-muted-foreground mb-3 text-sm">
-      归档后不再出现在默认可编辑列表；历史版本保留。原因是否 API 必填：待确认。
+      归档后不再出现在默认可编辑列表；历史版本保留。请填写归档原因，该原因将写入审计记录。
     </p>
-    <Input.TextArea v-model:value="archiveReason" :rows="3" placeholder="请填写原因" />
+    <Input.TextArea
+      v-model:value="archiveReason"
+      :rows="3"
+      placeholder="请填写原因"
+    />
   </Modal>
 </template>

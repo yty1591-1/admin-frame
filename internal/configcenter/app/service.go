@@ -13,8 +13,10 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/admin-frame/admin-frame/internal/configcenter/domain"
 	"github.com/admin-frame/admin-frame/internal/configcenter/spec"
@@ -39,8 +41,15 @@ type Actor struct {
 	Channel    string
 	MerchantID string
 	TraceID    string
+	// DisplayName 调用方已持有的展示名。空则由 DisplayNamer 按主体 ID 取昵称。
+	DisplayName string
 	// Roles 来自 IAM 快照（优先）或令牌声明；用于 system_admin 跳过双人审批。
 	Roles []string
+}
+
+// DisplayNamer 按主体 ID 读取账号展示名。找不到账号时返回空串，不返回错误。
+type DisplayNamer interface {
+	DisplayName(ctx context.Context, subjectID string) (string, error)
 }
 
 // IsSystemAdmin 报告主体是否持有超级管理员角色（可跳过配置/密钥双人审批，仍写审计）。
@@ -63,6 +72,8 @@ type Options struct {
 	SecretObserver SecretResolveObserver
 	// Specs 键声明注册表；Release/Secret 发布与入库校验使用（CC-R-07/14）。
 	Specs *spec.Registry
+	// DisplayNamer 写入审计时取展示名快照；nil 时只使用 Actor.DisplayName。
+	DisplayNamer DisplayNamer
 }
 
 type auditContext struct {
@@ -70,6 +81,17 @@ type auditContext struct {
 	ids     id.Generator
 	service string
 	now     func() time.Time
+	namer   DisplayNamer
+}
+
+func newAuditContext(emitter audit.Emitter, ids id.Generator, opts Options, now func() time.Time) auditContext {
+	return auditContext{
+		emitter: emitter,
+		ids:     ids,
+		service: opts.Service,
+		now:     now,
+		namer:   opts.DisplayNamer,
+	}
 }
 
 // emit 写一条审计事件；返回错误由调用方决定回滚（Outbox 模式 fail closed）。
@@ -84,10 +106,15 @@ func (a auditContext) emit(ctx context.Context, actor Actor, action, resourceTyp
 	if eventID == "" {
 		eventID = "configcenter-" + a.now().UTC().Format("20060102150405.000000000")
 	}
+	name, err := a.actorName(ctx, actor)
+	if err != nil {
+		return err
+	}
 	event := audit.Event{
 		EventID:      eventID,
 		Action:       action,
 		ActorID:      actor.SubjectID,
+		ActorName:    name,
 		ActorType:    actorType(actor),
 		Channel:      channel(actor.Channel),
 		MerchantID:   actor.MerchantID,
@@ -98,9 +125,56 @@ func (a auditContext) emit(ctx context.Context, actor Actor, action, resourceTyp
 		TraceID:      actor.TraceID,
 		Service:      a.service,
 		Reason:       reason,
-		Attrs:        attrs,
+		Attrs:        fillResourcePath(attrs),
 	}
 	return a.emitter.Emit(ctx, event)
+}
+
+func (a auditContext) actorName(ctx context.Context, actor Actor) (string, error) {
+	if name := clipDisplayName(actor.DisplayName); name != "" {
+		return name, nil
+	}
+	if a.namer == nil || strings.TrimSpace(actor.SubjectID) == "" {
+		return "", nil
+	}
+	name, err := a.namer.DisplayName(ctx, actor.SubjectID)
+	if err != nil {
+		return "", fmt.Errorf("lookup actor display name: %w", err)
+	}
+	return clipDisplayName(name), nil
+}
+
+func clipDisplayName(name string) string {
+	name = strings.TrimSpace(name)
+	if utf8.RuneCountInString(name) <= 64 {
+		return name
+	}
+	return string([]rune(name)[:64])
+}
+
+// fillResourcePath 补齐配置台检索用的资源路径：env/namespace/键、密钥名或 R-编号。
+func fillResourcePath(attrs map[string]string) map[string]string {
+	if attrs == nil || strings.TrimSpace(attrs["resource_path"]) != "" {
+		return attrs
+	}
+	env := strings.TrimSpace(attrs["env"])
+	namespace := strings.TrimSpace(attrs["namespace"])
+	if env == "" || namespace == "" {
+		return attrs
+	}
+	var leaf string
+	switch {
+	case strings.TrimSpace(attrs["key"]) != "":
+		leaf = strings.TrimSpace(attrs["key"])
+	case strings.TrimSpace(attrs["name"]) != "":
+		leaf = strings.TrimSpace(attrs["name"])
+	case strings.TrimSpace(attrs["release_no"]) != "":
+		leaf = "R-" + strings.TrimSpace(attrs["release_no"])
+	default:
+		return attrs
+	}
+	attrs["resource_path"] = env + "/" + namespace + "/" + leaf
+	return attrs
 }
 
 func actorType(a Actor) string {

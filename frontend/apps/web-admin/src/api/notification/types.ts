@@ -1,4 +1,4 @@
-import type { PageQuery } from '../configcenter/types';
+import type { PageQuery } from '../pagination';
 
 export type NotificationStatus =
   | 'delivered'

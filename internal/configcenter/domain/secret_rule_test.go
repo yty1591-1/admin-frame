@@ -9,6 +9,46 @@ import (
 	"testing"
 )
 
+func TestSecretRuleEffectivePolicy(t *testing.T) {
+	t.Parallel()
+	external := SecretRule{
+		MinLen: 1, Encoding: "raw",
+		AllowedSources: []string{SecretSourcePlaintext},
+		EnvMissing:     map[string]string{"prod-like": SecretMissingSkip, "non-prod": SecretMissingSkip},
+	}
+	if !external.AllowsSource(SecretSourcePlaintext) || external.AllowsSource(SecretSourceGenerate) {
+		t.Fatalf("external sources=%v", external.EffectiveAllowedSources())
+	}
+	if got := external.EffectiveMissingPolicy(EnvProd); got != SecretMissingSkip {
+		t.Fatalf("prod missing=%q", got)
+	}
+
+	legacy := SecretRule{MinLen: 1, Encoding: "raw", AutoGenerate: false}
+	if got := legacy.EffectiveMissingPolicy(EnvProd); got != SecretMissingPlaceholder {
+		t.Fatalf("legacy prod missing=%q", got)
+	}
+	if got := legacy.EffectiveAllowedSources(); len(got) != 1 || got[0] != SecretSourcePlaintext {
+		t.Fatalf("legacy sources=%v", got)
+	}
+
+	fcm := SecretRule{MinLen: 32, Encoding: "raw", Algorithm: SecretAlgorithmFCMSAJSON}
+	if got := fcm.EffectiveAllowedSources(); len(got) != 1 || got[0] != SecretSourceFile {
+		t.Fatalf("fcm sources=%v", got)
+	}
+
+	ref := SecretRule{
+		MinLen: 1, Encoding: "raw",
+		AllowedSources: []string{SecretSourceRef},
+		EnvMissing:     map[string]string{"prod-like": SecretMissingSkip},
+	}
+	if err := ref.Validate(); err != nil {
+		t.Fatalf("ref rule: %v", err)
+	}
+	if !ref.AllowsSource(SecretSourceRef) || ref.AllowsSource(SecretSourceGenerate) {
+		t.Fatalf("ref sources=%v", ref.EffectiveAllowedSources())
+	}
+}
+
 func TestSecretRuleMatchPlaintext(t *testing.T) {
 	t.Parallel()
 	rule := SecretRule{MinLen: 32, MaxLen: 32, Encoding: "hex", AutoGenerate: true}

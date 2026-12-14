@@ -57,20 +57,23 @@
 | `rbac.menu_change` | A | 菜单 / 路由资源创建、更新、停用 | 权限 | 180d | active |
 | `rbac.sod_change` | A/B | 互斥角色组（RBAC2）创建、更新、启停、删除 | 权限 | 180d | active |
 | `rbac.certification` | A | 访问复核活动创建 / 激活 / 关闭、任务裁决与证据导出 | 权限 | 180d | active |
-| `config.change` | A | 平台配置变更 | 配置 | 180d | planned |
+| `config.change` | A | 平台配置变更（改值、非归档状态迁移、取消发布单） | 配置 | 180d | planned |
+| `config.item.create` | A | 新建配置键；`attrs.resource_path` 为 env/namespace/key | 配置 | 180d | active |
+| `config.item.archive` | A | 归档配置键；`attrs.resource_path` 为 env/namespace/key | 配置 | 180d | active |
 | `config.bootstrap.completed` | A | 首次启动初始化完成：基线 Release、生成密钥数量、缺失项；不记录配置值 | 配置 | 180d | planned |
 | `config.install.begin` | A/setup | 安装态进入 installing（含 owner / lease）；不记录 setup token | 配置 | 180d | active |
 | `config.install.apply` | A/setup | 安装期播种 apply（namespaces / key 数量）；不记录配置值与 token | 配置 | 180d | active |
 | `config.install.import` | A/setup | 安装期导入配置文件校验（accepted / rejected 计数）；不记录配置值与 token | 配置 | 180d | active |
 | `config.install.complete` | A/setup | 安装态进入 ready；不记录 token | 配置 | 180d | active |
 | `config.install.fail` | A/setup | 安装失败进入 failed（含错误摘要）；不记录 token / 配置值 | 配置 | 180d | active |
+| `config.release.create` | A | 创建配置发布单；`attrs.resource_path` 为 env/namespace/R-编号 | 配置 | 180d | active |
 | `config.release.publish` | A | 配置 Release 发布（含灰度范围、release_id、变更键数量） | 配置 | 180d | planned |
 | `config.release.rollback` | A | 配置 Release 回滚（含源 / 目标 release_id、操作者、原因） | 配置 | 180d | planned |
-| `config.release.approve` | A | 配置发布审批；记录提交人与审批人，二者必须不同 | 配置 | 180d | planned |
 | `config.secret.create` | A | 创建业务密钥；只记录 key、版本、指纹，不记录明文 / 密文 | 配置 | 180d | active |
 | `config.secret.rotate` | A | 轮换业务密钥；记录新旧版本与 grace，不记录密钥材料 | 配置 | 180d | active |
 | `config.secret.revoke` | A | 吊销业务密钥；记录原因与影响服务，不记录密钥材料 | 配置 | 180d | active |
-| `config.secret.grant` | A | 变更密钥解析授权（env / namespace / service_identity / secret） | 配置 | 180d | active |
+| `config.secret.grant` | A | 创建密钥解析授权（env / namespace / service_identity / secret） | 配置 | 180d | active |
+| `config.secret.grant.revoke` | A | 吊销密钥解析授权；不记录密钥材料 | 配置 | 180d | active |
 | `config.secret.resolve` | A | 服务身份解析密钥；记录服务身份、key、版本、结果与 trace_id，不记录明文 | 配置 | 180d | active |
 | `data.export` | A/B | 数据导出（含 PII 须记范围摘要）；同步 `GET /admin/v1/audit/events/export`、异步任务完成与下载（`attrs.mode=async` / `async-download`）均记录导出人、时间窗、条数、过滤条件名称与 `export_id` | 导出 | 365d | active |
 | `audit.query` | A | 审计事件查询；`GET /admin/v1/audit/events` 每次查询记录操作者、时间窗、命中条数与过滤条件名称 | 权限 | 180d | active |
