@@ -1,4 +1,4 @@
-{{- $apps := dict "web-admin" .Values.frontend.webAdmin "web-biz" .Values.frontend.webBiz }}
+{{- $apps := dict "web-admin" .Values.frontend.webAdmin "web-biz" .Values.frontend.webBiz "web-config" .Values.frontend.webConfig }}
 {{- range $name, $app := $apps }}
 {{- if $app.enabled }}
 ---

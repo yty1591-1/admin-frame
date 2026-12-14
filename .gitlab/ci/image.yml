@@ -87,6 +87,9 @@ image-build:
       - CMD: web-biz
         CONTEXT: frontend
         DOCKERFILE: frontend/scripts/deploy/Dockerfile
+      - CMD: web-config
+        CONTEXT: frontend
+        DOCKERFILE: frontend/scripts/deploy/Dockerfile
   script:
     - bash scripts/ci/gitlab-image.sh
   artifacts:

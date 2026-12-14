@@ -39,7 +39,7 @@
 | CI-15 | 门禁脚本自身引用的仓库内路径必须存在；文件迁移/重命名须同步 `scripts/ci/*.sh`（路径失效会让断言直接报错或以「grep 无匹配」静默放行） | `make check-ci-paths` |
 | CI-16 | 每个 workflow job 必须有本地可执行入口；新增/改名 job 须同 MR 在 `check-ci-parity.sh` 登记，指向的 make 目标必须存在（防「本地没有这个 job 的入口」导致长期绿红不一） | `make check-ci-parity` |
 | CI-17 | 本地对齐必须与远端判定等价：门禁因缺依赖而跳过即失败；禁止维护「允许跳过」白名单；`make ci` 默认严格，`make ci-full` 负责补齐 MySQL 等依赖 | `make ci` / `make ci-full` |
-| CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像双 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / GitLab job `frontend` / `make frontend-check` |
+| CI-18 | 前端（`frontend/`）改动**必须**通过前端必跑门禁：`pnpm audit --prod --audit-level=high`（npmjs registry）、`pnpm lint`、`check-frontend-security.sh`（XSS 出口）、`check-frontend-headers.sh`（安全响应头 + CSP Report-Only）、`check:cspell`、`check:dep`、`check:circular`、`check:type`、`test:unit`（根 + web-admin + web-biz + web-config，apps 覆盖率阈值 30%）、`check-frontend-gates.sh`、`check-frontend-dockerfile.sh`（镜像三 target 与 build arg 白名单，FE-B-02）、`build:admin`、`build:biz`、`build:config`、`check-frontend-build-meta.sh`（SHA/版本/构建时间 meta，FE-B-01），任一步非 0 即阻断；job 不设 paths 过滤（required check 被 skip 等于门禁失效） | job `frontend` / Gitee step `frontend` / GitLab job `frontend` / `make frontend-check` |
 | CI-19 | 非 GitHub 平台上**禁止**让 `setup-go` 在自建 runner 上尝试下载：两个平台必须用 `if` 二选一（GitHub 走 `setup-go`，自建 runner 走 `scripts/ci/install-go-toolchain.sh`），随后统一用 `Verify Go toolchain` 断言。**不得**用 `continue-on-error` + 失败后兜底：`setup-go` 内部对 `aborted` 自带重试，实测单这一步耗 9~10 分钟，会把 `timeout-minutes: 10` 的 job 整体拖超时（2026-11-28 run #29 的 fmt/mod 即如此，兜底步骤没机会执行） | `scripts/ci/install-go-toolchain.sh`；门禁为各 job 的 `Verify Go toolchain` |
 | CI-20 | 非 GitHub 平台上 `setup-node` 同样必须 `if` 二选一，**禁止给 `setup-node` 传 `mirror`**（该 action 无此输入，会被原样回显且不求值，下载仍走 github.com）。自建 runner 分支执行 `scripts/ci/install-node-toolchain.sh`，脚本支持主版本号（如 `20`）并先用 `index.json` 解析为完整版本；安装到独立目录而非 `/usr/local`（act runner 用 PATH 里的 node 执行 action，覆盖会伤及 harness） | `scripts/ci/install-node-toolchain.sh`；门禁为各 job 的 `Verify Node toolchain` |
 | CI-21 | **禁止让 `trivy-action` 自带安装 trivy**：其 `Install Trivy` 步骤在二进制缓存未命中时会 clone `github.com/aquasecurity/trivy` 源码，而 Gitea 的 `GITHUB_TOKEN` 对 github.com 无权限，必然 `could not read Username` → exit 128。必须先用 `scripts/ci/install-trivy.sh` 装好二进制，再对 `trivy-action` 传 `skip-setup-trivy: "true"`；版本由 workflow 级 `TRIVY_VERSION` 单点定义并三处对账（env / action `version` 输入 / 脚本 `DEFAULT_VERSION`）。二进制安装必须先验官方 `checksums.txt` 的 sha256，取不到即失败——扫描器二进制不得靠体量判断完整性 | `scripts/ci/install-trivy.sh`；门禁为 `Verify Trivy`（PATH + 版本对账） |
@@ -638,7 +638,7 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 触发 | push `main`/`master`、push `v*` tag、手动 `workflow_dispatch`；**不在 PR 触发**（RELS-16：PR / fork 不得写入可被部署引用的仓库） |
 | 注册表 | 默认 `ghcr.io`（`GITHUB_TOKEN` 推送）；其它 registry 设 Repository variable `IMAGE_REGISTRY`，并配 `IMAGE_REGISTRY_USERNAME`（variable）+ `IMAGE_REGISTRY_PASSWORD`（secret）。**Gitea 的 `GITHUB_TOKEN` 对 ghcr.io 无效**，非 GitHub 平台必须显式配置，否则 `image` job 显式失败（见 §3.4.1） |
 | 命名空间 | Repository variable `IMAGE_NAMESPACE`；未设时：`ghcr.io` → 仓库 owner，其它 registry（Harbor 等）→ `admin_frame`。生产 promote 目标由 `PROD_IMAGE_NAMESPACE`（默认 `admin_frame_prod`）控制 |
-| 镜像名 | `<registry>/<namespace>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz 各自独立，RELS-05） |
+| 镜像名 | `<registry>/<namespace>/<cmd>`（后端 admin-api / biz-api / c-api / worker / migrate 与前端 web-admin / web-biz / web-config 各自独立，RELS-05） |
 | 标签 | 分支：`sha-<short>`；tag：`<semver>` 与 `<semver>-sha-<short>`；**禁止** `latest`（RELS-01） |
 | 架构 | `linux/amd64,linux/arm64`；后端 `Dockerfile` 固定 `BUILDPLATFORM` 后按 `TARGETARCH` 交叉编译；前端 `frontend/scripts/deploy/Dockerfile` 的 `build` 阶段**同样固定 `--platform=$BUILDPLATFORM`**（产物是静态文件，与目标架构无关），仅 nginx 运行阶段按 `TARGETARCH` 取镜像；缓存 scope 按镜像名隔离 |
 | 版本 | 后端：`VERSION`/`COMMIT`/`BUILD_TIME` 经 ldflags 注入，`/version` 可核对（RELS-03）；前端：`GIT_SHA` 作为 build arg 注入 `GITHUB_SHA`/`VITE_APP_GIT_SHA`，产物 `index.html` 的 `x-app-git-sha` 与 tag 同源（FE-B-01/FE-B-03） |
@@ -651,7 +651,7 @@ checksums 一致，`trivy --version` 输出 `Version: 0.70.0`。二次执行命�
 | 基础镜像 | 后端运行镜像 OS 必须在支持期内（当前 `alpine:3.24` 起） |
 | 并发 | 不取消进行中的发布构建，避免「一半已推送」的不可追溯状态（与 CI-11 的区别在此：发布不适用取消） |
 | 构建上下文 | matrix 每项带 `context` / `dockerfile`：后端为仓库根 + `deploy/docker/Dockerfile`，前端为 `frontend/` + `frontend/scripts/deploy/Dockerfile`，`target` 即镜像名 |
-| 发布清单 | `release` job 汇总 7 个镜像的 digest 到 `images.json`（含 `web-admin`、`web-biz`），随 `v*` tag 的 GitHub Release 资产发布；任一无 digest 即失败 |
+| 发布清单 | `release` job 汇总 8 个镜像的 digest 到 `images.json`（含 `web-admin`、`web-biz`、`web-config`），随 `v*` tag 的 GitHub Release 资产发布；任一无 digest 即失败 |
 
 - 镜像推送**不是**合并门禁；但 `arch` job 内的 `check-release.sh` 会静态校验该文件（无 `:latest`、已禁用隐式 `latest`、扫描与版本注入齐备），`check-sbom.sh` 校验 SBOM/签名/验签结构（SB-01～SB-11）。
 - 供应链门禁是**静态**的：`make check-sbom` 不联网、不需要 cosign，因此可在合并门禁里跑；真实密码学链路由 `release.yml` 首跑与 `scripts/ci/supply-chain-rehearsal.sh` 覆盖。

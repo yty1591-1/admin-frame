@@ -64,7 +64,7 @@
 
 > 仅前端改动需逐项勾选；未触及前端可整节跳过。
 
-- [ ] `make frontend-check` 本地全绿（lint / check:dep / check:circular / check:type / test:unit / build:admin / build:biz）
+- [ ] `make frontend-check` 本地全绿（lint / check:dep / check:circular / check:type / test:unit / build:admin / build:biz / build:config）
 - [ ] 新增页面已按 FE-15 接入：页面目录、菜单 `component`、seed/白名单、权限点、locale
 - [ ] 无新增 `#/api/*`、`#/layouts/*` 等应用内深导入；跨端复用逻辑进 `@vben/*` 包（FE-03）
 - [ ] 请求走 `request.ts` 统一出口；分页 `page_size`≤100；写路径幂等头符合 FE-13

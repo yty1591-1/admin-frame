@@ -52,7 +52,7 @@ pnpm check:type
 
 # 根 vitest 覆盖 packages/internal/scripts；两个 app 各自一份配置，
 # 因为 `#/` 别名与覆盖率阈值必须按应用隔离（FE-G-06）。
-echo "==> [10/14] pnpm test:unit（根 + web-admin + web-biz，含覆盖率阈值）"
+echo "==> [10/14] pnpm test:unit（根 + web-admin + web-biz + web-config，含覆盖率阈值）"
 pnpm test:unit
 
 echo "==> [11/14] check-frontend-gates.sh（apps 冒烟用例与覆盖率门禁，FE-G-06）"
@@ -65,9 +65,10 @@ bash "${ROOT}/scripts/ci/check-frontend-dockerfile.sh"
 # 把提交号显式传给构建：turbo 的 globalEnv 会把它纳入缓存键，
 # 避免命中旧缓存时产物 meta 里的 SHA 与当前提交不一致（FE-B-01）。
 export VITE_APP_GIT_SHA="${VITE_APP_GIT_SHA:-$(git -C "${ROOT}" rev-parse HEAD 2>/dev/null || echo unknown)}"
-echo "==> [13/14] pnpm build:admin && pnpm build:biz（SHA=${VITE_APP_GIT_SHA}）"
+echo "==> [13/14] pnpm build:admin && pnpm build:biz && pnpm build:config（SHA=${VITE_APP_GIT_SHA}）"
 pnpm build:admin
 pnpm build:biz
+pnpm build:config
 
 # 构建产物必须带版本与提交 SHA，线上排障可直接 curl 首页反查（FE-B-01）。
 echo "==> [14/14] check-frontend-build-meta.sh（SHA / 版本 / 构建时间 meta，FE-B-01）"

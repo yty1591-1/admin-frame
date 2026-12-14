@@ -128,8 +128,8 @@ helm rollback admin-frame <revision> -n admin-frame --wait
 
 ## 前端静态站（FE-B-04）
 
-`frontend.webAdmin` / `frontend.webBiz` 各自渲染 Deployment + Service + Ingress，
-镜像来自 `image.yml`（`web-admin` / `web-biz`，tag 为 `sha-<short>` 或 semver，禁止 latest）：
+`frontend.webAdmin` / `frontend.webBiz` / `frontend.webConfig` 各自渲染 Deployment + Service + Ingress，
+镜像来自 `image.yml`（`web-admin` / `web-biz` / `web-config`，tag 为 `sha-<short>` 或 semver，禁止 latest）：
 
 ```bash
 # A 端（默认开启）
@@ -143,6 +143,13 @@ helm upgrade admin-frame deploy/helm/admin-frame \
   --set frontend.webBiz.ingress.enabled=true \
   --set frontend.webBiz.ingress.host=biz.example.com \
   --set frontend.webBiz.image.digest=sha256:<digest>
+
+# 配置中心控制台（默认关闭，启用时覆盖 host）
+helm upgrade admin-frame deploy/helm/admin-frame \
+  --set frontend.webConfig.enabled=true \
+  --set frontend.webConfig.ingress.enabled=true \
+  --set frontend.webConfig.ingress.host=config.example.com \
+  --set frontend.webConfig.image.digest=sha256:<digest>
 ```
 
 - nginx.conf 来自 `files/nginx.conf`（源文件 `frontend/scripts/deploy/nginx.conf`，CI 断言逐字节一致），

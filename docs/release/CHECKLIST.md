@@ -5,7 +5,7 @@
 ## 变更元数据
 
 - [ ] 发布单 / 工单号：________
-- [ ] 影响端：admin / biz / c / worker / migrate / web-admin / web-biz
+- [ ] 影响端：admin / biz / c / worker / migrate / web-admin / web-biz / web-config
 - [ ] 镜像 tag：________
 - [ ] 镜像由 GitHub `Image` 流水线产出（push main / `v*` tag），非本机手工构建
 - [ ] 镜像是「构建→扫描→打标」顺序产出：未过扫描的 digest 未获得任何 tag（REL-D04）

@@ -13,6 +13,7 @@ EXPECTED = (
     "migrate",
     "web-admin",
     "web-biz",
+    "web-config",
 )
 
 

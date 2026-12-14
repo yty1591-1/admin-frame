@@ -161,11 +161,14 @@ jobs:
           - cmd: migrate
             context: .
             dockerfile: ./deploy/docker/Dockerfile
-          # 前端镜像：frontend/ 为构建上下文，目标为 Dockerfile 内的 web-admin / web-biz
+          # 前端镜像：frontend/ 为构建上下文，目标为 Dockerfile 内的 web-admin / web-biz / web-config
           - cmd: web-admin
             context: frontend
             dockerfile: frontend/scripts/deploy/Dockerfile
           - cmd: web-biz
+            context: frontend
+            dockerfile: frontend/scripts/deploy/Dockerfile
+          - cmd: web-config
             context: frontend
             dockerfile: frontend/scripts/deploy/Dockerfile
     steps:
@@ -669,7 +672,7 @@ jobs:
           set -euo pipefail
           ns="$(printf '%s' "${NS}" | tr '[:upper:]' '[:lower:]')"
           : > dist/digests.txt
-          for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz; do
+          for cmd in admin-api biz-api c-api worker robot-tunnel migrate web-admin web-biz web-config; do
             image="${REGISTRY}/${ns}/${cmd}:${VERSION}"
             digest=""
             for attempt in 1 2 3 4 5; do

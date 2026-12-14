@@ -9,7 +9,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 fail=0
 
-for app in web-admin web-biz; do
+for app in web-admin web-biz web-config; do
   index="${ROOT}/frontend/apps/${app}/dist/index.html"
   if [[ ! -f "$index" ]]; then
     echo "ERROR: 缺少 ${index}（先执行 pnpm build:${app#web-}）" >&2
