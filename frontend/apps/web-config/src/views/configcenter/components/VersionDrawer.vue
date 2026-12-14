@@ -284,7 +284,7 @@ async function confirmArchive() {
     @ok="confirmArchive"
   >
     <p class="text-muted-foreground mb-3 text-sm">
-      归档后不再出现在默认可编辑列表；历史版本保留。原因是否 API 必填：待确认。
+      归档后不再出现在默认可编辑列表；历史版本保留。请填写归档原因，该原因将写入审计记录。
     </p>
     <Input.TextArea v-model:value="archiveReason" :rows="3" placeholder="请填写原因" />
   </Modal>

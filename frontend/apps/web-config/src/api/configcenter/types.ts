@@ -23,12 +23,7 @@ export type ConfigScalarValueType =
   | 'number'
   | 'string';
 
-export type ConfigReleaseStatus =
-  | 'active'
-  | 'cancelled'
-  | 'draft'
-  | 'rolled_back'
-  | 'superseded';
+export type ConfigReleaseStatus = 'active' | 'cancelled' | 'draft' | 'rolled_back' | 'superseded';
 
 export type ConfigReleaseStrategy = 'all';
 
@@ -204,12 +199,11 @@ export interface ConfigReleaseRollbackPayload {
   reason: string;
 }
 
-export type ConfigSecretStatus =
-  | 'active'
-  | 'cancelled'
-  | 'destroyed'
-  | 'draft'
-  | 'revoked';
+export interface ConfigReleaseCancelPayload {
+  reason: string;
+}
+
+export type ConfigSecretStatus = 'active' | 'cancelled' | 'destroyed' | 'draft' | 'revoked';
 
 export interface ConfigSecret {
   active_version?: null | number;
@@ -273,6 +267,7 @@ export interface ConfigAuditRecord {
   summary: string;
   target: string;
   trace_id: string;
+  resource_path?: string;
 }
 
 export interface ConfigOverviewStats {
@@ -309,14 +304,4 @@ export const CONFIG_RELEASE_STATUS_OPTIONS: {
   { label: '已取代', value: 'superseded' },
   { label: '已回滚', value: 'rolled_back' },
   { label: '已取消', value: 'cancelled' },
-];
-
-export const NAMESPACE_OPTIONS: {
-  label: string;
-  value: string;
-}[] = [
-  { label: 'platform', value: 'platform' },
-  { label: 'identity', value: 'identity' },
-  { label: 'notification', value: 'notification' },
-  { label: 'filestore', value: 'filestore' },
 ];

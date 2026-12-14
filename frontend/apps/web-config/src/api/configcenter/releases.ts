@@ -1,6 +1,7 @@
 import type {
   ConfigEnv,
   ConfigRelease,
+  ConfigReleaseCancelPayload,
   ConfigReleaseCreatePayload,
   ConfigReleaseListData,
   ConfigReleaseRollbackPayload,
@@ -49,6 +50,19 @@ export async function createConfigReleaseApi(
     return (await mock()).createConfigReleaseApi(payload);
   }
   return configRequestClient.post('/releases', payload);
+}
+
+export async function cancelConfigReleaseApi(
+  id: string,
+  payload: ConfigReleaseCancelPayload,
+): Promise<ConfigRelease> {
+  if (useConfigMock()) {
+    return (await mock()).cancelConfigReleaseApi(id, payload);
+  }
+  return configRequestClient.post(
+    `/releases/${encodeURIComponent(id)}/cancel`,
+    payload,
+  );
 }
 
 export async function publishConfigReleaseApi(id: string): Promise<ConfigRelease> {

@@ -34,6 +34,7 @@ export interface ConfigAuditListParams extends PageQuery {
 interface AuditEvent {
   action: string;
   actor_id: string;
+  attrs?: Record<string, unknown> & { resource_path?: string };
   actor_name?: string;
   event_id: string;
   occurred_at: string;
@@ -70,10 +71,12 @@ function daysAgoIso(days: number): string {
 
 function mapEvent(row: AuditEvent): ConfigAuditRecord {
   const actorName = row.actor_name?.trim() ?? '';
+  const resourcePath = row.attrs?.resource_path?.trim();
   const target =
-    row.resource_type && row.resource_id
+    resourcePath ||
+    (row.resource_type && row.resource_id
       ? `${row.resource_type}:${row.resource_id}`
-      : row.resource_id || row.resource_type || '—';
+      : row.resource_id || row.resource_type || '—');
   return {
     action: row.action,
     actor: actorName || row.actor_id,

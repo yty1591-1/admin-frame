@@ -24,7 +24,7 @@ function nowOffset(minutes: number) {
 function hash(value: string) {
   let h = 0;
   for (let i = 0; i < value.length; i += 1) {
-    h = (h * 31 + value.charCodeAt(i)) >>> 0;
+    h = (h * 31 + (value.codePointAt(i) ?? 0)) >>> 0;
   }
   return h.toString(16).padStart(8, '0');
 }
@@ -35,12 +35,16 @@ function hashValue(value: unknown) {
   return hash(JSON.stringify(value ?? null));
 }
 
-const NAMESPACE_TITLES: Record<string, string> = {
-  filestore: '文件存储',
-  identity: '身份与登录',
-  notification: '通知通道',
-  platform: '平台与基础设施',
-};
+const MOCK_NAMESPACES = [
+  { namespace: 'audit', title: '审计' },
+  { namespace: 'filestore', title: '文件中心' },
+  { namespace: 'iam', title: '权限与审批' },
+  { namespace: 'identity', title: '身份与登录' },
+  { namespace: 'notification', title: '通知通道' },
+  { namespace: 'platform', title: '平台与基础设施' },
+  { namespace: 'robotgateway', title: '机器人接入' },
+  { namespace: 'tenant', title: '租户' },
+] as const;
 
 export const declaredKeys: ConfigDeclaredKey[] = [
   {
@@ -90,7 +94,10 @@ export const declaredKeys: ConfigDeclaredKey[] = [
     hot_whitelist: true,
     key: 'notification.enabled',
     owner: 'team-notification',
-    related_keys: ['notification.channels.email.from', 'notification.channels.email.smtp.host'],
+    related_keys: [
+      'notification.channels.email.from',
+      'notification.channels.email.smtp.host',
+    ],
     reload_mode: 'hot',
     required: false,
     sensitive: false,
@@ -807,7 +814,7 @@ export const releases: ConfigRelease[] = [
     strategy: 'all',
     updated_at: nowOffset(60 * 4),
   },
-{
+  {
     created_at: nowOffset(60 * 30),
     created_by: 'bob',
     description: 'HTTP 超时草案',
@@ -831,7 +838,7 @@ export const releases: ConfigRelease[] = [
     strategy: 'all',
     updated_at: nowOffset(60 * 28),
   },
-{
+  {
     created_at: nowOffset(60 * 80),
     created_by: 'alice',
     description: '身份域基线',
@@ -855,13 +862,14 @@ export const releases: ConfigRelease[] = [
     status: 'rolled_back',
     strategy: 'all',
     updated_at: nowOffset(60 * 60),
-  }
+  },
 ];
 
 export const audits: ConfigAuditRecord[] = [
   {
     action: 'config.release.publish',
     actor: 'alice',
+    resource_path: 'dev/platform/R-1024',
     id: '1',
     occurred_at: nowOffset(60 * 4),
     result: 'success',
@@ -903,6 +911,9 @@ export const audits: ConfigAuditRecord[] = [
 
 export function listNamespaces() {
   const counts = new Map<string, number>();
+  for (const { namespace } of MOCK_NAMESPACES) {
+    counts.set(namespace, 0);
+  }
   for (const item of items) {
     counts.set(item.namespace, (counts.get(item.namespace) ?? 0) + 1);
   }
@@ -912,7 +923,9 @@ export function listNamespaces() {
   return [...counts.entries()].map(([namespace, key_count]) => ({
     key_count,
     namespace,
-    title: NAMESPACE_TITLES[namespace] ?? namespace,
+    title:
+      MOCK_NAMESPACES.find((item) => item.namespace === namespace)?.title ??
+      namespace,
   }));
 }
 
@@ -925,7 +938,9 @@ export function getOverviewStats(): ConfigOverviewStats {
   };
 }
 
-export function appendAudit(partial: Omit<ConfigAuditRecord, 'id' | 'occurred_at'>) {
+export function appendAudit(
+  partial: Omit<ConfigAuditRecord, 'id' | 'occurred_at'>,
+) {
   nextAuditId += 1;
   audits.unshift({
     ...partial,
@@ -968,11 +983,9 @@ export function isoNow() {
   return new Date().toISOString();
 }
 
-export function filterByEnvNamespace<T extends { env: string; namespace: string }>(
-  rows: T[],
-  env?: ConfigEnv | string,
-  namespace?: string,
-) {
+export function filterByEnvNamespace<
+  T extends { env: string; namespace: string },
+>(rows: T[], env?: ConfigEnv | string, namespace?: string) {
   return rows.filter((row) => {
     if (env && row.env !== env) return false;
     if (namespace && row.namespace !== namespace) return false;

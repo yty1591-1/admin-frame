@@ -31,6 +31,7 @@ export interface ConfigSecretListResult {
 }
 
 export async function listConfigSecretsApi(params: {
+  all?: boolean;
   env?: string;
   namespace?: string;
   page?: number;
@@ -38,7 +39,11 @@ export async function listConfigSecretsApi(params: {
 }): Promise<ConfigSecretListResult> {
   await mockDelay();
   const rows = filterByEnvNamespace(secrets, params.env, params.namespace);
-  return { items: rows, total: rows.length };
+  if (params.all) return { items: rows, total: rows.length };
+  const page = params.page ?? 1;
+  const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 100);
+  const offset = (page - 1) * pageSize;
+  return { items: rows.slice(offset, offset + pageSize), total: rows.length };
 }
 
 export async function getConfigSecretApi(id: string): Promise<ConfigSecret> {

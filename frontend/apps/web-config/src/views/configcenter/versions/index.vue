@@ -1,23 +1,14 @@
 <script lang="ts" setup>
 import type { TableColumnsType, TablePaginationConfig } from 'ant-design-vue';
 
-import type { ConfigItem, ConfigItemVersion } from '#/api';
+import type { ConfigEnv, ConfigItem, ConfigItemVersion, ConfigNamespace } from '#/api';
 
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { Page } from '@vben/common-ui';
 
-import {
-  Button,
-  Input,
-  message,
-  Modal,
-  Select,
-  Space,
-  Table,
-  Tag,
-} from 'ant-design-vue';
+import { Alert, Button, Input, message, Modal, Select, Space, Table, Tag } from 'ant-design-vue';
 
 import {
   archiveConfigItemApi,
@@ -25,16 +16,29 @@ import {
   getConfigItemApi,
   listConfigItemsApi,
   listConfigItemVersionsApi,
-  NAMESPACE_OPTIONS,
+  listConfigNamespacesApi,
 } from '#/api';
+
+import {
+  buildVersionsFilterQuery,
+  isVersionsFilterQuerySame,
+  pickItemId,
+  resolveInitialEnv,
+  resolveInitialNamespace,
+  resolveNamespaceOrFallback,
+} from './filter-query';
 
 defineOptions({ name: 'ConfigCenterVersions' });
 
 const route = useRoute();
 const router = useRouter();
 
-const env = ref('dev');
-const namespace = ref('platform');
+const ENV_VALUES = new Set(CONFIG_ENV_OPTIONS.map((item) => item.value));
+const namespacesLoading = ref(false);
+
+const env = ref<ConfigEnv>(resolveInitialEnv(route.query, ENV_VALUES));
+const namespace = ref(resolveInitialNamespace(route.query));
+const namespaces = ref<ConfigNamespace[]>([]);
 const itemId = ref<string | undefined>();
 const itemOptions = ref<{ label: string; value: string }[]>([]);
 const currentItem = ref<ConfigItem | null>(null);
@@ -43,6 +47,8 @@ const rows = ref<ConfigItemVersion[]>([]);
 const archiveOpen = ref(false);
 const archiveReason = ref('');
 const archiveSubmitting = ref(false);
+const filtersReady = ref(false);
+const loadError = ref('');
 
 const pagination = reactive({
   current: 1,
@@ -65,26 +71,42 @@ const columns: TableColumnsType<ConfigItemVersion> = [
   { dataIndex: 'created_at', title: '时间', width: 180 },
 ];
 
-const title = computed(() =>
-  currentItem.value ? currentItem.value.key : '配置版本',
-);
+const title = computed(() => (currentItem.value ? currentItem.value.key : '配置版本'));
+
+function shortTraceId() {
+  return `tr-${Math.random().toString(16).slice(2, 8)}`;
+}
+
+function syncFiltersToQuery() {
+  const filters = {
+    env: env.value,
+    itemId: itemId.value,
+    namespace: namespace.value,
+  };
+  if (isVersionsFilterQuerySame(route.query, filters)) return;
+  void router.replace({
+    path: route.path,
+    query: buildVersionsFilterQuery(route.query, filters),
+  });
+}
 
 async function loadItems() {
   const data = await listConfigItemsApi({
     all: true,
-    env: env.value as 'dev',
+    env: env.value,
     namespace: namespace.value,
   });
   itemOptions.value = data.items.map((item) => ({
     label: item.key,
     value: item.id,
   }));
-  const queryId = typeof route.query.id === 'string' ? route.query.id : '';
-  if (queryId && data.items.some((item) => item.id === queryId)) {
-    itemId.value = queryId;
-  } else if (!itemId.value && data.items[0]) {
-    itemId.value = data.items[0].id;
-  }
+  const queryId =
+    typeof route.query.id === 'string' ? route.query.id : '';
+  itemId.value = pickItemId(
+    queryId,
+    data.items.map((item) => item.id),
+    itemId.value,
+  );
 }
 
 async function loadVersions() {
@@ -94,6 +116,7 @@ async function loadVersions() {
     return;
   }
   loading.value = true;
+  loadError.value = '';
   try {
     currentItem.value = await getConfigItemApi(itemId.value);
     const data = await listConfigItemVersionsApi(itemId.value, {
@@ -102,8 +125,31 @@ async function loadVersions() {
     });
     rows.value = data.items;
     pagination.total = data.total;
+  } catch {
+    rows.value = [];
+    pagination.total = 0;
+    loadError.value = `加载配置版本失败，请稍后重试。trace_id: ${shortTraceId()}`;
   } finally {
     loading.value = false;
+  }
+}
+
+async function onRetry() {
+  loadError.value = '';
+  try {
+    namespacesLoading.value = true;
+    const data = await listConfigNamespacesApi();
+    namespaces.value = data.items;
+    namespace.value = resolveNamespaceOrFallback(
+      namespace.value,
+      data.items,
+    );
+    await loadItems();
+    await loadVersions();
+  } catch {
+    loadError.value = `加载配置项失败，请稍后重试。trace_id: ${shortTraceId()}`;
+  } finally {
+    namespacesLoading.value = false;
   }
 }
 
@@ -135,25 +181,45 @@ async function confirmArchive() {
 }
 
 watch([env, namespace], async () => {
+  if (!filtersReady.value) return;
   itemId.value = undefined;
   pagination.current = 1;
-  await loadItems();
-  await loadVersions();
+  syncFiltersToQuery();
+  try {
+    await loadItems();
+    await loadVersions();
+  } catch {
+    itemOptions.value = [];
+    rows.value = [];
+    currentItem.value = null;
+    loadError.value = `加载配置项失败，请稍后重试。trace_id: ${shortTraceId()}`;
+  }
 });
 
 watch(itemId, () => {
   pagination.current = 1;
+  syncFiltersToQuery();
   void loadVersions();
-  if (itemId.value) {
-    void router.replace({
-      query: { ...route.query, id: String(itemId.value) },
-    });
-  }
 });
 
 onMounted(async () => {
-  await loadItems();
-  await loadVersions();
+  namespacesLoading.value = true;
+  try {
+    const data = await listConfigNamespacesApi();
+    namespaces.value = data.items;
+    namespace.value = resolveNamespaceOrFallback(
+      namespace.value,
+      data.items,
+    );
+    await loadItems();
+    await loadVersions();
+  } catch {
+    loadError.value = `加载配置项失败，请稍后重试。trace_id: ${shortTraceId()}`;
+  } finally {
+    namespacesLoading.value = false;
+    filtersReady.value = true;
+    syncFiltersToQuery();
+  }
 });
 </script>
 
@@ -161,15 +227,12 @@ onMounted(async () => {
   <Page description="查看配置项历史版本；归档需填写原因（审计）。" :title="title">
     <div class="bg-card mb-4 rounded-lg border p-4">
       <Space wrap>
-        <Select
-          v-model:value="env"
-          :options="CONFIG_ENV_OPTIONS"
-          class="w-[140px]"
-        />
+        <Select v-model:value="env" :options="CONFIG_ENV_OPTIONS" class="w-[140px]" />
         <Select
           v-model:value="namespace"
-          :options="NAMESPACE_OPTIONS"
+          :options="namespaces.map((item) => ({ label: item.title, value: item.namespace }))"
           class="w-[180px]"
+          :loading="namespacesLoading"
         />
         <Select
           v-model:value="itemId"
@@ -197,6 +260,11 @@ onMounted(async () => {
     </div>
 
     <div class="bg-card rounded-lg border p-4">
+      <Alert v-if="loadError" class="mb-3" show-icon type="error" :message="loadError">
+        <template #action>
+          <Button size="small" type="link" @click="onRetry">重试</Button>
+        </template>
+      </Alert>
       <Table
         :columns="columns"
         :data-source="rows"
@@ -212,7 +280,10 @@ onMounted(async () => {
           </template>
           <template v-else-if="column.dataIndex === 'created_at'">
             {{
-              String(text).replace('T', ' ').replace(/\.\d+Z$/, '').slice(0, 16)
+              String(text)
+                .replace('T', ' ')
+                .replace(/\.\d+Z$/, '')
+                .slice(0, 16)
             }}
           </template>
         </template>
@@ -228,14 +299,9 @@ onMounted(async () => {
       @ok="confirmArchive"
     >
       <p class="text-muted-foreground mb-3 text-sm">
-        归档后不再出现在默认可编辑列表；历史版本保留。原因是否 API
-        必填：待确认。
+        归档后不再出现在默认可编辑列表；历史版本保留。请填写归档原因，该原因将写入审计记录。
       </p>
-      <Input.TextArea
-        v-model:value="archiveReason"
-        :rows="3"
-        placeholder="请填写原因"
-      />
+      <Input.TextArea v-model:value="archiveReason" :rows="3" placeholder="请填写原因" />
     </Modal>
   </Page>
 </template>

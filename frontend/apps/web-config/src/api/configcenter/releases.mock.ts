@@ -1,6 +1,7 @@
 import type {
   ConfigEnv,
   ConfigRelease,
+  ConfigReleaseCancelPayload,
   ConfigReleaseCreatePayload,
   ConfigReleaseListData,
   ConfigReleaseRollbackPayload,
@@ -100,6 +101,28 @@ export async function createConfigReleaseApi(
     trace_id: `tr-rel-${release.id}`,
   });
   return release;
+}
+
+export async function cancelConfigReleaseApi(
+  id: string,
+  payload: ConfigReleaseCancelPayload,
+): Promise<ConfigRelease> {
+  await mockDelay();
+  if (!payload.reason.trim()) throw new Error('请填写取消原因');
+  const release = releases.find((row) => row.id === id);
+  if (!release) throw new Error('发布单不存在');
+  if (release.status !== 'draft') throw new Error('只有草稿发布单可以取消');
+  release.status = 'cancelled';
+  release.updated_at = isoNow();
+  appendAudit({
+    action: 'config.change',
+    actor: 'config-ops',
+    result: 'success',
+    summary: `取消发布单 ${release.name}：${payload.reason.trim()}`,
+    target: `${release.env}/${release.namespace}/R-${release.release_no}`,
+    trace_id: `tr-cancel-${release.id}`,
+  });
+  return { ...release };
 }
 
 export async function publishConfigReleaseApi(id: string): Promise<ConfigRelease> {

@@ -39,7 +39,10 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text-summary', 'json-summary'],
       reportsDirectory: './.coverage',
-      include: ['src/api/configcenter/audit.mock.ts'],
+      include: [
+        'src/api/configcenter/audit.mock.ts',
+        'src/views/configcenter/versions/filter-query.ts',
+      ],
       exclude: ['**/*.test.ts', '**/__tests__/**'],
       thresholds: {
         branches: 0,

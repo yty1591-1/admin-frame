@@ -1,8 +1,7 @@
+import type { ConfigAuditListParams } from './audit';
 import type { ConfigAuditRecord, ConfigOverviewStats } from './types';
 
 import { audits, getOverviewStats, mockDelay } from './mock-store';
-
-import type { ConfigAuditListParams } from './audit';
 
 export async function getConfigOverviewApi(): Promise<ConfigOverviewStats> {
   await mockDelay();
@@ -49,6 +48,7 @@ export async function listConfigAuditsApi(params: ConfigAuditListParams = {}): P
     const resource = params.resource.trim().toLowerCase();
     rows = rows.filter(
       (row) =>
+        (row.resource_path ?? row.target).toLowerCase().includes(resource) ||
         row.target.toLowerCase().includes(resource) ||
         row.summary.toLowerCase().includes(resource),
     );

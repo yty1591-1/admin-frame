@@ -37,6 +37,7 @@ async function mock() {
 }
 
 export async function listConfigSecretsApi(params: {
+  all?: boolean;
   env?: string;
   namespace?: string;
   page?: number;
@@ -45,8 +46,12 @@ export async function listConfigSecretsApi(params: {
   if (useConfigMock()) {
     return (await mock()).listConfigSecretsApi(params);
   }
+  const { all, ...pageParams } = params;
   return configRequestClient.get('/secrets', {
-    params: toPageQuery(params),
+    params: {
+      ...toPageQuery(pageParams),
+      ...(all ? { all: true } : {}),
+    },
   });
 }
 
