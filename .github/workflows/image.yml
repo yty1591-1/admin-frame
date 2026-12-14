@@ -220,7 +220,7 @@ jobs:
           IMAGE_NAMESPACE: ${{ env.IMAGE_NAMESPACE }}
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       # 镜像拉取代理：buildkit 用自己容器的配置，改宿主 daemon.json 对 docker-container
       # driver 无效，必须在建 builder 时注入 buildkitd 配置。DOCKERHUB_MIRROR 为空时
