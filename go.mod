@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.9
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.9
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.114.3
-	github.com/aws/smithy-go v1.28.11
+	github.com/aws/smithy-go v1.30.0
 	github.com/coder/websocket v1.8.14
 	github.com/crewjam/saml v0.5.2
 	github.com/go-playground/validator/v10 v10.30.6
