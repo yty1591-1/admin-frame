@@ -163,7 +163,7 @@ catalog:
   pinia-plugin-persistedstate: ^4.7.1
   pkg-types: ^2.4.0
   postcss: ^8.5.22
-  postcss-html: ^1.8.1
+  postcss-html: ^2.0.1
   postcss-scss: ^4.0.9
   publint: ^0.3.22
   qrcode: ^1.5.4
